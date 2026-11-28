@@ -68,12 +68,35 @@
   }
   function lerDiagnostico(linhas) {
     const r = { tipo: 'Diagnóstico Fiscal', cnpj: cnpjDe(linhas), emitidoEm: '', itens: [], textos: [] }; let orgao = 'Receita Federal', secao = '', cols = [];
+    // 28/11/2026: inscrições em Dívida Ativa (PGFN "Pendência - Inscrição (SIDA)") não têm valor nem PA — o leitor deixava passar
+    // (P.H. 1, Auto-Peças Alemão 3, Nerd Guys 3, Auditorium ~20). Formato: <inscrição> <receita (pode quebrar linha)> <inscrito em> [<ajuizado em>] <processo> <tipo de devedor> / "Situação: ...".
+    const ehInsc = x => /^\d{2}\.\d\.\d{2}\.\d{6}-\d{2}$/.test(x), ehProc = x => /^\d{5}\.\d{3}\.\d{3}\/\d{4}-\d{2}$/.test(x);
+    let ins = null;
+    const fimInsc = () => { if (!ins) return; ins.receita = ins.receita.replace(/\s+/g, ' ').trim() || 'Inscrição em Dívida Ativa'; ins.secao = 'Dívida Ativa (SIDA) — inscrição ' + ins.inscricao + (ins.venc ? ', inscrita em ' + isoBr(ins.venc) : '') + (ins.ajuizadoEm ? ', ajuizada em ' + isoBr(ins.ajuizadoEm) : '') + (ins.processo ? ' · processo ' + ins.processo : ''); r.itens.push(ins); ins = null; };
     linhas.forEach(l => {
       const t = l.join(' '), tt = t.replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
       if (!r.emitidoEm) { const m = t.match(/(\d{2}\/\d{2}\/\d{4})\s+\d{2}:\d{2}:\d{2}/); if (m) r.emitidoEm = brIso(m[1]); }
-      if (/Diagn[óo]stico Fiscal na Procuradoria/i.test(tt)) { orgao = 'PGFN'; secao = ''; return; }
-      if (/Diagn[óo]stico Fiscal na Receita/i.test(tt)) { orgao = 'Receita Federal'; secao = ''; return; }
-      if (/_{5,}/.test(t) && !/Dados Cadastrais|S[óo]cios|Certid[ãa]o|Final do Relat/i.test(tt) && tt.length > 3) { secao = tt.replace(/^Pend[êe]ncia\s*-\s*/i, ''); cols = []; return; }
+      if (/^(MINIST[ÉE]RIO|SECRETARIA ESPECIAL|PROCURADORIA-GERAL DA FAZENDA NACIONAL \d|INFORMA[ÇC][ÕO]ES DE APOIO|P[áa]gina:|CNPJ: \d{2}\.\d{3}\.\d{3} -)/i.test(tt) || /^\d+$/.test(tt)) return; // cabeçalho/rodapé de página
+      const iIns = l.findIndex(ehInsc);
+      if (iIns >= 0) {
+        fimInsc();
+        const resto = l.slice(iIns + 1), ds = resto.filter(ehData);
+        ins = { tipo: 'PGFN', secao: '', inscricao: l[iIns], receita: resto.filter(x => !ehData(x) && !ehProc(x) && !/^(DEVEDOR|PRINCIPAL|CORRESPONS[ÁA]VEL|SOLID[ÁA]RIO)$/i.test(x)).join(' ').replace(/DEVEDOR PRINCIPAL.*$/i, ''), pa: l[iIns], venc: brIso(ds[0] || ''), ajuizadoEm: brIso(ds[1] || ''), processo: resto.find(ehProc) || '', situacao: '' };
+        return;
+      }
+      if (ins) {
+        if (/^Situa[çc][ãa]o:/i.test(tt)) { ins.situacao = tt.replace(/^Situa[çc][ãa]o:\s*/i, ''); fimInsc(); return; }
+        if (!/_{5,}/.test(t)) {
+          const ds = l.filter(ehData);
+          if (!ds.length) { ins.receita += ' ' + tt; return; } // receita quebrada em 2 linhas ("1507-SIMPLES" / "NACIONAL"), antes ou depois da linha das datas
+          if (ds.length && !ins.venc) { ins.venc = brIso(ds[0]); ins.ajuizadoEm = brIso(ds[1] || ''); ins.processo = l.find(ehProc) || ins.processo; return; }
+          return;
+        }
+      }
+      if (/Diagn[óo]stico Fiscal na Procuradoria/i.test(tt)) { fimInsc(); orgao = 'PGFN'; secao = ''; return; }
+      if (/Diagn[óo]stico Fiscal na Receita/i.test(tt)) { fimInsc(); orgao = 'Receita Federal'; secao = ''; return; }
+      if (/_{5,}/.test(t) && !/Dados Cadastrais|S[óo]cios|Certid[ãa]o|Final do Relat/i.test(tt) && tt.length > 3) { fimInsc(); secao = tt.replace(/^Pend[êe]ncia\s*-\s*/i, ''); cols = []; return; }
+      if (/_{5,}/.test(t)) fimInsc();
       if (/N[ãa]o foram detectadas/i.test(tt)) { r.textos.push(orgao + ': ' + tt); return; }
       if (/^Receita\b/i.test(tt) && /PA|Exerc/i.test(tt)) { cols = colunasDoCabecalho(tt); return; }
       if (!secao) return;
@@ -86,11 +109,12 @@
         const ks = cols.length ? cols : ['original', 'saldo', 'multa', 'juros', 'consolidado'];
         vals.forEach((v, i) => { if (ks[i]) it[ks[i]] = num(v); });
         r.itens.push(it);
-      } else if (/omiss|declara|processo/i.test(secao) && tt.length > 6 && !/^(CNPJ|Receita|Per[íi]odo)/i.test(tt)) {
+      } else if (/omiss|declara|processo/i.test(secao) && tt.length > 6 && !/^(CNPJ|Receita|Per[íi]odo|Processo\s+Situa)/i.test(tt)) {
         // pendência sem valores (ex.: omissão de declaração): guarda a linha como está
         r.itens.push({ tipo: orgao === 'PGFN' ? 'PGFN' : 'Receita Federal', secao, receita: tt.slice(0, 160), pa: '', venc: '' });
       }
     });
+    fimInsc();
     return r;
   }
   async function lerArquivoPdf(file) {
