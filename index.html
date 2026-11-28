@@ -386,9 +386,9 @@ html.dark-mode tr.row-fechado .fch-sm{background:rgba(217,119,6,.35);border-colo
 html.dark-mode .pend-t th.pcur,html.dark-mode .pend-t td.pcur{background:rgba(20,184,166,.16)!important}
 html.dark-mode .pend-t td.pok,html.dark-mode .fch-ok,
 html.dark-mode .luc-distribuido td,html.dark-mode .luc-soc-pago td,
-html.dark-mode tr.ta-pago td{background:rgba(34,197,94,.16)!important}
+html.dark-mode .tapago-x td{background:rgba(34,197,94,.16)!important}
 html.dark-mode .pend-t td.ppend,html.dark-mode .fch-sm,
-html.dark-mode tr.ta-aberto td,html.dark-mode .trib-changed,
+html.dark-mode .trib-changed,
 html.dark-mode .trib-sel-changed,html.dark-mode tr.trib-row-changed td,
 html.dark-mode tr.trib-row-changed:hover td{background:rgba(217,119,6,.18)!important}
 html.dark-mode .fch-na{background:var(--gray-bg);border-color:#475569}
@@ -888,8 +888,7 @@ tr.decl-entregue:hover td{background:#DBEAFE!important}
 .ta-card{background:var(--white);border:0.5px solid var(--border);border-radius:var(--r2);box-shadow:var(--shadow);margin-bottom:10px;overflow:hidden;max-width:1500px}
 .ta-card-head{display:flex;align-items:center;justify-content:space-between;padding:7px 14px;border-bottom:1px solid var(--border);background:var(--bg);flex-wrap:wrap;gap:8px}
 .ta-t td,.ta-t th{padding:4px 10px;font-size:12.5px}
-tr.ta-aberto td{background:#FFFBEB}
-tr.ta-pago td{background:#F0FDF4;color:#94A3B8;text-decoration:line-through;text-decoration-color:#CBD5E1}
+tr.ta-pago td{color:#94A3B8;text-decoration:line-through;text-decoration-color:#CBD5E1}
 tr.ta-pago .badge,.ta-pago button{text-decoration:none}
 .ta-empty{text-align:center;padding:48px 24px;color:var(--teal);font-size:15px;font-weight:600;line-height:1.8}
 
@@ -1983,6 +1982,7 @@ html.dark-mode span.af-sem-txt-badge, :root[data-theme="dark"] span.af-sem-txt-b
     </div>
     <button class="btn" onclick="adicionarEmpresaMenu('tribAtraso')" style="background:#166534;color:#fff;padding:8px 16px;border:none;border-radius:6px;cursor:pointer">+ Adicionar Empresa</button>
   </div>
+  <div id="taResumo" style="font-size:12.5px;color:var(--slate);margin:0 0 8px"></div>
   <div id="tribAtrasoListaContainer"></div>
   </div>
 
@@ -9572,15 +9572,15 @@ function _saveEmpData(){
 // 28/11/2026 (pedido do Kleydson): empresa NOVA salva no Cadastro entra sozinha na lista de Lançamentos Contábeis. Se não quiser, tira na 🗑️ da lista.
 function _empNovaIncluirLancctb(eidsAntes){
   try{
-    if(S.emps().length<=eidsAntes.size) return; // troca de ID não é empresa nova
-    const novas=S.emps().map(e=>String(e.eid)).filter(eid=>!eidsAntes.has(eid)); if(!novas.length) return;
+    const _todas=(S.empsRaw?S.empsRaw():S.emps()); if(_todas.length<=eidsAntes.size) return; // troca de ID não é empresa nova
+    const novas=_todas.map(e=>String(e.eid)).filter(eid=>!eidsAntes.has(eid)); if(!novas.length) return;
     const ad=getMenuAdicionadas('lancctb'); if(ad==null) return; // lista ainda não carregou da nuvem: nunca gravar por cima (incidente 20/10/2026)
     let n=0; novas.forEach(eid=>{ if(!ad[eid]){ ad[eid]=true; n++; } });
     if(n){ setMenuAdicionadas('lancctb',ad); toast(n===1?'Empresa nova incluída em Lançamentos Contábeis.':n+' empresas novas incluídas em Lançamentos Contábeis.','ok'); }
   }catch(e){ console.warn('Incluir empresa nova em Lançamentos:',e); }
 }
 function saveEmp(){
-  const _eidsAntes=new Set(S.emps().map(e=>String(e.eid)));
+  const _eidsAntes=new Set((S.empsRaw?S.empsRaw():S.emps()).map(e=>String(e.eid)));
   if(!_saveEmpData()) return;
   _empNovaIncluirLancctb(_eidsAntes);
   closeModal('mEmp');
@@ -12676,7 +12676,7 @@ function _saveEmpresaFormData(){
   return true;
 }
 function salvarEmpresaForm(){
-  const _eidsAntes=new Set(S.emps().map(e=>String(e.eid)));
+  const _eidsAntes=new Set((S.empsRaw?S.empsRaw():S.emps()).map(e=>String(e.eid)));
   if(!_saveEmpresaFormData()) return;
   _empNovaIncluirLancctb(_eidsAntes);
   toast('Empresa salva com sucesso!','ok');
@@ -15367,8 +15367,81 @@ function renderModalControleMovimentos(movimentos){
   }).join('');
 }
 
+// 28/11/2026: "esses itens que estão dentro da empresa deveriam estar na própria listagem; cada imposto que eu adiciono gera mais uma linha da empresa"
+// → uma tabela só: dados da empresa + dados do tributo, 1 linha por tributo (empresa sem tributo = 1 linha com "+ Lançar").
+const _taColF={id:'',empresa:'',grupo:'',cnpj:'',resp:'',trib:'',desc:'',comp:'',venc:'',sit:'',obs:''};
+function _taFiltrar(k,v){ _taColF[k]=v; _taListaCorpo(); }
+function renderTribAtrasoLista(){
+  const cont=document.getElementById('tribAtrasoListaContainer'); if(!cont) return;
+  const ad=ensureMenuAdicionadasMigrado('tribAtraso'), emps=S.emps();
+  const eids=Object.keys(ad).filter(eid=>emps.some(e=>String(e.eid)===eid));
+  const uniq=a=>[...new Set(a.filter(Boolean))].sort((x,y)=>String(x).localeCompare(String(y),'pt-BR'));
+  const E=eid=>emps.find(e=>String(e.eid)===eid)||{};
+  const grupos=uniq(eids.map(x=>E(x).grupoNome)), resps=uniq(eids.map(x=>respEmpMes(E(x)))), tribs=uniq(eids.map(x=>E(x).reg));
+  const f=_taColF, H='background:var(--ink2);color:#fff;white-space:nowrap';
+  const th=(t,al)=>'<th style="'+H+(al?';text-align:'+al:'')+'">'+t+'</th>';
+  const fth=inner=>'<th style="padding:4px 5px;background:var(--ink3);border-bottom:1px solid var(--border);font-weight:400">'+inner+'</th>';
+  const txt=(k,ph,w)=>'<input class="fi" value="'+esc(f[k]||'')+'" oninput="_taFiltrar(\''+k+'\',this.value)" placeholder="'+ph+'" style="padding:3px 6px;font-size:11px;width:100%'+(w?';min-width:'+w+'px':'')+'">';
+  const sel=(k,vals,ph)=>'<select class="si" style="width:100%;padding:3px 4px;font-size:11px" onchange="_taFiltrar(\''+k+'\',this.value)"><option value="">'+ph+'</option>'+vals.map(v=>'<option value="'+esc(v)+'" '+(f[k]===v?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select>';
+  cont.innerHTML='<div class="tw" style="overflow-x:auto;max-height:calc(100vh - 300px);overflow-y:auto"><table class="data ta-t" style="width:100%;font-size:12px"><thead style="position:sticky;top:0;z-index:20"><tr>'
+    +th('ID','center')+th('Empresa')+th('Grupo')+th('CNPJ')+th('Resp.')+th('Tributação')+th('Descrição')+th('Competência','center')+th('Vencimento original','center')+th('Valor original','right')+th('Saldo atualizado','right')+th('Situação','center')+th('Observação')+th('')
+    +'</tr><tr>'+fth(txt('id','ID'))+fth(txt('empresa','Filtrar empresa…',110))+fth(sel('grupo',grupos,'Todos'))+fth(txt('cnpj','CNPJ'))+fth(sel('resp',resps,'Todos'))+fth(sel('trib',tribs,'Todas'))
+    +fth(txt('desc','Descrição'))+fth(txt('comp','MM/AAAA'))+fth(txt('venc','DD/MM'))+fth('')+fth('')+fth(sel('sit',['Em aberto','Pago','Sem lançamento'],'Todas'))+fth(txt('obs','Observação'))+fth('')
+    +'</tr></thead><tbody id="taTbody"></tbody></table></div>';
+  _taListaCorpo();
+}
+function _taListaCorpo(){
+  const tb=document.getElementById('taTbody'); if(!tb) return;
+  const ad=ensureMenuAdicionadasMigrado('tribAtraso'), emps=S.emps(), f=_taColF;
+  const fech=S.fechAtual(), [fa,fm]=fech.split('-').map(Number), dataLim=new Date(fa,fm,0);
+  let eids=Object.keys(ad).sort((a,b)=>Number(a)-Number(b));
+  if(_empresaGlobal) eids=eids.filter(x=>x===String(_empresaGlobal));
+  const low=v=>String(v||'').toLowerCase(), has=(v,t)=>!t||low(v).includes(low(t).trim());
+  const R=v=>'R$&nbsp;'+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+  let h='', nLin=0, nEmp=0, totAb=0, totAt=0;
+  eids.forEach(eid=>{
+    const e=emps.find(x=>String(x.eid)===eid); if(!e) return;
+    if(f.id&&!eid.includes(f.id.trim())) return; if(!has(e.nome,f.empresa)) return;
+    if(f.cnpj&&!String(e.cnpj||'').replace(/D/g,'').includes(f.cnpj.replace(/D/g,''))) return;
+    if(f.grupo&&e.grupoNome!==f.grupo) return; if(f.resp&&respEmpMes(e)!==f.resp) return; if(f.trib&&e.reg!==f.trib) return;
+    const lista=getTaList(eid);
+    const empCols='<td style="text-align:center"><span class="idtag">'+e.eid+'</span></td><td style="max-width:260px"><b>'+esc(e.nome)+'</b></td><td style="white-space:nowrap">'+esc(e.grupoNome||'—')+'</td><td style="font-family:var(--mono);color:var(--slate);white-space:nowrap">'+esc(e.cnpj||'')+'</td><td style="white-space:nowrap">'+esc(respEmpMes(e)||'—')+'</td><td style="white-space:nowrap">'+esc(e.reg||'—')+'</td>';
+    const btnAdd='<button class="btn bp bsm" style="font-size:11px;padding:3px 8px" onclick="openTribModal(\''+eid+'\')" title="Lançar mais um tributo para esta empresa">+ Lançar</button>';
+    if(!lista.length){
+      if(f.sit&&f.sit!=='Sem lançamento') return; if(f.desc||f.comp||f.venc||f.obs) return;
+      nEmp++; nLin++;
+      h+='<tr>'+empCols+'<td colspan="7" style="color:var(--slate);font-style:italic">Nenhum tributo lançado</td><td style="text-align:right;white-space:nowrap">'+btnAdd
+        +' <button class="icon-btn" onclick="excluirEmpresaMenu(\'tribAtraso\',\''+eid+'\')" title="Tirar a empresa da lista" style="background:none;border:none;cursor:pointer;color:#dc2626">🗑️</button></td></tr>';
+      return;
+    }
+    let algum=false;
+    lista.forEach((t,idx)=>{
+      const sit=t.pago?'Pago':'Em aberto';
+      if(f.sit&&f.sit!==sit) return; if(!has(t.nome,f.desc)) return; if(!has(fmtMes(t.comp),f.comp)&&!has(t.comp,f.comp)) return; if(!has(t.dataVencimento,f.venc)) return; if(!has(t.obs,f.obs)) return;
+      const saldo=t.dataVencimento?calcularSaldoAtualizadoTributo(t,dataLim):null;
+      if(!t.pago){ totAb+=Number(t.valor||0); totAt+=Number(saldo!=null?saldo:(t.valor||0)); }
+      algum=true; nLin++;
+      h+='<tr class="'+(t.pago?'ta-pago':'')+'">'+empCols
+        +'<td>'+esc(t.nome||'')+'</td><td style="text-align:center;font-family:var(--mono)">'+fmtMes(t.comp)+'</td><td style="text-align:center;font-family:var(--mono)">'+esc(t.dataVencimento||'—')+'</td>'
+        +'<td style="text-align:right;font-family:var(--mono);font-weight:700;white-space:nowrap">'+R(t.valor)+'</td>'
+        +'<td style="text-align:right;font-family:var(--mono);font-weight:700;color:var(--red);white-space:nowrap">'+(saldo!=null?R(saldo):'—')+'</td>'
+        +'<td style="text-align:center">'+(t.pago?'<span class="badge b-completo" style="font-size:10px">✓ Pago'+(t.dataPagto?' '+esc(t.dataPagto):'')+'</span>':'<span class="badge b-pendencias" style="font-size:10px">Em aberto</span>')+'</td>'
+        +'<td style="font-size:11.5px;color:var(--slate)">'+esc(t.obs||'—')+'</td>'
+        +'<td style="text-align:right;white-space:nowrap">'
+        +'<button class="btn bsm '+(t.pago?'bo':'bp')+'" style="font-size:11px;padding:3px 8px" onclick="marcarPago(\''+eid+'\','+idx+')">'+(t.pago?'↩ Reabrir':'✓ Pago')+'</button>'
+        +'<button class="icon-btn" onclick="abrirControleTributo(\''+eid+'\','+idx+')" title="Controle" style="color:var(--green);font-size:15px;margin-left:2px">📊</button>'
+        +'<button class="icon-btn" onclick="editarTrib(\''+eid+'\','+idx+')" title="Editar" style="color:var(--blue);font-size:15px;margin-left:2px">✎</button>'
+        +'<button class="icon-btn" onclick="excluirTrib(\''+eid+'\','+idx+')" title="Excluir" style="color:var(--red);font-size:15px;margin-left:2px">×</button> '
+        +btnAdd+'</td></tr>';
+    });
+    if(algum) nEmp++;
+  });
+  tb.innerHTML=h||'<tr><td colspan="14" style="text-align:center;color:var(--slate);padding:30px">'+(Object.keys(ad).length?'Nenhuma linha com esses filtros.':'Nenhuma empresa adicionada. Escolha a empresa acima e clique em "+ Adicionar Empresa".')+'</td></tr>';
+  const rs=document.getElementById('taResumo');
+  if(rs) rs.innerHTML=nEmp+' empresa(s) · '+nLin+' linha(s)'+(totAb?' · <b style="color:var(--red)">Em aberto: valor original '+R(totAb)+' · saldo atualizado '+R(totAt)+'</b>':'');
+}
 function renderTribAtraso(){
-  if(!_taEidAberto && _empresaGlobal){ const ad=getMenuAdicionadas('tribAtraso')||{}; if(ad[String(_empresaGlobal)]||getTaList(_empresaGlobal).length){ abrirTribAtrasoEmp(_empresaGlobal); return; } }
+  { _taEidAberto=''; const la=document.getElementById('taListaArea'), ea=document.getElementById('taEmpArea'); if(la) la.style.display=''; if(ea) ea.style.display='none'; _taSemearLista(); prepararAdicionarEmpresa('tribAtraso'); return; }
   if(!_taEidAberto){ voltarTribAtrasoLista(); return; }
   { const la=document.getElementById('taListaArea'), ea=document.getElementById('taEmpArea'); if(la) la.style.display='none'; if(ea) ea.style.display=''; }
   const busca    = (document.getElementById('taBusca')?.value||'').toLowerCase();
@@ -16036,14 +16109,18 @@ function _menuRegraSalvar(menu){
   S.s('menuAutoRegra_'+menu,r); document.getElementById('menuRegraModal')?.remove();
   const n=_menuRegraAplicar(menu); prepararAdicionarEmpresa(menu); toast(r.ativo?(n+' empresa(s) incluída(s) pela regra.'):'Regra desligada (a lista ficou como estava).','ok');
 }
+// 28/11/2026: no "Adicionar empresa" aparecem também as empresas que entram num mês DEPOIS do Fechamento Atual (antes sumiam: Verdansk/Longhini com fechamento 09/2026).
+// Elas ficam na lista e aparecem na tabela quando o fechamento chegar no mês de entrada.
+function _empsParaAdicionar(){ const f=String(S.fechAtual()||'').slice(0,7); return (S.empsRaw?S.empsRaw():S.emps()).filter(e=>_empVisivelNoFech(e)||(f&&e.entrada&&e.entrada.substring(0,7)>f&&((e.fechamentoStatus||{}).tipo||'ativo')==='ativo')); }
+function _empRotuloAdd(e){ const f=String(S.fechAtual()||'').slice(0,7), en=String(e.entrada||'').slice(0,7); return e.eid+' - '+e.nome+(f&&en>f?' (entra em '+en.slice(5)+'/'+en.slice(0,4)+')':''); }
 function prepararAdicionarEmpresa(menu){
   try{ _menuRegraAplicar(menu); _menuRegraBotao(menu); }catch(e){ console.warn('Regra automática:',e); }
   const adicionadas=ensureMenuAdicionadasMigrado(menu);
-  const emps=S.emps().filter(e=>!adicionadas[String(e.eid)]).sort((a,b)=>Number(a.eid||0)-Number(b.eid||0));
+  const emps=_empsParaAdicionar().filter(e=>!adicionadas[String(e.eid)]).sort((a,b)=>Number(a.eid||0)-Number(b.eid||0));
   const sel=document.getElementById(menu+'EmpresaSel');
   if(sel){
     sel.innerHTML='<option value="">— Escolha uma empresa —</option>';
-    emps.forEach(e=>{const o=document.createElement('option');o.value=e.eid;o.textContent=`${e.eid} - ${e.nome}`;sel.appendChild(o);});
+    emps.forEach(e=>{const o=document.createElement('option');o.value=e.eid;o.textContent=_empRotuloAdd(e);sel.appendChild(o);});
   }
   renderMenuAdicionadasLista(menu);
 }
@@ -16053,7 +16130,7 @@ function mostrarSugestoesMenu(menu){
   if(!input||!container)return;
   const termo=(input.value||'').toLowerCase();
   const adicionadas=ensureMenuAdicionadasMigrado(menu);
-  const disponiveis=S.emps().filter(e=>!adicionadas[String(e.eid)]).sort((a,b)=>Number(a.eid||0)-Number(b.eid||0));
+  const disponiveis=_empsParaAdicionar().filter(e=>!adicionadas[String(e.eid)]).sort((a,b)=>Number(a.eid||0)-Number(b.eid||0));
   const lista=termo?disponiveis.filter(e=>(e.nome||'').toLowerCase().includes(termo)||(e.cnpj||'').includes(termo)||String(e.eid).includes(termo)):disponiveis.slice(0,10);
   container.innerHTML='';
   if(!lista.length){
@@ -16065,7 +16142,7 @@ function mostrarSugestoesMenu(menu){
     lista.slice(0,10).forEach(e=>{
       const div=document.createElement('div');
       div.style.cssText='padding:8px 12px;cursor:pointer;border-bottom:1px solid var(--border);color:var(--ink)';
-      div.textContent=`${e.eid} - ${e.nome}`;
+      div.textContent=_empRotuloAdd(e);
       div.onmouseover=()=>div.style.background='var(--bg)';
       div.onmouseout=()=>div.style.background='var(--white)';
       div.onclick=()=>{document.getElementById(menu+'EmpresaSel').value=e.eid;container.style.display='none';input.value='';};
@@ -16094,7 +16171,7 @@ function adicionarEmpresaMenu(menu){
   const sel=document.getElementById(menu+'EmpresaSel');
   const eid=sel?sel.value:'';
   if(!eid){toast('Selecione uma empresa','warn');return;}
-  const emp=S.emps().find(e=>String(e.eid)===eid);
+  const emp=_empsParaAdicionar().find(e=>String(e.eid)===eid);
   if(!emp){toast('Empresa não encontrada','err');return;}
   const adicionadas=ensureMenuAdicionadasMigrado(menu);
   if(adicionadas[eid]){toast('Empresa já foi adicionada','info');sel.value='';return;}
@@ -16102,7 +16179,7 @@ function adicionarEmpresaMenu(menu){
   setMenuAdicionadas(menu,adicionadas);
   if(typeof MENU_AUTO_REGRA!=='undefined'&&MENU_AUTO_REGRA.includes(menu)){ const ex=_menuRegraExcl(menu); if(ex[eid]){ delete ex[eid]; S.s('menuAutoExcl_'+menu,ex); } }
   prepararAdicionarEmpresa(menu);
-  toast('Empresa adicionada com sucesso','ok');
+  { const f=String(S.fechAtual()||'').slice(0,7), en=String(emp.entrada||'').slice(0,7); toast(f&&en>f?'Empresa adicionada. Ela aparece na lista quando o Fechamento Atual chegar em '+en.slice(5)+'/'+en.slice(0,4)+' (mês de entrada).':'Empresa adicionada com sucesso','ok'); }
 }
 function excluirEmpresaMenu(menu,eid){
   if(!_ehKleydson(currentUser)){ toast('Só o Kleydson pode remover empresa da lista.','err'); return; }
@@ -16133,6 +16210,7 @@ function _menuListaRenderColFiltros(menu,responsaveis,tribs,grupos){
     +th(selOpt('resp',responsaveis,'Todos'))+th(selOpt('trib',tribs,'Todas'))+th('')+th('');
 }
 function renderMenuAdicionadasLista(menu){
+  if(menu==='tribAtraso'){renderTribAtrasoLista();return;}
   if(menu==='apuracao'){renderApuracaoLista();return;}
   if(menu==='convMp'){renderConvMpLista();return;}
   if(menu==='convItau'){renderConvItauLista();return;}
@@ -16191,9 +16269,8 @@ function renderMenuAdicionadasLista(menu){
     if(f.resp) eids=eids.filter(eid=>respEmpMes(emps.find(e=>String(e.eid)===eid))===f.resp);
     if(f.grupo) eids=eids.filter(eid=>(emps.find(e=>String(e.eid)===eid)||{}).grupoNome===f.grupo);
     if(f.trib) eids=eids.filter(eid=>(emps.find(e=>String(e.eid)===eid)||{}).reg===f.trib);
-    // 28/11/2026: "essa listagem tá grande" — a tabela fica do tamanho do conteúdo (não estica a tela toda); nome da empresa quebra linha acima de 420px
-    let htmlT=`<div class="tw" style="overflow-x:auto;max-height:calc(100vh - 320px);overflow-y:auto;width:max-content;max-width:100%">
-      <table class="data" style="width:auto">
+    let htmlT=`<div class="tw" style="overflow-x:auto;max-height:calc(100vh - 320px);overflow-y:auto">
+      <table class="data" style="width:100%">
         <thead style="position:sticky;top:0;z-index:20"><tr style="background:var(--ink2)">
           <th style="background:var(--ink2);color:#fff;text-align:center;width:36px">ID</th>
           <th style="background:var(--ink2);color:#fff">Empresa</th>
@@ -16217,7 +16294,7 @@ function renderMenuAdicionadasLista(menu){
       })():'';
       htmlT+=`<tr style="cursor:pointer;${rowBg}" onclick="${abrirFn}('${eid}')">
         <td style="text-align:center"><span class="idtag">${emp.eid}</span></td>
-        <td style="max-width:420px"><b style="color:#1E3558">${esc(emp.nome)}</b>${_lancctbFilialBadge(eid)}${qtdImoveisBadge}</td>
+        <td><b style="color:#1E3558">${esc(emp.nome)}</b>${_lancctbFilialBadge(eid)}${qtdImoveisBadge}</td>
         <td style="font-size:12px;white-space:nowrap">${esc(emp.grupoNome||'—')}</td>
         <td style="font-family:var(--mono);color:var(--slate)">${esc(emp.cnpj||'')}</td>
         <td>${esc(respEmpMes(emp)||'—')}</td>
