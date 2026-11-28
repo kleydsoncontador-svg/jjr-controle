@@ -319,7 +319,7 @@
       const em = ent ? part : emp, de = ent ? emp : part;
       return { empresa_eid: ST.eid, tipo, chave_acesso: 'ESCFIS-' + f.livro + '-' + (f.doc || 'SEMDOC') + '-' + (f.serie || '0') + '-' + f.numero + '-' + f.data, numero: f.numero, serie: f.serie || null,
         modelo: tipo === 'nfse' ? 'NFSe' : tipo === 'cte' ? '57' : '55', cnpj_emitente: em.doc, nome_emitente: em.nome, cnpj_destinatario: de.doc, nome_destinatario: de.nome,
-        direcao: ent ? 'compra' : 'venda', data_emissao: f.data, valor_total: R2(f.valor), xml_storage_path: null, status_captura: 'metadados',
+        direcao: ent ? 'compra' : 'venda', data_emissao: f.data, valor_total: R2(f.valor), xml_storage_path: null, status_captura: 'metadados', origem: 'escrita_fiscal',
         natureza_operacao: tipo === 'nfe' ? (NAT[cl.det] || (ent ? 'Compra' : 'Venda')) + ' (Escrita Fiscal, CFOP ' + fmtCfop(f.cfop) + ')' : null };
     });
     let ok = 0; const erros = [];
