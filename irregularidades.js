@@ -109,7 +109,11 @@
 
   function aplicarVerificacao(d, verif, lidos) {
     const quando = String(verif.verificado_em || '').slice(0, 10);
+    // 28/11/2026: na 1ª rodada completa a gaveta da SIEG às vezes ainda mostrava o resumo GERAL — 10 empresas saíram com a mesma contagem
+    // (Certidões 45, e-Processos 9, CADIN 4, Diagnóstico 18). Contagem idêntica em 3+ empresas = não confiável: não mostra e não usa para dar baixa.
+    const freq = {}; (verif.clientes || []).forEach(c => { if ((c.itens || []).length) { const k = JSON.stringify(c.itens); freq[k] = (freq[k] || 0) + 1; } });
     (verif.clientes || []).forEach(c => {
+      const itensDuvidosos = (c.itens || []).length > 0 && freq[JSON.stringify(c.itens)] >= 3;
       const cnpj = dig(c.cnpj); if (!cnpj) return;
       let emp = d.empresas[cnpj];
       if (c.status === 'ok') {
@@ -118,7 +122,7 @@
       }
       if (c.status !== 'com') return;
       emp = d.empresas[cnpj] = emp || { nome: c.nome, eid: '', linhas: {}, eventos: [], primeira: quando };
-      emp.nome = c.nome || emp.nome; emp.eid = emp.eid || eidDoCnpj(cnpj); emp.status = 'com'; emp.ultimaVerif = quando; emp.itensSieg = c.itens || [];
+      emp.nome = c.nome || emp.nome; emp.eid = emp.eid || eidDoCnpj(cnpj); emp.status = 'com'; emp.ultimaVerif = quando; emp.itensSieg = itensDuvidosos ? [] : (c.itens || []);
       const vistos = new Set();
       (c.arquivos || []).forEach(a => {
         const r = lidos[a.arquivo]; if (!r) return;
@@ -136,7 +140,7 @@
       // só regulariza o grupo (CADIN / Diagnóstico) que foi lido agora ou que a SIEG não lista mais — nunca quando o download daquele PDF deu erro
       const lidosTipos = new Set((c.arquivos || []).filter(a => lidos[a.arquivo]).map(a => lidos[a.arquivo].tipo === 'CADIN' ? 'CADIN' : 'DIAG'));
       const errTxt = (c.erros || []).join(' ').toLowerCase(), nomesSieg = (c.itens || []).map(i => String(i.nome).toLowerCase()).join(' ');
-      const pode = g => lidosTipos.has(g) || (g === 'CADIN' ? (!/cadin/.test(nomesSieg) && !/cadin/.test(errTxt)) : (!/diagn/.test(nomesSieg) && !/diagn/.test(errTxt)));
+      const pode = g => lidosTipos.has(g) || (!itensDuvidosos && g === 'CADIN' ? (!/cadin/.test(nomesSieg) && !/cadin/.test(errTxt)) : (!itensDuvidosos && !/diagn/.test(nomesSieg) && !/diagn/.test(errTxt)));
       Object.entries(emp.linhas).forEach(([k, l]) => { const g = l.tipo === 'CADIN' ? 'CADIN' : 'DIAG'; if (l.aberta && !vistos.has(k) && pode(g)) { l.aberta = false; l.regularizadaEm = quando; } });
     });
   }
