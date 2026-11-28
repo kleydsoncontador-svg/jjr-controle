@@ -49,9 +49,13 @@
   // linhas guardadas compactas: [data, numero, serie, doc, nome, cfop, valor]
   const pack = r => [r.data, r.numero || '', r.serie || '', r.doc || '', r.nome || '', r.cfop || '', R2(r.valor)];
   const unpack = (a, lv) => Array.isArray(a) ? { livro: lv, es: lv === 'E' ? 'E' : 'S', data: a[0], numero: a[1], serie: a[2], doc: a[3], nome: a[4], cfop: a[5], valor: a[6] } : Object.assign({ livro: lv }, a);
-  function lerLivro(eid, ym) { return LIVROS.reduce((acc, lv) => { const v = sOk(kMes(eid, ym, lv)); return acc.concat(((v && v.rows) || []).map(a => unpack(a, lv))); }, []); }
-  function infoLivro(eid, ym) { return LIVROS.map(lv => { const v = sOk(kMes(eid, ym, lv)); return v && v.rows && v.rows.length ? { lv, n: v.rows.length, arq: v.arquivo || '', em: v.em || '' } : null; }).filter(Boolean); }
-  function gravarLivro(eid, ym, lv, rows, meta) { S.s(kMes(eid, ym, lv), Object.assign({ rows: rows.map(pack), em: new Date().toISOString().slice(0, 10) }, meta || {})); S.s(kRes(eid, ym), { soFiscal: null, soSite: null, em: '' }); }
+  // 28/11/2026: livros das FILIAIS (código Domínio da filial = ID cadastrado em Filiais, ex.: Rufato 5, Fast Lube 164/185, Kazangil 184) ficam gravados
+  // com o código da filial e entram junto na Escrita Fiscal da MATRIZ. Antes a importação em lote dizia "empresa não cadastrada" e pulava.
+  const filiaisDe = eid => { try { return ((S.g('filiais_' + eid)) || []).map(f => String((f && f.id) || '')).filter(Boolean); } catch (e) { return []; } };
+  function mapaFiliais() { const m = {}; try { (S.g('emps') || []).forEach(e => filiaisDe(e.eid).forEach(id => { m[id] = String(e.eid); })); } catch (e) { } return m; }
+  function lerLivro(eid, ym) { return [String(eid)].concat(filiaisDe(eid)).reduce((tudo, id, i) => tudo.concat(LIVROS.reduce((acc, lv) => { const v = sOk(kMes(id, ym, lv)); return acc.concat(((v && v.rows) || []).map(a => { const x = unpack(a, lv); if (i) x.filial = id; return x; })); }, [])), []); }
+  function infoLivro(eid, ym) { return [String(eid)].concat(filiaisDe(eid)).reduce((tudo, id, i) => tudo.concat(LIVROS.map(lv => { const v = sOk(kMes(id, ym, lv)); return v && v.rows && v.rows.length ? { lv, n: v.rows.length, arq: v.arquivo || '', em: v.em || '', filial: i ? id : '' } : null; }).filter(Boolean)), []); }
+  function gravarLivro(eid, ym, lv, rows, meta) { S.s(kMes(eid, ym, lv), Object.assign({ rows: rows.map(pack), em: new Date().toISOString().slice(0, 10) }, meta || {})); S.s(kRes(eid, ym), { soFiscal: null, soSite: null, em: '' }); const mz = mapaFiliais()[String(eid)]; if (mz) S.s(kRes(mz, ym), { soFiscal: null, soSite: null, em: '' }); }
   function apagarLivro(eid, ym, lv) { if (sOk(kMes(eid, ym, lv))) S.s(kMes(eid, ym, lv), { rows: [], arquivo: '', em: '' }); }
   // operação de uma linha do livro: pelo CFOP; livro de Serviços (sem CFOP) = serviço prestado
   function opFisc(f) { const cl = classCfop(f.cfop); if (cl) return cl; if (f.livro === 'V') return { es: 'S', op: 'servico', det: 'servico_prestado' }; return { es: f.es, op: f.es === 'E' ? 'compra' : 'venda', det: null }; }
@@ -161,7 +165,7 @@
       + '<span style="margin-left:8px;font-weight:700">' + a + '</span>'
       + '<button class="btn bo bsm" onclick="EscFis.mes(-12)" title="Ano anterior">«</button><button class="btn bo bsm" onclick="EscFis.mes(12)" title="Próximo ano">»</button></div>';
     h += '<div style="font-size:12px;color:var(--slate);margin-bottom:8px">Livro fiscal de ' + MESES_L[m - 1] + '/' + a + ': '
-      + (inf.length ? inf.map(i => '<b>' + LIVRO_NOME[i.lv] + '</b> ' + i.n + ' nota(s)' + (i.arq ? ' (' + E(i.arq) + ')' : '')).join(' · ') + ' <button class="btn bo bsm" style="padding:0 6px;font-size:10.5px" onclick="EscFis.excluirLivros()" title="Excluir os livros fiscais importados de um ou vários meses (as notas do site não são tocadas)">🗑 excluir livros…</button>' : '<span style="color:var(--amber)">nenhum livro importado — use 📎 Anexar livro ou o 📒 da lista de empresas</span>')
+      + (inf.length ? inf.map(i => '<b>' + LIVRO_NOME[i.lv] + (i.filial ? ' da filial ' + E(i.filial) : '') + '</b> ' + i.n + ' nota(s)' + (i.arq ? ' (' + E(i.arq) + ')' : '')).join(' · ') + ' <button class="btn bo bsm" style="padding:0 6px;font-size:10.5px" onclick="EscFis.excluirLivros()" title="Excluir os livros fiscais importados de um ou vários meses (as notas do site não são tocadas)">🗑 excluir livros…</button>' : '<span style="color:var(--amber)">nenhum livro importado — use 📎 Anexar livro ou o 📒 da lista de empresas</span>')
       + '</div><div id="escfisResumo" style="margin-bottom:8px;font-size:12.5px"></div><div id="escfisTab"></div>';
     el.innerHTML = h;
     if (!ST.ok || ST.okYm !== ST.ym || ST.okEid !== ST.eid) await carregar(); else corpo();
@@ -209,7 +213,7 @@
   // excluir livros de um ou vários meses (só os dados do livro; as notas do site não são tocadas)
   function mesesComLivro(eid) {
     const a0 = +fechYm().slice(0, 4), out = [];
-    for (let a = a0 - 3; a <= a0 + 1; a++) for (let m = 1; m <= 12; m++) { const ym = a + '-' + String(m).padStart(2, '0'); infoLivro(eid, ym).forEach(i => out.push({ ym, lv: i.lv, n: i.n, arq: i.arq })); }
+    for (let a = a0 - 3; a <= a0 + 1; a++) for (let m = 1; m <= 12; m++) { const ym = a + '-' + String(m).padStart(2, '0'); infoLivro(eid, ym).filter(i => !i.filial).forEach(i => out.push({ ym, lv: i.lv, n: i.n, arq: i.arq })); } // só os livros da própria empresa (o de filial se exclui na filial)
     return out;
   }
   function excluirLivros() {
@@ -447,7 +451,7 @@
     const raiz = await pastaRaiz(false); if (!raiz) return;
     let arqs; try { arqs = await listarPdfs(raiz); } catch (e) { toast('Não consegui ler a pasta: ' + e.message, 'err'); return; }
     if (!arqs.length) { toast('Nenhum PDF no padrão Entradas_<código>_<MMAAAA>.pdf em "' + raiz.name + '". Confira se escolheu a pasta Relatórios Fiscal (📌 troca a pasta).', 'err'); return; }
-    let emps = new Set(); try { emps = new Set((S.g('emps') || []).map(e => String(e.eid))); } catch (e) { }
+    let emps = new Set(); try { emps = new Set((S.g('emps') || []).map(e => String(e.eid)).concat(Object.keys(mapaFiliais()))); } catch (e) { } // filial cadastrada também é aceita (livro vai para a matriz)
     const yms = [...new Set(arqs.map(a => a.ym))].sort().reverse(), fy = fechYm();
     let ov = document.getElementById('escfisLote'); if (ov) ov.remove();
     ov = document.createElement('div'); ov.id = 'escfisLote';
