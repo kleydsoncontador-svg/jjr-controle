@@ -107,6 +107,7 @@
   const chaveLinha = i => [i.tipo, i.receita, i.pa, i.venc, i.secao && i.tipo === 'CADIN' ? '' : ''].join('|');
   const eidDoCnpj = cnpj => { const e = (S.g('emps') || []).find(x => dig(x.cnpjNum || x.cnpj) === cnpj) || (S.g('emps') || []).find(x => dig(x.cnpjNum || x.cnpj).slice(0, 8) === cnpj.slice(0, 8)); return e ? String(e.eid) : ''; };
 
+  const NUNCA_IMPORTAR = new Set(['14782700806', '45585688000157']); // João Theizi Mimura Junior (CPF) e Erika Maria Bonini Miranda
   function aplicarVerificacao(d, verif, lidos) {
     const quando = String(verif.verificado_em || '').slice(0, 10);
     // 28/11/2026: na 1ª rodada completa a gaveta da SIEG às vezes ainda mostrava o resumo GERAL — 10 empresas saíram com a mesma contagem
@@ -116,6 +117,7 @@
       const itensDuvidosos = (c.itens || []).length > 0 && freq[JSON.stringify(c.itens)] >= 3;
       const cnpj = dig(c.cnpj); if (!cnpj) return;
       let emp = d.empresas[cnpj];
+      if (NUNCA_IMPORTAR.has(cnpj)) return; // pedido do Kleydson 28/11/2026: João Mimura e Erika nunca entram
       if (c.status === 'ok') {
         if (emp) { let n = 0; Object.values(emp.linhas || {}).forEach(l => { if (l.aberta) { l.aberta = false; l.regularizadaEm = quando; n++; } }); emp.status = 'ok'; emp.ultimaVerif = quando; if (n) (emp.eventos = emp.eventos || []).push({ data: quando, texto: n + ' irregularidade(s) regularizada(s) — a SIEG não mostra mais pendência' }); }
         return;
