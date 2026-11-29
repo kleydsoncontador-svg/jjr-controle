@@ -16,10 +16,12 @@
     const out = [];
     if (root.ModFluxo && ModFluxo.VARIANTES) ['pag', 'rec', 'abas', 'mesma', 'col'].forEach(k => { const v = ModFluxo.VARIANTES[k]; if (v) out.push({ grupo: 'Fluxo de Caixa', id: 'fluxo:' + k, nome: v.nome, desc: v.desc || '' }); });
     if (root.ModEstoque && ModEstoque.MODELOS) Object.keys(ModEstoque.MODELOS).forEach(k => { const m = ModEstoque.MODELOS[k]; out.push({ grupo: 'Estoque (CPC 16)', id: 'estoque:' + k, nome: m.nome || m.arq || k, desc: m.desc || '' }); });
+    if (root.ModBanc) ModBanc.CATALOGO.forEach(m => out.push({ grupo: 'Documentos bancários e financeiros', id: 'banc:' + m.id, nome: m.nome, desc: m.desc || '' }));
     return out;
   }
   async function gerarAnexo(id, eid) {
     const [g, k] = id.split(':');
+    if (g === 'banc') return ModBanc.arquivo(k);
     if (g === 'fluxo') { const { wb } = await ModFluxo.montar(k, eid); const emp = S.emps().find(e => String(e.eid) === String(eid)); return { nome: nomeArq('Modelo Fluxo de Caixa - ' + ModFluxo.VARIANTES[k].nome + (emp ? ' - ' + emp.nome : '')) + '.xlsx', buf: await wb.xlsx.writeBuffer() }; }
     const { wb, emp } = await ModEstoque.montar(k, eid); return { nome: nomeArq(ModEstoque.MODELOS[k].arq + (emp ? ' - ' + emp.nome : '')) + '.xlsx', buf: await wb.xlsx.writeBuffer() };
   }
@@ -32,7 +34,7 @@
     const L = [];
     L.push('X-Unsent: 1', 'To: ' + para.join(', '), cc.length ? 'Cc: ' + cc.join(', ') : '', 'Subject: ' + hdr(assunto), 'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="' + bnd + '"', '', 'This is a multi-part message in MIME format.', '');
     L.push('--' + bnd, 'Content-Type: text/html; charset="utf-8"', 'Content-Transfer-Encoding: base64', '', linhas76(b64Utf8(corpoHtml(corpo))), '');
-    anexos.forEach(a => { L.push('--' + bnd, 'Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet; name="' + hdr(a.nome) + '"', 'Content-Transfer-Encoding: base64', 'Content-Disposition: attachment; filename="' + hdr(a.nome) + '"', '', linhas76(b64Buf(a.buf)), ''); });
+    anexos.forEach(a => { L.push('--' + bnd, 'Content-Type: ' + (a.tipo || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') + '; name="' + hdr(a.nome) + '"', 'Content-Transfer-Encoding: base64', 'Content-Disposition: attachment; filename="' + hdr(a.nome) + '"', '', linhas76(b64Buf(a.buf)), ''); });
     L.push('--' + bnd + '--', '');
     return L.filter((x, i) => !(x === '' && i < 4)).join('\r\n');
   }
