@@ -76,6 +76,29 @@
     return lotes.filter(l => l.titulos.length);
   }
 
+  // 2º modelo (P.H., 29/11/2026): "Faturamento Recebido" — sem cabeçalho: A = data | B = valor | C = cliente | D = NF(/parcela) | E = observação com o BANCO
+  // (ex.: "ITAÚ", "ITAÚ - PG 2.384,3 15/10", "PG 1.447,70 21//10", "DESCONTADO SICOOB 24/09", "ITAÚ - BAIXADO - PAGO VIA PIX 15/10").
+  // Banco da coluna E → conta; sem banco → fica sem conta ("Todos os bancos"). "PG valor dd/mm" = pagou nessa data esse valor (diferença = juros).
+  // "DESCONTADO SICOOB dd/mm" = título já recebido num desconto de títulos → entra como Ignorado (não concilia de novo).
+  function parseFaturamento(wb) {
+    const out = [];
+    wb.SheetNames.forEach(sn => {
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: null });
+      if (rows.some(r => /DESCONTO\s+\d{1,2}\/\d{1,2}/.test(sem(r[0])))) return; // é o modelo de desconto
+      rows.forEach(r => {
+        const data = isoDeCel(r[0]), valor = numDeCel(r[1]), nfTxt = String(r[3] == null ? '' : r[3]).trim();
+        if (!data || !(valor > 0) || !String(r[2] || '').trim() || !/^[\d.]+(\/\d+)?$/.test(nfTxt)) return;
+        const e = String(r[4] || '').trim(), eu = sem(e), np = nfParcela(nfTxt);
+        let pago = null, dPago = '';
+        const mPg = /\bPG\b/.test(eu) ? /([\d.]+,\d{1,2})(?!\d)/.exec(eu) : null; if (mPg) pago = R2(Number(mPg[1].replace(/\./g, '').replace(',', '.')));
+        const mD = /(\d{1,2})\/+(\d{1,2})(?:\/(\d{2,4}))?/.exec(eu.replace(/[\d.]+,\d{1,2}/g, ' '));
+        if (mD && /\bPG\b|PAGO/.test(eu)) { let a = Number(data.slice(0, 4)); if (Number(mD[2]) < Number(data.slice(5, 7)) - 6) a++; dPago = a + '-' + mD[2].padStart(2, '0') + '-' + mD[1].padStart(2, '0'); }
+        out.push({ data, valor: R2(valor), pagador: String(r[2]).trim(), nf: np.nf, nf_original: nfTxt, parcela: np.parcela, obs: e, banco: bancoDeTexto(eu), pago, dPago, descontado: /DESCONTAD/.test(eu) });
+      });
+    });
+    return out.length >= 3 ? out : [];
+  }
+
   // CPF/CNPJ do cliente: NF de venda com o mesmo nº e nome parecido; sem isso, pelo nome
   const STOP = new Set(['LTDA', 'ME', 'EPP', 'SA', 'S', 'A', 'EIRELI', 'DE', 'DA', 'DO', 'DOS', 'DAS', 'E', 'TRANSPORTES', 'TRANSPORTE', 'SERVICOS', 'COMERCIO', 'LOGISTICA', 'E OUTROS', 'OUTROS', 'OUTRO', 'CIA']);
   const toks = s => sem(s).replace(/[^A-Z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length > 1 && !STOP.has(w));
@@ -98,7 +121,25 @@
     let nfs = null, total = 0, repetidos = 0; const avisos = [];
     for (const f of files) {
       let wb; try { wb = XLSX.read(await f.arrayBuffer(), { type: 'array', cellDates: true }); } catch (e) { continue; }
-      const lotes = parseDescontos(wb); if (!lotes.length) continue; // não é este modelo: segue o caminho normal
+      const lotes = parseDescontos(wb);
+      if (!lotes.length) { // 2º modelo: Faturamento Recebido
+        const fr = parseFaturamento(wb); if (!fr.length) continue; // não é modelo conhecido: segue o caminho normal
+        tratados.push(f.name); if (statusEl) statusEl.textContent = 'Lendo "' + f.name + '" (faturamento recebido)…';
+        if (!nfs) nfs = await mapaClientes(eid);
+        const regs = fr.map(t => { const conta = t.banco ? (ags || []).find(a => bancoDeTexto(a.banco_nome) === t.banco) : null; const vp = t.pago || t.valor;
+          return { empresa_eid: eid, conta_bancaria_id: conta ? conta.id : null, data_pagamento: t.dPago || t.data, cliente_fornecedor_nome: t.pagador, cnpj_cpf: cnpjDe(nfs, t), documento_numero: t.nf || t.nf_original, data_vencimento: t.data, valor_documento: t.valor, valor_pago: vp, juros: vp > t.valor ? R2(vp - t.valor) : 0, multa: 0, desconto: vp < t.valor ? R2(t.valor - vp) : 0,
+            observacao: 'Faturamento recebido — NF no relatório: ' + t.nf_original + (t.obs ? ' — obs.: ' + t.obs : '') + (t.descontado ? ' — já recebido no desconto de títulos (ignorado para não conciliar 2 vezes)' : '') + (t.banco ? '' : ' — banco não identificado'),
+            arquivo_storage_path: null, status_conciliacao: t.descontado ? 'ignorado' : 'pendente', carteira: null, tipo_operacao: 'entrada', numero_parcela: t.parcela ? Number(t.parcela) : null }; });
+        const datas = [...new Set(regs.map(r => r.data_pagamento))];
+        const { data: ex } = await _supaClient.from('comprovantes_recebimento').select('data_pagamento,conta_bancaria_id,documento_numero,numero_parcela,valor_pago,cliente_fornecedor_nome').eq('empresa_eid', eid).in('data_pagamento', datas);
+        const k = r => [r.data_pagamento, r.documento_numero || '', r.numero_parcela || '', Number(r.valor_pago).toFixed(2), sem(r.cliente_fornecedor_nome)].join('|');
+        const ja = new Set((ex || []).map(k)); const novos = regs.filter(r => { const kk = k(r); if (ja.has(kk)) { repetidos++; return false; } ja.add(kk); return true; });
+        if (!novos.length) continue;
+        if (typeof _lancctbAtribuirLote === 'function') await _lancctbAtribuirLote('comprovantes_recebimento', eid, novos);
+        const { error } = await _supaClient.from('comprovantes_recebimento').insert(novos);
+        if (error) { avisos.push(f.name + ': erro ao salvar — ' + error.message); continue; }
+        total += novos.length; continue;
+      }
       tratados.push(f.name); if (statusEl) statusEl.textContent = 'Lendo relatório de desconto de títulos "' + f.name + '"…';
       if (!nfs) nfs = await mapaClientes(eid);
       const regs = [];
@@ -182,5 +223,5 @@
     return { n: lote.rows.length, linhas, nfs: baixar.length };
   }
 
-  window.DetPers = { importarComprovantes, lotesPendentes, tentar, _parse: parseDescontos, _nfParcela: nfParcela, TIPO };
+  window.DetPers = { importarComprovantes, lotesPendentes, tentar, _parse: parseDescontos, _parseFat: parseFaturamento, _nfParcela: nfParcela, TIPO };
 })();
