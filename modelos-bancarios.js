@@ -12,6 +12,7 @@
     { id: 'itau-cdb-di', banco: 'Itaú', nome: 'Itaú - CDB-DI', desc: 'Extrato de movimentação mensal do CDB-DI do Itaú: saldo anterior, aplicações, resgates, IR/IOF, rendimento e posição no fim do mês.', arquivo: 'itau-cdb-di.pdf' },
     { id: 'itau-comprovante-detalhado-recebimento', banco: 'Itaú', nome: 'Itaú - Comprovante Bancário Detalhado de Recebimento', desc: 'Relatório detalhado dos recebimentos do Itaú (boletos/créditos recebidos), com pagador, documento, vencimento e valores.', arquivo: 'itau-comprovante-detalhado-recebimento.pdf' },
     { id: 'itau-conta-corrente-consolidado', banco: 'Itaú', nome: 'Itaú - Conta Corrente (extrato consolidado)', desc: 'Extrato mensal da conta corrente do Itaú no formato consolidado. Com ele não é preciso mandar à parte o extrato da aplicação automática (Aplic. AUT MAIS).', arquivo: 'itau-conta-corrente-consolidado.pdf' },
+    { id: 'itau-cdb-di-pre-plus', banco: 'Itaú', nome: 'Aplic. Itaú: CDB-DI / CDB-PRE / CDB-PLUS', desc: 'Extrato de movimentação mensal de CDB do Itaú (DI, PRE e PLUS).', arquivo: 'itau-cdb-di-pre-plus.pdf' },
   ];
   // Excluir modelo (pedido do usuário 29/11/2026): só ESCONDE (dados_app 'modelosBancExcluidos'); o arquivo continua guardado e pode voltar
   const excluidos = () => S.g('modelosBancExcluidos') || [];
