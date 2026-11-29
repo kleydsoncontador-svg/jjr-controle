@@ -1076,7 +1076,7 @@ html.dark-mode span.af-sem-txt-badge, :root[data-theme="dark"] span.af-sem-txt-b
 <script src="modelos-fluxo.js?v=10"></script>
 <script src="modelos-estoque.js?v=6"></script>
 <script src="modelos-bancarios.js?v=10"></script>
-<script src="cobranca-email.js?v=4"></script>
+<script src="cobranca-email.js?v=5"></script>
 <script src="escrita-fiscal.js?v=10"></script>
 <script src="detalhamento-personalizado.js?v=3"></script>
 <script>
@@ -8624,6 +8624,10 @@ function _chkComTarefasAuto(eid,c){
 // Item de Fluxo de Caixa (pedido do usuário 29/11/2026): o nome ganha "(conciliado com o banco)" em amarelo e, no e-mail com item ≠, o modelo certo já vem marcado
 function _chkEhFluxo(item){ return /fluxo\s+de\s+caixa/i.test(String((item&&item.nome)||'')); }
 function _chkFluxoModelo(nome){ const n=String(nome||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(); const pag=/pagamento/.test(n), rec=/recebimento/.test(n); return pag&&!rec?'pag':rec&&!pag?'rec':'abas'; }
+// "1º" (pedido do usuário 29/11/2026): documento NUNCA marcado ✓ em nenhum mês = o cliente nunca mandou → a cobrança abre a lista de modelos
+// (o ligado ao item já vem marcado). Já recebido alguma vez = cobra sem modelo, a não ser que o mês esteja ≠.
+function _chkNuncaRecebido(item){ return !!item&&!_chkEhMister(item)&&!Object.values(item.meses||{}).some(v=>v==='ok'); }
+function _chkTemModelo(nome){ return /fluxo\s+de\s+caixa/i.test(String(nome||''))||!!(window.ModBanc&&ModBanc.idsDoItem(nome).length); }
 function _chkEhMister(item){ return /^solicitar\s+mister\s+contador$/i.test(String((item&&item.nome)||'').trim()); }
 // Apresentação da automação (Mister Contador) no fim do e-mail de cobrança. Duas versões (pedido do usuário 29/11/2026):
 // » algum "C/C ..." já foi marcado como recebido no checklist = o cliente já mandou extrato em PDF, então já temos banco/agência/conta: só apresenta e manda o link;
@@ -8883,7 +8887,7 @@ function enviarEmailPendencias(eid){
       return v!=='ok'&&v!=='na'&&v!=='sm';
     });
     if(mesesPendentes.length){
-      pendentes.push({nome:item.nome,info:item.info||'',meses:mesesPendentes,mesesObj:item.meses||{}});
+      pendentes.push({nome:item.nome,info:item.info||'',meses:mesesPendentes,mesesObj:item.meses||{},nunca:_chkNuncaRecebido(item)});
     }
   });
 
@@ -8904,7 +8908,7 @@ function enviarEmailPendencias(eid){
       // 29/11/2026: '- ' no começo da linha fazia o Outlook virar lista e trocar a FONTE do resto do e-mail; » não dispara a formatação automática
       const base='» '+p.nome+(/fluxo\s+de\s+caixa/i.test(p.nome)?' (conciliado com o banco)':'')+(p.info?' ('+p.info+')':''), comp=fmtCompetencia(m);
       // 29/11/2026 (pedido do usuário): avisa que o modelo correto vai em anexo (quem envia anexa o arquivo no e-mail)
-      const obs=modeloErrado?'(o documento enviado não atende ao modelo solicitado; segue em anexo o modelo correto)':'';
+      const obs=modeloErrado?'(o documento enviado não atende ao modelo solicitado; segue em anexo o modelo correto)':(p.nunca&&_chkTemModelo(p.nome)?'(segue em anexo o modelo do documento)':'');
       if((base+': '+comp).length<=118) return base+': '+comp+(obs?'\n    '+obs:'');
       return base+':'+'\n    '+comp+(obs?'\n    '+obs:'');
     });
@@ -8925,9 +8929,9 @@ function enviarEmailPendencias(eid){
   const mailto='mailto:'+dest.para.join(';')+'?cc='+encodeURIComponent([...dest.cc,'atendimento@jjrcontabil.com.br'].join(';'))+'&subject='+encodeURIComponent(assunto)+'&body='+encodeURIComponent(corpo.replace(/\r?\n/g,'\r\n')); // quebras CRLF (padrão do mailto, RFC 6068): só LF fazia o Outlook dobrar o espaçamento
   const _abrirMailto=()=>{ _cronRegistrarCobranca(eid); _cronMostrarLogCobranca(eid); window.open(mailto,'_self'); };
   // 29/11/2026 (pedido do usuário): com item ≠ (modelo diferente), escolhe os MODELOS da tela Modelos e gera um e-mail (.eml) já com eles anexados — Outlook clássico abre pronto para enviar
-  const temModeloErrado=pendentes.some(p=>p.meses.some(m=>(p.mesesObj[m]||'')==='me'));
+  const temModeloErrado=pendentes.some(p=>p.nunca||p.meses.some(m=>(p.mesesObj[m]||'')==='me')); // ≠ ou nunca recebido: abre a lista de modelos
   if(temModeloErrado&&window.CobEmail){
-    const _itensMe=pendentes.filter(p=>p.meses.some(m=>(p.mesesObj[m]||'')==='me'));
+    const _itensMe=pendentes.filter(p=>p.nunca||p.meses.some(m=>(p.mesesObj[m]||'')==='me'));
     const _preSel=[...new Set([..._itensMe.filter(p=>/fluxo\s+de\s+caixa/i.test(p.nome)).map(p=>'fluxo:'+_chkFluxoModelo(p.nome)), ...(window.ModBanc?_itensMe.flatMap(p=>ModBanc.idsDoItem(p.nome).map(id=>'banc:'+id)):[])])]; // modelos ligados ao documento na Listagem
     CobEmail.escolherModelos({ eid, emp, preSel:_preSel, para:dest.para, cc:[...dest.cc,'atendimento@jjrcontabil.com.br'], assunto, corpo, semAnexo:_abrirMailto, aposEnviar:()=>{ _cronRegistrarCobranca(eid); _cronMostrarLogCobranca(eid); } });
     return;
@@ -9108,7 +9112,7 @@ function renderEmpresaChecklist(eid){
         }
         const v=(item.meses||{})[m]||'';
         const cls=v==='ok'?'cell ok':v==='na'?'cell na':v==='sm'?'cell sm':v==='me'?'cell me':'cell';
-        cells+=`<td class="mes${cur?' cur':''}"><div class="${cls}"${_chkEhMister(item)?' style="transform:scale(.7)"':''} onclick="toggleCelula('${eid}','${tipo}',${realIdx},'${m}')" title="${v==='me'?'Modelo de documento enviado incorreto':''}">${v==='ok'?'✓':v==='na'?'N/A':v==='sm'?'S/M':v==='me'?'≠':''}</div></td>`;
+        cells+=`<td class="mes${cur?' cur':''}"><div class="${cls}"${_chkEhMister(item)?' style="transform:scale(.7)"':''} onclick="toggleCelula('${eid}','${tipo}',${realIdx},'${m}')" title="${v==='me'?'Modelo de documento enviado incorreto':''}">${v==='ok'?'✓':v==='na'?'N/A':v==='sm'?'S/M':v==='me'?'≠':(tipo==='documentos'&&_chkNuncaRecebido(item)?'<span style="font-size:9px;font-weight:800;color:#38BDF8" title="Nunca recebido: a cobrança abre a lista de modelos">1º</span>':'')}</div></td>`;
       });
       cells+=`<td class="inf" style="text-align:center"><button class="inf-btn${item.info?' tem':''}" onclick="editarInfoItem('${eid}','${tipo}',${realIdx},this)" title="${item.info?'Editar a informação deste item':'Adicionar uma informação a este item (fica embaixo do nome)'}">i</button></td>`;
       cells+=`<td><button class="del-btn" onclick="delLinha('${eid}','${tipo}',${realIdx})" title="Remover">×</button></td>`;

@@ -51,7 +51,7 @@
     const itens = lista.map(m => { const g = m.grupo !== grupo ? '<div style="font-weight:700;margin:10px 0 4px">' + E(m.grupo) + '</div>' : ''; grupo = m.grupo; return g + '<label style="display:flex;gap:8px;align-items:flex-start;padding:5px 0;cursor:pointer;font-size:13px"><input type="checkbox" class="cobEmailSel" value="' + E(m.id) + '"' + ((ctx.preSel || []).includes(m.id) ? ' checked' : '') + ' style="margin-top:3px"><span><b>' + E(m.nome) + '</b><br><span style="font-size:11.5px;color:var(--slate)">' + E(m.desc) + '</span></span></label>'; }).join('');
     ov.innerHTML = '<div style="background:var(--white);color:var(--ink);border-radius:10px;max-width:560px;width:100%;max-height:88vh;overflow:auto;padding:18px 20px;box-shadow:0 10px 40px rgba(0,0,0,.4)">'
       + '<div style="font-size:15px;font-weight:700;margin-bottom:4px">Modelos para anexar ao e-mail</div>'
-      + '<div style="font-size:12.5px;color:var(--slate);margin-bottom:6px">Há documento marcado como <b>modelo diferente (≠)</b>. Escolha os modelos que vão em anexo, já com o nome e o CNPJ de ' + E(ctx.emp.nome) + '. O site gera um e-mail pronto para abrir no Outlook e enviar.</div>'
+      + '<div style="font-size:12.5px;color:var(--slate);margin-bottom:6px">Há documento marcado como <b>modelo diferente (≠)</b> ou que o cliente <b>nunca mandou (1º)</b>. Escolha os modelos que vão em anexo, já com o nome e o CNPJ de ' + E(ctx.emp.nome) + '. O site gera um e-mail pronto para abrir no Outlook e enviar.</div>'
       + itens
       + '<div id="cobEmailStatus" style="font-size:12px;color:var(--slate);min-height:16px;margin-top:8px"></div>'
       + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;flex-wrap:wrap">'
