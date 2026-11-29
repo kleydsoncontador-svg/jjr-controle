@@ -8617,6 +8617,10 @@ function _chkComTarefasAuto(eid,c){
   }catch(_){}
   return c;
 }
+// "Solicitar MISTER CONTADOR" (pedido do usuário 29/11/2026): item ÚNICO da Documentação recebida com regra INVERTIDA — marcar no mês = pedir ao
+// cliente (o e-mail de cobrança leva a apresentação da automação no final); sem marca = não pede. Nunca conta como pendência e fica sempre no topo.
+function _chkEhMister(item){ return /^solicitar\s+mister\s+contador$/i.test(String((item&&item.nome)||'').trim()); }
+const CHK_MISTER_TEXTO_EMAIL=''; // texto da apresentação da automação (Mister Contador) — vai no fim do e-mail de cobrança quando o item está marcado no mês
 function foraDoTrimestre(item,m,eid){
   const mm=m.substring(5,7);
   if(_ehTarefaCompSaldos(item)&&m<TAREFA_COMP_SALDOS_DESDE) return true; // não cobrada de 09/2026 para trás
@@ -8682,7 +8686,7 @@ function _itemAutoValor(item, eid, mes){
 }
 function calcStatusMes(chk, mes, eid){
   if(!chk) return 'vazio';
-  const todos = [...(chk.documentos||[]),...(chk.tarefas||[])].filter(item=>!foraDoTrimestre(item,mes,eid)&&!(item.fimAPartir&&mes>=item.fimAPartir)); // documento encerrado (FIM) não é cobrado do mês de encerramento em diante (pedido do usuário 19/11/2026: Fast Lube ficava com Pendências por causa do FIM)
+  const todos = [...(chk.documentos||[]),...(chk.tarefas||[])].filter(item=>!_chkEhMister(item)&&!foraDoTrimestre(item,mes,eid)&&!(item.fimAPartir&&mes>=item.fimAPartir)); // documento encerrado (FIM) não é cobrado do mês de encerramento em diante (pedido do usuário 19/11/2026: Fast Lube ficava com Pendências por causa do FIM)
   if(!todos.length) return 'vazio';
   let temAlgum=false, algumVazio=false;
   todos.forEach(item=>{
@@ -8845,8 +8849,10 @@ function enviarEmailPendencias(eid){
   const mesEntradaEmp=emp.entrada?emp.entrada.substring(0,7):'';
   const _emailSoMesEntrada=(item)=>(item.nome||'').includes('Documentação da Contabilidade Anterior')&&!!mesEntradaEmp;
   const pendentes=[];
+  const _mister=todosItens.find(_chkEhMister);
+  const pedirMister=!!(_mister&&((_mister.meses||{})[fech]==='ok')&&CHK_MISTER_TEXTO_EMAIL);
   todosItens.forEach(item=>{
-    if(!item.nome)return;
+    if(!item.nome||_chkEhMister(item))return;
     const mesesPendentes=mesesRelevantes.filter(m=>{
       if(foraDoTrimestre(item,m,eid)) return false;
       if(item.fimAPartir&&m>=item.fimAPartir) return false; // FIM: não cobra
@@ -8859,7 +8865,7 @@ function enviarEmailPendencias(eid){
     }
   });
 
-  if(!pendentes.length){toast('Nenhuma pendência encontrada para esta empresa 🎉','ok');return;}
+  if(!pendentes.length&&!pedirMister){toast('Nenhuma pendência encontrada para esta empresa 🎉','ok');return;}
 
   const fmtCompetencia=(ym)=>{
     const [y,m]=ym.split('-').map(Number);
@@ -8888,7 +8894,8 @@ function enviarEmailPendencias(eid){
     +'Dando continuidade ao fechamento contábil da '+emp.nome+', identificamos a necessidade de complementar a documentação recebida. Por gentileza, para concluirmos as conciliações e o encerramento do período com precisão, solicitamos o envio dos seguintes documentos e informações pendentes:\n\n'
     +linhas+'\n\n'
     +'Solicitamos a gentileza de nos encaminhar o quanto antes, preferencialmente anexando diretamente na plataforma NIBO, para que possamos dar continuidade aos trabalhos dentro do prazo.\n\n'
-    +'Qualquer dúvida, estamos à disposição.';
+    +'Qualquer dúvida, estamos à disposição.'
+    +(pedirMister?'\n\n'+CHK_MISTER_TEXTO_EMAIL:''); // "Solicitar MISTER CONTADOR" marcado no mês: apresentação da automação no final
 
   const assunto='Solicitação de Documentos e Informações Pendentes - '+emp.nome; // 29/11/2026: pedido do usuário
   const mailto='mailto:'+dest.para.join(';')+'?cc='+encodeURIComponent([...dest.cc,'atendimento@jjrcontabil.com.br'].join(';'))+'&subject='+encodeURIComponent(assunto)+'&body='+encodeURIComponent(corpo.replace(/\r?\n/g,'\r\n')); // quebras CRLF (padrão do mailto, RFC 6068): só LF fazia o Outlook dobrar o espaçamento
@@ -8901,7 +8908,7 @@ function enviarEmailPendencias(eid){
 // recebida/Tarefas adicionais], e esse [Item], por ordem alfabética" — a
 // ordem de inserção (como cada item foi cadastrado, em qualquer ordem) não
 // servia mais. Ordena pelo NOME, sem acento/maiúscula (localeCompare pt-BR).
-function _ordenarPorNome(lista){ return [...lista].sort((a,b)=>(a.nome||'').localeCompare(b.nome||'','pt-BR',{sensitivity:'base'})); }
+function _ordenarPorNome(lista){ return [...lista].sort((a,b)=>(_chkEhMister(b)-_chkEhMister(a))||(a.nome||'').localeCompare(b.nome||'','pt-BR',{sensitivity:'base'})); } // "Solicitar MISTER CONTADOR" sempre no topo
 function renderEmpresaChecklist(eid){
   const meses   = S.meses();
   const fech    = S.fechAtual();
@@ -8993,7 +9000,7 @@ function renderEmpresaChecklist(eid){
       const cur=m===fech;
       if(mesForaPeriodo(m)){ h+=`<th class="mes${cur?' cur':''}"></th>`; return; }
       // compute status for just this set of items
-      const allItems = items.filter(item=>!(isSoMesEntrada(item) && m!==mesEntrada) && !foraDoTrimestre(item,m,eid));
+      const allItems = items.filter(item=>!_chkEhMister(item) && !(isSoMesEntrada(item) && m!==mesEntrada) && !foraDoTrimestre(item,m,eid));
       if(!allItems.length){ h+=`<th class="mes${cur?' cur':''}"></th>`; return; }
       let vazio=false, algumMarcado=false;
       allItems.forEach(item=>{ const v=isItemGanhosAuto(item)?valorAutoGanhos(m):(isItemLucrosAuto(item)?_lucrosAutoValorPorEid(eid,m):(isItemParcelamentosAuto(item)?valorAutoParcelamentos(m):(isItemLancctbAuto(item)?valorAutoLancctb(m):(_ehItemApuracaoManual(item)?_apuracaoManualAutoValorPorEid(eid,m):((item.meses||{})[m]||''))))); if(v==='ok'||v==='na'||v==='sm') algumMarcado=true; else vazio=true; });
@@ -9018,7 +9025,7 @@ function renderEmpresaChecklist(eid){
     const rotuloTela=Object.keys(linkPorNome).length?Object.fromEntries(_telasDoSite().map(t=>[t.id,t.rotulo])):{};
     itemsIdx.forEach(({item, realIdx})=>{
       const lkId=linkPorNome[item.nome];
-      let cells = `<td class="nm">${lkId?`<span class="nm-link" onclick="abrirTelaDoItem('${eid}','${esc(lkId)}')" title="Abrir a tela: ${esc(rotuloTela[lkId]||lkId)}">${esc(item.nome)}</span>`:esc(item.nome)}${item.info?`<div class="item-info" title="Informação do item (clique no ⓘ da linha para editar)">${esc(item.info)}</div>`:''}</td>`;
+      let cells = `<td class="nm">${lkId?`<span class="nm-link" onclick="abrirTelaDoItem('${eid}','${esc(lkId)}')" title="Abrir a tela: ${esc(rotuloTela[lkId]||lkId)}">${esc(item.nome)}</span>`:esc(item.nome)}${_chkEhMister(item)?' <span style="color:#B45309;font-weight:800">(marcar para solicitar por e-mail)</span>':''}${item.info?`<div class="item-info" title="Informação do item (clique no ⓘ da linha para editar)">${esc(item.info)}</div>`:''}</td>`;
       visMeses.forEach(m=>{
         const cur=m===fech;
         // Célula FIM (inativos, a partir do mês de encerramento)
@@ -73005,7 +73012,7 @@ function _cronDocs(e,comp){
   const ano=comp.slice(0,4), meses=[]; for(let m=1;m<=+comp.slice(5);m++) meses.push(ano+'-'+_cronP2(m));
   const pend=[];
   // Documento encerrado ("FIM" no checklist, item.fimAPartir) não é cobrado do mês de encerramento em diante
-  docs.forEach(d=>{ const f=meses.filter(m=>!(d.fimAPartir&&m>=d.fimAPartir)&&!_cronMesForaPeriodo(e,m)&&!foraDoTrimestre(d,m,e.eid)&&!_cronOk(_cronValItem(e,d,m))); if(f.length) pend.push({nome:d.nome||'(sem nome)',info:d.info||'',meses:f}); });
+  docs.forEach(d=>{ if(_chkEhMister(d)) return; const f=meses.filter(m=>!(d.fimAPartir&&m>=d.fimAPartir)&&!_cronMesForaPeriodo(e,m)&&!foraDoTrimestre(d,m,e.eid)&&!_cronOk(_cronValItem(e,d,m))); if(f.length) pend.push({nome:d.nome||'(sem nome)',info:d.info||'',meses:f}); });
   return {aplica:true,total:docs.length,pend};
 }
 const _cronMesAA=m=>m.slice(5,7)+'/'+m.slice(2,4);
@@ -73467,7 +73474,7 @@ function _cronAtribDocumentacaoHtml(){
     ? [1,2,3,4].map(q=>({rot:q+'º tri/'+anoF.slice(2),meses:[0,1,2].map(k=>anoF+'-'+_cronP2((q-1)*3+k+1))}))
     : Array.from({length:12},(_,k)=>({rot:_cronMesAA(anoF+'-'+_cronP2(k+1)),meses:[anoF+'-'+_cronP2(k+1)]}));
   const _docPeriodo=(e,meses)=>{ const docs=S.chk(String(e.eid)).documentos||[]; const pend=[]; let considerou=false;
-    meses.forEach(m=>{ if(m>fechA||_cronMesForaPeriodo(e,m)) return; docs.forEach(d=>{ if(d.fimAPartir&&m>=d.fimAPartir) return; if(foraDoTrimestre(d,m,e.eid)) return; considerou=true; if(!_cronOk(_cronValItem(e,d,m))) pend.push((d.nome||'(sem nome)')+' ('+_cronMesAA(m)+')'); }); });
+    meses.forEach(m=>{ if(m>fechA||_cronMesForaPeriodo(e,m)) return; docs.forEach(d=>{ if(_chkEhMister(d)) return; if(d.fimAPartir&&m>=d.fimAPartir) return; if(foraDoTrimestre(d,m,e.eid)) return; considerou=true; if(!_cronOk(_cronValItem(e,d,m))) pend.push((d.nome||'(sem nome)')+' ('+_cronMesAA(m)+')'); }); });
     return {considerou,pend}; };
   const _cur=m=>meses=>meses.includes(fechA);
   let h=`<div style="font-size:12.5px;color:var(--slate);margin-bottom:10px">Documentação de ${fmtMes(D.V)} — controle simples, sem listar documento por documento: está tudo recebido ou não, quem cobra e quando você cobrou. As colunas à direita mostram, por ${periodoDoc==='anual'?'ano':periodoDoc==='trimestral'?'trimestre':'mês'}, se tudo foi recebido.</div>${_cronPeriodSeletorHtml(CRON_DOC_PERIOD_CHAVE,periodoDoc)}`;
