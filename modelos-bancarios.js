@@ -7,24 +7,27 @@
 (function (root) {
   'use strict';
   const E = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const CATALOGO = [
+  const CATALOGO_TODOS = [
     { id: 'itau-fundo-de-investimento', banco: 'Itaú', nome: 'Itaú - Fundo de Investimento', desc: 'Extrato mensal de fundo de investimento do Itaú (aplicação financeira).', arquivo: 'itau-fundo-de-investimento.pdf' },
     { id: 'itau-cdb-di', banco: 'Itaú', nome: 'Itaú - CDB-DI', desc: 'Extrato de movimentação mensal do CDB-DI do Itaú: saldo anterior, aplicações, resgates, IR/IOF, rendimento e posição no fim do mês.', arquivo: 'itau-cdb-di.pdf' },
     { id: 'itau-comprovante-detalhado-recebimento', banco: 'Itaú', nome: 'Itaú - Comprovante Bancário Detalhado de Recebimento', desc: 'Relatório detalhado dos recebimentos do Itaú (boletos/créditos recebidos), com pagador, documento, vencimento e valores.', arquivo: 'itau-comprovante-detalhado-recebimento.pdf' },
     { id: 'itau-conta-corrente-consolidado', banco: 'Itaú', nome: 'Itaú - Conta Corrente (extrato consolidado)', desc: 'Extrato mensal da conta corrente do Itaú no formato consolidado. Com ele não é preciso mandar à parte o extrato da aplicação automática (Aplic. AUT MAIS).', arquivo: 'itau-conta-corrente-consolidado.pdf' },
   ];
-  const porId = id => CATALOGO.find(m => m.id === id);
+  // Excluir modelo (pedido do usuário 29/11/2026): só ESCONDE (dados_app 'modelosBancExcluidos'); o arquivo continua guardado e pode voltar
+  const excluidos = () => S.g('modelosBancExcluidos') || [];
+  const ativos = () => CATALOGO_TODOS.filter(m => !excluidos().includes(m.id));
+  const porId = id => ativos().find(m => m.id === id);
   const url = m => 'modelos-bancarios/' + m.arquivo + '?v=1';
   const tipoArq = nome => /\.pdf$/i.test(nome) ? 'application/pdf' : /\.xlsx$/i.test(nome) ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : /\.xls$/i.test(nome) ? 'application/vnd.ms-excel' : /\.png$/i.test(nome) ? 'image/png' : /\.jpe?g$/i.test(nome) ? 'image/jpeg' : 'application/octet-stream';
 
   function cardsHtml() {
-    if (!CATALOGO.length) return '';
+    const CATALOGO = ativos(); if (!CATALOGO.length) return '';
     const bancos = [...new Set(CATALOGO.map(m => m.banco))];
     return '<div style="font-weight:700;margin:22px 0 10px;font-size:14px">Documentos bancários e financeiros</div>'
       + bancos.map(b => '<div style="font-size:12.5px;font-weight:600;color:var(--slate);margin:6px 0">' + E(b) + '</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin-bottom:8px">'
         + CATALOGO.filter(m => m.banco === b).map(m => '<div style="background:var(--white);border:1px solid var(--border);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:8px">'
           + '<div style="display:flex;gap:8px;align-items:flex-start"><span style="font-size:20px">🏦</span><b style="font-size:13.5px;flex:1">' + E(nomeExibido(m)) + '' + '</b>'
-          + (typeof isAdmin === 'function' && isAdmin(currentUser) ? '<button class="btn bo bsm" title="Editar o nome deste modelo" style="padding:1px 7px" onclick="ModBanc.renomear(\'' + m.id + '\')">✏️</button>' : '') + '</div>'
+          + (typeof isAdmin === 'function' && isAdmin(currentUser) ? '<button class="btn bo bsm" title="Editar o nome deste modelo" style="padding:1px 7px" onclick="ModBanc.renomear(\'' + m.id + '\')">✏️</button><button class="btn bo bsm" title="Excluir este modelo" style="padding:1px 7px;color:#dc2626;border-color:#dc2626" onclick="ModBanc.excluir(\'' + m.id + '\')">🗑️</button>' : '') + '</div>'
           + '<div style="flex:1"></div>' // 29/11/2026: sem descrição nem 'modelo:' no cartão (pedido do usuário)
           + '<a class="action-btn action-btn-pdf" href="' + url(m) + '" download="' + E(m.nome) + m.arquivo.slice(m.arquivo.lastIndexOf('.')) + '" style="text-align:center;text-decoration:none">⬇ Baixar modelo</a>'
           + (function () { const n = itensDoModelo(m.id); return '<div style="font-size:11.5px;color:var(--slate)">' + (n.length ? '🔗 Ligado a: ' + n.map(E).join('; ') : 'Ainda não ligado a nenhum item da Listagem') + '</div>'
@@ -48,7 +51,7 @@
     const sel = new Set(l.modelos || []);
     ov.innerHTML = '<div style="background:var(--white);color:var(--ink);border-radius:10px;max-width:520px;width:100%;max-height:85vh;overflow:auto;padding:18px 20px">'
       + '<div style="font-size:15px;font-weight:700">Modelos do documento</div><div style="font-size:12.5px;color:var(--slate);margin:4px 0 10px">' + E(l.nome) + ' — quando este documento estiver marcado ≠ (modelo diferente), os modelos marcados aqui já vêm escolhidos no e-mail de cobrança.</div>'
-      + CATALOGO.map(m => '<label style="display:flex;gap:8px;align-items:flex-start;padding:5px 0;cursor:pointer;font-size:13px"><input type="checkbox" class="modBancSel" value="' + E(m.id) + '"' + (sel.has(m.id) ? ' checked' : '') + ' style="margin-top:3px"><span><b>' + E(m.nome) + '</b><br><span style="font-size:11.5px;color:var(--slate)">' + E(m.desc) + '</span></span></label>').join('')
+      + ativos().map(m => '<label style="display:flex;gap:8px;align-items:flex-start;padding:5px 0;cursor:pointer;font-size:13px"><input type="checkbox" class="modBancSel" value="' + E(m.id) + '"' + (sel.has(m.id) ? ' checked' : '') + ' style="margin-top:3px"><span><b>' + E(m.nome) + '</b><br><span style="font-size:11.5px;color:var(--slate)">' + E(m.desc) + '</span></span></label>').join('')
       + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn bo" id="modBancCanc">Cancelar</button><button class="btn bp" id="modBancOk">Salvar</button></div></div>';
     document.body.appendChild(ov);
     ov.querySelector('#modBancCanc').onclick = () => ov.remove();
@@ -107,5 +110,12 @@
       if (root.ModFluxo && typeof ModFluxo.render === 'function') ModFluxo.render();
     };
   }
-  root.ModBanc = { CATALOGO, cardsHtml, celulaHtml, escolher, idsDoItem, arquivo, ligarItens, nomeExibido, renomear };
+  function excluir(id) {
+    const m = porId(id); if (!m) return;
+    const n = itensDoModelo(id);
+    if (!confirm('Excluir o modelo "' + nomeExibido(m) + '"?' + (n.length ? '\n\nEle está ligado a: ' + n.join('; ') + '. Deixa de ir no e-mail desses documentos.' : ''))) return;
+    S.s('modelosBancExcluidos', excluidos().concat(id)); toast('Modelo excluído.', 'ok');
+    if (root.ModFluxo && typeof ModFluxo.render === 'function') ModFluxo.render();
+  }
+  root.ModBanc = { get CATALOGO() { return ativos(); }, excluir, cardsHtml, celulaHtml, escolher, idsDoItem, arquivo, ligarItens, nomeExibido, renomear };
 })(window);
