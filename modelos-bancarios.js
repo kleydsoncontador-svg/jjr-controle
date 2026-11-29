@@ -25,7 +25,10 @@
         + CATALOGO.filter(m => m.banco === b).map(m => '<div style="background:var(--white);border:1px solid var(--border);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:8px">'
           + '<div style="display:flex;gap:8px;align-items:flex-start"><span style="font-size:20px">🏦</span><b style="font-size:13.5px;flex:1">' + E(m.nome) + '</b></div>'
           + '<div style="font-size:12px;color:var(--slate);flex:1">' + E(m.desc) + '</div>'
-          + '<a class="action-btn action-btn-pdf" href="' + url(m) + '" download="' + E(m.nome) + m.arquivo.slice(m.arquivo.lastIndexOf('.')) + '" style="text-align:center;text-decoration:none">⬇ Baixar modelo</a></div>').join('')
+          + '<a class="action-btn action-btn-pdf" href="' + url(m) + '" download="' + E(m.nome) + m.arquivo.slice(m.arquivo.lastIndexOf('.')) + '" style="text-align:center;text-decoration:none">⬇ Baixar modelo</a>'
+          + (function () { const n = itensDoModelo(m.id); return '<div style="font-size:11.5px;color:var(--slate)">' + (n.length ? '🔗 Ligado a: ' + n.map(E).join('; ') : 'Ainda não ligado a nenhum item da Listagem') + '</div>'
+            + (typeof isAdmin === 'function' && isAdmin(currentUser) ? '<button class="btn bo bsm" onclick="ModBanc.ligarItens(\'' + m.id + '\')">🔗 Ligar a itens da Listagem</button>' : ''); })()
+          + '</div>').join('')
         + '</div>').join('');
   }
 
@@ -65,5 +68,30 @@
     const r = await fetch(url(m)); if (!r.ok) throw new Error('Não consegui baixar o modelo ' + m.nome);
     return { nome: m.nome + m.arquivo.slice(m.arquivo.lastIndexOf('.')), buf: await r.arrayBuffer(), tipo: tipoArq(m.arquivo) };
   }
-  root.ModBanc = { CATALOGO, cardsHtml, celulaHtml, escolher, idsDoItem, arquivo };
+  // Pelo CARTÃO do modelo (pedido do usuário 29/11/2026): escolhe os documentos da Listagem que usam este modelo
+  function itensDoModelo(id) { return (S.listagem() || []).filter(l => (l.modelos || []).includes(id)).map(l => l.nome); }
+  function ligarItens(id) {
+    const m = porId(id); if (!m) return;
+    const docs = (S.listagem() || []).filter(l => l.tipo === 'documento').slice().sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR'));
+    let ov = document.getElementById('modBancModal'); if (ov) ov.remove();
+    ov = document.createElement('div'); ov.id = 'modBancModal';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
+    ov.innerHTML = '<div style="background:var(--white);color:var(--ink);border-radius:10px;max-width:560px;width:100%;max-height:85vh;display:flex;flex-direction:column;padding:18px 20px">'
+      + '<div style="font-size:15px;font-weight:700">' + E(m.nome) + '</div><div style="font-size:12.5px;color:var(--slate);margin:4px 0 8px">Marque os documentos da Listagem que usam este modelo. Quando um deles estiver ≠ (modelo diferente), o modelo já vem escolhido no e-mail de cobrança.</div>'
+      + '<input class="si" id="modBancBusca" placeholder="🔎 buscar documento…" style="margin-bottom:8px">'
+      + '<div id="modBancLista" style="overflow:auto;flex:1;border:1px solid var(--border);border-radius:8px;padding:4px 10px">'
+      + docs.map(l => '<label class="modBancLin" data-nome="' + E(String(l.nome || '').toLowerCase()) + '" style="display:flex;gap:8px;align-items:center;padding:5px 0;cursor:pointer;font-size:13px"><input type="checkbox" class="modBancItem" value="' + E(l.id) + '"' + ((l.modelos || []).includes(id) ? ' checked' : '') + '>' + E(l.nome) + '</label>').join('')
+      + '</div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn bo" id="modBancCanc">Cancelar</button><button class="btn bp" id="modBancOk">Salvar</button></div></div>';
+    document.body.appendChild(ov);
+    ov.querySelector('#modBancBusca').oninput = e => { const t = e.target.value.toLowerCase(); ov.querySelectorAll('.modBancLin').forEach(x => { x.style.display = x.dataset.nome.includes(t) ? '' : 'none'; }); };
+    ov.querySelector('#modBancCanc').onclick = () => ov.remove();
+    ov.querySelector('#modBancOk').onclick = () => {
+      const marcados = new Set([...ov.querySelectorAll('.modBancItem:checked')].map(c => c.value));
+      const lista = S.listagem();
+      lista.forEach(l => { if (l.tipo !== 'documento') return; const tem = (l.modelos || []).includes(id), quer = marcados.has(String(l.id)); if (quer && !tem) l.modelos = (l.modelos || []).concat(id); if (!quer && tem) { l.modelos = l.modelos.filter(x => x !== id); if (!l.modelos.length) delete l.modelos; } });
+      S.s('listagem', lista); ov.remove(); toast('Ligação salva.', 'ok');
+      if (root.ModFluxo && typeof ModFluxo.render === 'function') ModFluxo.render();
+    };
+  }
+  root.ModBanc = { CATALOGO, cardsHtml, celulaHtml, escolher, idsDoItem, arquivo, ligarItens };
 })(window);
