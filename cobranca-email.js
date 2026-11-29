@@ -16,7 +16,7 @@
     const out = [];
     if (root.ModFluxo && ModFluxo.VARIANTES) ['pag', 'rec', 'abas', 'mesma', 'col'].forEach(k => { const v = ModFluxo.VARIANTES[k]; if (v) out.push({ grupo: 'Fluxo de Caixa', id: 'fluxo:' + k, nome: v.nome, desc: v.desc || '' }); });
     if (root.ModEstoque && ModEstoque.MODELOS) Object.keys(ModEstoque.MODELOS).forEach(k => { const m = ModEstoque.MODELOS[k]; out.push({ grupo: 'Estoque (CPC 16)', id: 'estoque:' + k, nome: m.nome || m.arq || k, desc: m.desc || '' }); });
-    if (root.ModBanc) ModBanc.CATALOGO.forEach(m => out.push({ grupo: 'Documentos bancários e financeiros', id: 'banc:' + m.id, nome: m.nome, desc: m.desc || '' }));
+    if (root.ModBanc) ModBanc.CATALOGO.forEach(m => out.push({ grupo: 'Documentos bancários e financeiros', id: 'banc:' + m.id, nome: ModBanc.nomeExibido ? ModBanc.nomeExibido(m) : m.nome, desc: m.desc || '' }));
     return out;
   }
   async function gerarAnexo(id, eid) {

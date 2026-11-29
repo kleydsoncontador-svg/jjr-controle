@@ -23,7 +23,7 @@
     return '<div style="font-weight:700;margin:22px 0 10px;font-size:14px">Documentos bancários e financeiros</div>'
       + bancos.map(b => '<div style="font-size:12.5px;font-weight:600;color:var(--slate);margin:6px 0">' + E(b) + '</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin-bottom:8px">'
         + CATALOGO.filter(m => m.banco === b).map(m => '<div style="background:var(--white);border:1px solid var(--border);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:8px">'
-          + '<div style="display:flex;gap:8px;align-items:flex-start"><span style="font-size:20px">🏦</span><b style="font-size:13.5px;flex:1">' + E(m.nome) + '</b></div>'
+          + '<div style="display:flex;gap:8px;align-items:flex-start"><span style="font-size:20px">🏦</span><b style="font-size:13.5px;flex:1">' + E(nomeExibido(m)) + (itensDoModelo(m.id).length ? '<br><span style="font-weight:400;font-size:11px;color:var(--slate)">modelo: ' + E(m.nome) + '</span>' : '') + '</b></div>'
           + '<div style="font-size:12px;color:var(--slate);flex:1">' + E(m.desc) + '</div>'
           + '<a class="action-btn action-btn-pdf" href="' + url(m) + '" download="' + E(m.nome) + m.arquivo.slice(m.arquivo.lastIndexOf('.')) + '" style="text-align:center;text-decoration:none">⬇ Baixar modelo</a>'
           + (function () { const n = itensDoModelo(m.id); return '<div style="font-size:11.5px;color:var(--slate)">' + (n.length ? '🔗 Ligado a: ' + n.map(E).join('; ') : 'Ainda não ligado a nenhum item da Listagem') + '</div>'
@@ -66,9 +66,10 @@
   async function arquivo(id) {
     const m = porId(id); if (!m) throw new Error('Modelo não encontrado: ' + id);
     const r = await fetch(url(m)); if (!r.ok) throw new Error('Não consegui baixar o modelo ' + m.nome);
-    return { nome: m.nome + m.arquivo.slice(m.arquivo.lastIndexOf('.')), buf: await r.arrayBuffer(), tipo: tipoArq(m.arquivo) };
+    return { nome: String(nomeExibido(m)).replace(/[\\/:*?"<>|]/g, '').slice(0, 120) + m.arquivo.slice(m.arquivo.lastIndexOf('.')), buf: await r.arrayBuffer(), tipo: tipoArq(m.arquivo) };
   }
   // Pelo CARTÃO do modelo (pedido do usuário 29/11/2026): escolhe os documentos da Listagem que usam este modelo
+  function nomeExibido(m) { const n = itensDoModelo(m.id); return n.length ? n.join(' / ') : m.nome; }
   function itensDoModelo(id) { return (S.listagem() || []).filter(l => (l.modelos || []).includes(id)).map(l => l.nome); }
   function ligarItens(id) {
     const m = porId(id); if (!m) return;
@@ -93,5 +94,5 @@
       if (root.ModFluxo && typeof ModFluxo.render === 'function') ModFluxo.render();
     };
   }
-  root.ModBanc = { CATALOGO, cardsHtml, celulaHtml, escolher, idsDoItem, arquivo, ligarItens };
+  root.ModBanc = { CATALOGO, cardsHtml, celulaHtml, escolher, idsDoItem, arquivo, ligarItens, nomeExibido };
 })(window);
