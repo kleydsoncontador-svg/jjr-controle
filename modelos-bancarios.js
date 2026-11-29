@@ -11,6 +11,7 @@
     { id: 'itau-fundo-de-investimento', banco: 'Itaú', nome: 'Itaú - Fundo de Investimento', desc: 'Extrato mensal de fundo de investimento do Itaú (aplicação financeira).', arquivo: 'itau-fundo-de-investimento.pdf' },
     { id: 'itau-cdb-di', banco: 'Itaú', nome: 'Itaú - CDB-DI', desc: 'Extrato de movimentação mensal do CDB-DI do Itaú: saldo anterior, aplicações, resgates, IR/IOF, rendimento e posição no fim do mês.', arquivo: 'itau-cdb-di.pdf' },
     { id: 'itau-comprovante-detalhado-recebimento', banco: 'Itaú', nome: 'Itaú - Comprovante Bancário Detalhado de Recebimento', desc: 'Relatório detalhado dos recebimentos do Itaú (boletos/créditos recebidos), com pagador, documento, vencimento e valores.', arquivo: 'itau-comprovante-detalhado-recebimento.pdf' },
+    { id: 'itau-conta-corrente-consolidado', banco: 'Itaú', nome: 'Itaú - Conta Corrente (extrato consolidado)', desc: 'Extrato mensal da conta corrente do Itaú no formato consolidado. Com ele não é preciso mandar à parte o extrato da aplicação automática (Aplic. AUT MAIS).', arquivo: 'itau-conta-corrente-consolidado.pdf' },
   ];
   const porId = id => CATALOGO.find(m => m.id === id);
   const url = m => 'modelos-bancarios/' + m.arquivo + '?v=1';
