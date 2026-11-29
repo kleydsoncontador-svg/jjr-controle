@@ -23,7 +23,8 @@
     return '<div style="font-weight:700;margin:22px 0 10px;font-size:14px">Documentos bancários e financeiros</div>'
       + bancos.map(b => '<div style="font-size:12.5px;font-weight:600;color:var(--slate);margin:6px 0">' + E(b) + '</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin-bottom:8px">'
         + CATALOGO.filter(m => m.banco === b).map(m => '<div style="background:var(--white);border:1px solid var(--border);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:8px">'
-          + '<div style="display:flex;gap:8px;align-items:flex-start"><span style="font-size:20px">🏦</span><b style="font-size:13.5px;flex:1">' + E(nomeExibido(m)) + (itensDoModelo(m.id).length ? '<br><span style="font-weight:400;font-size:11px;color:var(--slate)">modelo: ' + E(m.nome) + '</span>' : '') + '</b></div>'
+          + '<div style="display:flex;gap:8px;align-items:flex-start"><span style="font-size:20px">🏦</span><b style="font-size:13.5px;flex:1">' + E(nomeExibido(m)) + (nomeExibido(m) !== m.nome ? '<br><span style="font-weight:400;font-size:11px;color:var(--slate)">modelo: ' + E(m.nome) + '</span>' : '') + '</b>'
+          + (typeof isAdmin === 'function' && isAdmin(currentUser) ? '<button class="btn bo bsm" title="Editar o nome deste modelo" style="padding:1px 7px" onclick="ModBanc.renomear(\'' + m.id + '\')">✏️</button>' : '') + '</div>'
           + '<div style="font-size:12px;color:var(--slate);flex:1">' + E(m.desc) + '</div>'
           + '<a class="action-btn action-btn-pdf" href="' + url(m) + '" download="' + E(m.nome) + m.arquivo.slice(m.arquivo.lastIndexOf('.')) + '" style="text-align:center;text-decoration:none">⬇ Baixar modelo</a>'
           + (function () { const n = itensDoModelo(m.id); return '<div style="font-size:11.5px;color:var(--slate)">' + (n.length ? '🔗 Ligado a: ' + n.map(E).join('; ') : 'Ainda não ligado a nenhum item da Listagem') + '</div>'
@@ -69,7 +70,19 @@
     return { nome: String(nomeExibido(m)).replace(/[\\/:*?"<>|]/g, '').slice(0, 120) + m.arquivo.slice(m.arquivo.lastIndexOf('.')), buf: await r.arrayBuffer(), tipo: tipoArq(m.arquivo) };
   }
   // Pelo CARTÃO do modelo (pedido do usuário 29/11/2026): escolhe os documentos da Listagem que usam este modelo
-  function nomeExibido(m) { const n = itensDoModelo(m.id); return n.length ? n.join(' / ') : m.nome; }
+  // Nome do modelo: o que o usuário digitou no lápis (dados_app 'modelosBancNomes') > nome do(s) item(ns) da Listagem ligados > nome original
+  const nomesProprios = () => S.g('modelosBancNomes') || {};
+  function nomeExibido(m) { const p = nomesProprios()[m.id]; if (p) return p; const n = itensDoModelo(m.id); return n.length ? n.join(' / ') : m.nome; }
+  function renomear(id) {
+    const m = porId(id); if (!m) return;
+    const atual = nomesProprios()[id] || '';
+    const novo = prompt('Nome deste modelo (deixe em branco para voltar ao automático: nome do item ligado na Listagem ou o original):', atual || nomeExibido(m));
+    if (novo === null) return;
+    const mapa = Object.assign({}, nomesProprios()); const t = String(novo).trim();
+    if (t && t !== m.nome) mapa[id] = t; else delete mapa[id];
+    S.s('modelosBancNomes', mapa); toast(t ? 'Nome salvo.' : 'Nome automático de volta.', 'ok');
+    if (root.ModFluxo && typeof ModFluxo.render === 'function') ModFluxo.render();
+  }
   function itensDoModelo(id) { return (S.listagem() || []).filter(l => (l.modelos || []).includes(id)).map(l => l.nome); }
   function ligarItens(id) {
     const m = porId(id); if (!m) return;
@@ -94,5 +107,5 @@
       if (root.ModFluxo && typeof ModFluxo.render === 'function') ModFluxo.render();
     };
   }
-  root.ModBanc = { CATALOGO, cardsHtml, celulaHtml, escolher, idsDoItem, arquivo, ligarItens, nomeExibido };
+  root.ModBanc = { CATALOGO, cardsHtml, celulaHtml, escolher, idsDoItem, arquivo, ligarItens, nomeExibido, renomear };
 })(window);
