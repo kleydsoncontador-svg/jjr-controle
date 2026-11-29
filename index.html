@@ -8620,7 +8620,24 @@ function _chkComTarefasAuto(eid,c){
 // "Solicitar MISTER CONTADOR" (pedido do usuário 29/11/2026): item ÚNICO da Documentação recebida com regra INVERTIDA — marcar no mês = pedir ao
 // cliente (o e-mail de cobrança leva a apresentação da automação no final); sem marca = não pede. Nunca conta como pendência e fica sempre no topo.
 function _chkEhMister(item){ return /^solicitar\s+mister\s+contador$/i.test(String((item&&item.nome)||'').trim()); }
-const CHK_MISTER_TEXTO_EMAIL=''; // texto da apresentação da automação (Mister Contador) — vai no fim do e-mail de cobrança quando o item está marcado no mês
+// Apresentação da automação (Mister Contador) no fim do e-mail de cobrança. Duas versões (pedido do usuário 29/11/2026):
+// » algum "C/C ..." já foi marcado como recebido no checklist = o cliente já mandou extrato em PDF, então já temos banco/agência/conta: só apresenta e manda o link;
+// » nunca marcou = não temos os dados: pede banco, agência e conta com dígito (ou um extrato em PDF) e avisa que o link vem na sequência.
+// Sem "- " no começo das linhas e sem travessão longo: o Outlook trocava a fonte.
+function _chkMisterTexto(chk){
+  const jaMandouExtrato=(chk.documentos||[]).some(d=>/^c\/c\b|conta corrente/i.test(String(d.nome||''))&&Object.values(d.meses||{}).some(v=>v==='ok'));
+  const t=['AUTOMAÇÃO DOS EXTRATOS BANCÁRIOS (MISTER CONTADOR)','',
+    'Para acabar com o envio manual dos extratos todo mês, a JJR utiliza o Mister Contador (https://mistercontador.com.br/), que capta os extratos das suas contas correntes de forma automática, via Open Finance, com autorização do Banco Central do Brasil.','',
+    '» Sem custo adicional: o serviço é uma cortesia da JJR para a sua empresa.',
+    '» Conciliação contábil mais precisa: o sistema cruza extratos, comprovantes e notas fiscais da empresa, com menos erros e menos retrabalho.',
+    '» Menos riscos: a coleta automática evita esquecimentos, atrasos e omissões de documentos.',
+    '» Somente consulta: o sistema apenas consulta as entradas e saídas. Não movimenta valores, não faz pagamentos e não opera a sua conta de nenhuma forma. Os dados são protegidos por criptografia de ponta a ponta, em conformidade com a LGPD.',
+    '» Fim das cobranças mensais: os extratos chegam sozinhos todos os meses, mesmo sem movimentação.',''];
+  if(jaMandouExtrato) t.push('Como já temos os dados das suas contas correntes, basta acessar o link personalizado abaixo e concluir a autorização:','','[COLE AQUI O LINK PERSONALIZADO DO MISTER CONTADOR]','','Depois de concluído, nos avise: conferimos se a integração está funcionando e damos o retorno.');
+  else t.push('Para habilitar, precisamos dos dados de cada conta corrente da empresa: banco, agência e conta corrente com dígito (ou, se preferir, um extrato em PDF de cada conta).','','Com essas informações, fazemos o cadastro e, logo na sequência, enviamos um link personalizado para você autorizar a integração. Depois, conferimos se a captação está funcionando e damos o retorno.');
+  t.push('','Podemos seguir com a automação?');
+  return t.join('\n');
+}
 function foraDoTrimestre(item,m,eid){
   const mm=m.substring(5,7);
   if(_ehTarefaCompSaldos(item)&&m<TAREFA_COMP_SALDOS_DESDE) return true; // não cobrada de 09/2026 para trás
@@ -8850,7 +8867,7 @@ function enviarEmailPendencias(eid){
   const _emailSoMesEntrada=(item)=>(item.nome||'').includes('Documentação da Contabilidade Anterior')&&!!mesEntradaEmp;
   const pendentes=[];
   const _mister=todosItens.find(_chkEhMister);
-  const pedirMister=!!(_mister&&((_mister.meses||{})[fech]==='ok')&&CHK_MISTER_TEXTO_EMAIL);
+  const pedirMister=!!(_mister&&((_mister.meses||{})[fech]==='ok'));
   todosItens.forEach(item=>{
     if(!item.nome||_chkEhMister(item))return;
     const mesesPendentes=mesesRelevantes.filter(m=>{
@@ -8888,16 +8905,18 @@ function enviarEmailPendencias(eid){
     });
   }).join('\n\n'); // 29/11/2026: uma linha em branco entre cada item
 
-  const corpo=dest.saudacao+'\n\n'
+  const corpo=!pendentes.length // só o "Solicitar MISTER CONTADOR" marcado, sem outra pendência: e-mail só com a apresentação
+    ? dest.saudacao+'\n\n'+dest.bemEstar+'\n\n'+_chkMisterTexto(chk)+'\n\nQualquer dúvida, estamos à disposição.'
+    : dest.saudacao+'\n\n'
     +dest.bemEstar+'\n\n'
     // 29/11/2026: texto de abertura definido pelo usuário
     +'Dando continuidade ao fechamento contábil da '+emp.nome+', identificamos a necessidade de complementar a documentação recebida. Por gentileza, para concluirmos as conciliações e o encerramento do período com precisão, solicitamos o envio dos seguintes documentos e informações pendentes:\n\n'
     +linhas+'\n\n'
     +'Solicitamos a gentileza de nos encaminhar o quanto antes, preferencialmente anexando diretamente na plataforma NIBO, para que possamos dar continuidade aos trabalhos dentro do prazo.\n\n'
     +'Qualquer dúvida, estamos à disposição.'
-    +(pedirMister?'\n\n'+CHK_MISTER_TEXTO_EMAIL:''); // "Solicitar MISTER CONTADOR" marcado no mês: apresentação da automação no final
+    +(pedirMister?'\n\n________________________________________\n\n'+_chkMisterTexto(chk):''); // "Solicitar MISTER CONTADOR" marcado no mês: linha de corte + apresentação da automação no final
 
-  const assunto='Solicitação de Documentos e Informações Pendentes - '+emp.nome; // 29/11/2026: pedido do usuário
+  const assunto=(pendentes.length?'Solicitação de Documentos e Informações Pendentes - ':'Automação dos Extratos Bancários - ')+emp.nome; // 29/11/2026: pedido do usuário
   const mailto='mailto:'+dest.para.join(';')+'?cc='+encodeURIComponent([...dest.cc,'atendimento@jjrcontabil.com.br'].join(';'))+'&subject='+encodeURIComponent(assunto)+'&body='+encodeURIComponent(corpo.replace(/\r?\n/g,'\r\n')); // quebras CRLF (padrão do mailto, RFC 6068): só LF fazia o Outlook dobrar o espaçamento
   _cronRegistrarCobranca(eid);
   _cronMostrarLogCobranca(eid);
