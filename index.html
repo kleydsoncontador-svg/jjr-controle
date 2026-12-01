@@ -26499,18 +26499,47 @@ function _lancctbParsearCTeXml(xml,cnpjsEmpresa){
 // Chaves de acesso já gravadas pra essa empresa — pré-carregada 1x por
 // rodada de import pra permitir pular arquivo já conhecido sem gastar
 // upload/upsert de novo (ver comentário em _lancctbSalvarNotaFiscalArquivo).
+// 01/12/2026 (pedido do usuário: "Carregando chaves já importadas" demorava demais em empresa com 50 mil notas).
+// Cache das chaves NESTE navegador (IndexedDB) + só busca no banco as notas NOVAS (id maior que o último visto).
+// Segurança: confere o TOTAL de notas da empresa no banco; se não bater com cache + novas (alguma nota foi apagada/trocada),
+// joga o cache fora e carrega tudo de novo, como antes. Cache vale no máximo 7 dias. Nenhuma nota deixa de ser importada.
+function _lancctbChavesCacheDb(){ return new Promise((res,rej)=>{ const rq=indexedDB.open('jjr_chaves_nf_cache',1); rq.onupgradeneeded=()=>{ rq.result.createObjectStore('c'); }; rq.onsuccess=()=>res(rq.result); rq.onerror=()=>rej(rq.error); }); }
+async function _lancctbChavesCacheLer(eid){ try{ const db=await _lancctbChavesCacheDb(); const v=await new Promise((res,rej)=>{ const t=db.transaction('c').objectStore('c').get(String(eid)); t.onsuccess=()=>res(t.result); t.onerror=()=>rej(t.error); }); db.close(); return v||null; }catch(e){ return null; } }
+async function _lancctbChavesCacheGravar(eid,v){ try{ const db=await _lancctbChavesCacheDb(); await new Promise((res,rej)=>{ const t=db.transaction('c','readwrite'); t.objectStore('c').put(v,String(eid)); t.oncomplete=()=>res(); t.onerror=()=>rej(t.error); }); db.close(); }catch(e){} }
 async function _lancctbChavesConhecidas(eid){
-  const { data } = await _lancctbFetchTudo(()=>_supaClient.from('notas_fiscais')
-    .select('chave_acesso').eq('empresa_eid',eid).not('chave_acesso','is',null));
-  const conhecidas=new Set((data||[]).map(r=>r.chave_acesso));
-  // NFS-e também é reconhecida por emitente + número + ano: a mesma nota pode ter chaves diferentes conforme a fonte (SIEG no layout da Prefeitura de SP,
-  // sem a chave nacional nas notas até maio/2026, × Portal Nacional, que traz a chave) — sem isso a nota entraria 2x (14/10/2026, Faria Kawakami).
+  eid=String(eid);
+  const CAMPOS='id,chave_acesso,tipo,cnpj_emitente,numero,data_emissao';
+  const chavesDaLinha=r=>{ const k=[]; if(r.chave_acesso) k.push(r.chave_acesso); if(r.tipo==='nfse') k.push(_lancctbChaveNumeroNfse(r.cnpj_emitente,r.numero,r.data_emissao)); return k; };
+  // busca por id crescente (keyset) — não perde nem repete linha entre páginas
+  const buscarDesde=async(idIni)=>{ const out=[]; let ult=idIni; while(true){ const { data, error } = await _supaClient.from('notas_fiscais').select(CAMPOS).eq('empresa_eid',eid).gt('id',ult).order('id').limit(1000); if(error) return null; if(!data||!data.length) break; out.push(...data); ult=data[data.length-1].id; if(data.length<1000) break; } return out; };
+  let base=null;
   try{
-    const { data: nfs } = await _lancctbFetchTudo(()=>_supaClient.from('notas_fiscais')
-      .select('cnpj_emitente,numero,data_emissao').eq('empresa_eid',eid).eq('tipo','nfse').order('id'));
-    (nfs||[]).forEach(r=>conhecidas.add(_lancctbChaveNumeroNfse(r.cnpj_emitente,r.numero,r.data_emissao)));
-  }catch(e){ console.warn('NFS-e já importadas (por número):',e); }
-  // 26/11/2026: nota CANCELADA (aba NFs Canceladas) também conta como conhecida — nunca volta para as abas normais numa nova importação
+    const { count, error: eC } = await _supaClient.from('notas_fiscais').select('id',{count:'exact',head:true}).eq('empresa_eid',eid);
+    const cache=await _lancctbChavesCacheLer(eid);
+    if(!eC&&typeof count==='number'&&cache&&Array.isArray(cache.keys)&&(Date.now()-(cache.t||0))<7*86400000){
+      const novas=await buscarDesde(cache.maxId||0);
+      if(novas&&cache.count+novas.length===count){
+        base=new Set(cache.keys); novas.forEach(r=>chavesDaLinha(r).forEach(k=>base.add(k)));
+        if(novas.length) _lancctbChavesCacheGravar(eid,{ t:cache.t, count, maxId:novas[novas.length-1].id, keys:[...base] });
+      }
+    }
+    if(!base){
+      const todas=await buscarDesde(0);
+      if(todas){
+        base=new Set(); todas.forEach(r=>chavesDaLinha(r).forEach(k=>base.add(k)));
+        if(!eC&&typeof count==='number'&&count===todas.length) _lancctbChavesCacheGravar(eid,{ t:Date.now(), count, maxId:todas.length?todas[todas.length-1].id:0, keys:[...base] });
+      }
+    }
+  }catch(e){ console.warn('Cache de chaves:',e); base=null; }
+  if(!base){ // plano B: o jeito antigo, sem cache
+    base=new Set();
+    const { data } = await _lancctbFetchTudo(()=>_supaClient.from('notas_fiscais').select('chave_acesso').eq('empresa_eid',eid).not('chave_acesso','is',null).order('id'));
+    (data||[]).forEach(r=>base.add(r.chave_acesso));
+    try{ const { data: nfs } = await _lancctbFetchTudo(()=>_supaClient.from('notas_fiscais').select('cnpj_emitente,numero,data_emissao').eq('empresa_eid',eid).eq('tipo','nfse').order('id'));
+      (nfs||[]).forEach(r=>base.add(_lancctbChaveNumeroNfse(r.cnpj_emitente,r.numero,r.data_emissao))); }catch(e){}
+  }
+  const conhecidas=base;
+  // 26/11/2026: nota CANCELADA (aba NFs Canceladas) também conta como conhecida — nunca volta para as abas normais numa nova importação (tabela pequena: sempre busca inteira)
   try{
     const { data: cc } = await _lancctbFetchTudo(()=>_supaClient.from('notas_fiscais_canceladas').select('chave_acesso,tipo,cnpj_emitente,numero,data_emissao').eq('empresa_eid',eid).order('id'));
     (cc||[]).forEach(r=>{ if(r.chave_acesso) conhecidas.add(r.chave_acesso); if(r.tipo==='nfse') conhecidas.add(_lancctbChaveNumeroNfse(r.cnpj_emitente,r.numero,r.data_emissao)); });
@@ -30117,7 +30146,7 @@ async function confirmarLancctbImportarMesTodas(){
   const _rk='lancctbImpTodasProg', _rid=mesDe+'|'+mesAte+'|'+_grupoSel;
   let _prog=null; try{ _prog=JSON.parse(localStorage.getItem(_rk)||'null'); }catch(e){}
   let _feitas=new Set();
-  if(_prog&&_prog.id===_rid&&Array.isArray(_prog.done)&&_prog.done.length&&(Date.now()-(_prog.t||0))<3*86400000){
+  if(_prog&&_prog.id===_rid&&Array.isArray(_prog.done)&&_prog.done.length&&(Date.now()-(_prog.t||0))<12*3600000){
     const nOk=_prog.done.filter(e=>eids.includes(e)).length;
     if(nOk&&confirm('A importação de '+mesDe+(mesAte!==mesDe?' a '+mesAte:'')+' parou no meio ('+new Date(_prog.t).toLocaleString('pt-BR')+').\n\n'+nOk+' de '+eids.length+' empresa(s) já tinham terminado.\n\nOK = continuar de onde parou (pula essas '+nOk+').\nCancelar = ler todas de novo (use se entraram XMLs novos nessas empresas depois).')) _feitas=new Set(_prog.done);
   }
