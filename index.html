@@ -30112,16 +30112,29 @@ async function confirmarLancctbImportarMesTodas(){
 
   const totalGeral={importada:0,ignoradaData:0,erro:0,naoReconhecido:0,jaExistente:0,cancelada:0};
   let puladasGeral=0, empresasComNota=0;
+  // 01/12/2026 (pedido do usuário): RETOMAR rodada interrompida — se a mesma importação (mesmos meses e grupo) parou no meio,
+  // pergunta se pula as empresas que já tinham TERMINADO. Só pula empresa concluída por inteiro; nada é apagado.
+  const _rk='lancctbImpTodasProg', _rid=mesDe+'|'+mesAte+'|'+_grupoSel;
+  let _prog=null; try{ _prog=JSON.parse(localStorage.getItem(_rk)||'null'); }catch(e){}
+  let _feitas=new Set();
+  if(_prog&&_prog.id===_rid&&Array.isArray(_prog.done)&&_prog.done.length&&(Date.now()-(_prog.t||0))<3*86400000){
+    const nOk=_prog.done.filter(e=>eids.includes(e)).length;
+    if(nOk&&confirm('A importação de '+mesDe+(mesAte!==mesDe?' a '+mesAte:'')+' parou no meio ('+new Date(_prog.t).toLocaleString('pt-BR')+').\n\n'+nOk+' de '+eids.length+' empresa(s) já tinham terminado.\n\nOK = continuar de onde parou (pula essas '+nOk+').\nCancelar = ler todas de novo (use se entraram XMLs novos nessas empresas depois).')) _feitas=new Set(_prog.done);
+  }
+  const _salvarProg=()=>{ try{ localStorage.setItem(_rk,JSON.stringify({id:_rid,done:[..._feitas],t:Date.now()})); }catch(e){} };
   for(let i=0;i<eids.length;i++){
     const eid=eids[i];
+    if(_feitas.has(eid)) continue;
     const emp=S.emps().find(e=>String(e.eid)===eid);
     statusEl.textContent=`Empresa ${i+1}/${eids.length}: ${emp?emp.nome:eid}…`;
     const resultado=await _lancctbImportarXmlsMesRange(eid,meses,dirXml,handleRaizNfse,txt=>{statusEl.textContent=`[${i+1}/${eids.length}] ${txt}`;});
-    if(resultado.erro) continue;
+    if(resultado.erro){ if(resultado.ignorada){ _feitas.add(eid); _salvarProg(); } continue; }
     Object.keys(totalGeral).forEach(k=>totalGeral[k]+=resultado.contagemTotal[k]);
     puladasGeral+=resultado.puladasPorNome;
     if(resultado.contagemTotal.importada) empresasComNota++;
+    if(!resultado.contagemTotal.erro){ _feitas.add(eid); _salvarProg(); } // só marca como concluída se não teve erro
   }
+  try{ localStorage.removeItem(_rk); }catch(e){} // rodada completa: a próxima começa do zero
   btn.disabled=false;
   _lancctbImportTodasModoAtivo=false;
   try{ window.BarraImp&&BarraImp.marcar('nf'); }catch(e){}
