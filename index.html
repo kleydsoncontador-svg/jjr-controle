@@ -50338,12 +50338,16 @@ function abrirLancctbUnecontModal(){
         <div style="font-size:12.5px;color:var(--slate);margin-bottom:10px">Lê as planilhas da pasta <b>UneCont</b> e importa as NFS-e tomadas que ainda não existem no site. <b>Nota cancelada nunca é importada.</b> Todas as planilhas da pasta são lidas toda vez; o que já existe é ignorado (e só completa retenção que estiver vazia).</div>
         <div id="lancctbUnecontPasta" style="font-size:12.5px;margin-bottom:8px"></div>
         <button class="btn bo bsm" onclick="_lancctbUnecontEscolherPasta()">📁 Escolher/trocar a pasta UneCont</button>
+        <div class="fg" style="margin:12px 0"><div class="fl">O que fazer? (escolha antes de importar)</div>
+          <label style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px;margin:4px 0;cursor:pointer"><input type="radio" name="lancctbUnecontModo" value="completa" style="margin-top:3px"><span><b>Importação completa</b> — grava as notas novas (e só completa retenção vazia das que já existem).</span></label>
+          <label style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px;margin:4px 0;cursor:pointer"><input type="radio" name="lancctbUnecontModo" value="retencoes" style="margin-top:3px"><span><b>Só sobrepor as retenções</b> — NÃO grava nota nova; nas notas que já estão no site, troca ISS/IR/PIS/COFINS/CSLL/INSS pelo que está na UneCont (campo vazio na UneCont = não desconta).</span></label></div>
         <div class="fg" style="margin:12px 0"><div class="fl">Mês (opcional — vazio = importa tudo que ainda não tiver)</div><input type="month" class="fi" id="lancctbUnecontMes" style="width:200px"></div>
         <div id="lancctbUnecontStatus" style="font-size:12px;white-space:pre-wrap;margin-bottom:12px;max-height:240px;overflow:auto"></div>
         <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn bo" onclick="_lancctbMinimizarModal('mLancctbUnecont','📊 UneCont','lancctbUnecontStatus')" title="Minimiza e deixa você continuar trabalhando — a importação segue rodando">— Minimizar</button><button class="btn bo" onclick="closeModal('mLancctbUnecont')">Fechar</button><button class="btn bo" onclick="_lancctbUnecontRodar(true)" title="Mostra quantas notas entrariam, sem gravar nada">🔍 Simular</button><button class="btn bp" id="lancctbUnecontBtn" onclick="_lancctbUnecontRodar()">▶ Importar</button></div>
       </div></div></div>`);
   }
   document.getElementById('lancctbUnecontStatus').textContent='';
+  document.querySelectorAll('input[name="lancctbUnecontModo"]').forEach(r=>{ r.checked=false; }); // 01/12/2026: sempre pergunta o modo
   openModal('mLancctbUnecont'); _lancctbUnecontMostrarPasta();
 }
 async function _lancctbUnecontMostrarPasta(){
@@ -50388,6 +50392,10 @@ async function _lancctbUnecontRodar(simular){
   const statusEl=document.getElementById('lancctbUnecontStatus'), btn=document.getElementById('lancctbUnecontBtn');
   const mes=(document.getElementById('lancctbUnecontMes').value||'').trim();
   const say=t=>{ statusEl.textContent=t; };
+  // 01/12/2026 (pedido do usuário): pergunta se é importação completa ou só sobrepor as retenções das notas que já existem
+  const modo=(document.querySelector('input[name="lancctbUnecontModo"]:checked')||{}).value||'';
+  if(!modo){ say('Escolha antes: "Importação completa" ou "Só sobrepor as retenções".'); toast('Escolha o que fazer: importação completa ou só sobrepor as retenções.','err'); return; }
+  const soRet=modo==='retencoes';
   let h=null; try{ h=await _lancctbCarregarHandleGenerico(LANCCTB_UNECONT_PASTA); }catch(e){}
   if(!h){ say('Escolha primeiro a pasta UneCont.'); return; }
   try{ let perm=await h.queryPermission({mode:'read'}); if(perm!=='granted') perm=await h.requestPermission({mode:'read'}); if(perm!=='granted'){ say('Sem permissão de leitura da pasta.'); return; } }catch(e){ say('Não consegui acessar a pasta: '+(e.message||e)); return; }
@@ -50430,13 +50438,16 @@ async function _lancctbUnecontRodar(simular){
           if(conh.has(nf.chave_acesso)||conh.has(chNum)){
             c.jaExistentes++;
             const ex=mapaEx.get(nf.chave_acesso)||mapaEx.get(chNum);
-            if(ex){ const patch={}; ['iss_valor','pis_valor','cofins_valor','csll_valor','irrf_valor','inss_valor'].forEach(k=>{ if((ex[k]==null||Number(ex[k])===0)&&nf[k]>0) patch[k]=nf[k]; });
+            if(ex){ const patch={}; ['iss_valor','pis_valor','cofins_valor','csll_valor','irrf_valor','inss_valor'].forEach(k=>{
+                if(soRet){ const nv=(nf[k]==null?null:Number(nf[k])), av=(ex[k]==null?null:Number(ex[k])); if((nv||0)!==(av||0)||(nv===null)!==(av===null)) patch[k]=nv; } // sobrepor: fica igual à UneCont
+                else if((ex[k]==null||Number(ex[k])===0)&&nf[k]>0) patch[k]=nf[k]; });
               if(!ex.cod_servico&&nf.cod_servico) patch.cod_servico=nf.cod_servico; // a UneCont completa o que o XML (SIEG/pasta NFS-e) não trouxe: código e descrição, cada um só se estiver vazio
               if(!ex.desc_servico&&nf.desc_servico) patch.desc_servico=nf.desc_servico;
               if(JSON.stringify(ex.ret_une_vazias||null)!==JSON.stringify(nf.ret_une_vazias)) patch.ret_une_vazias=nf.ret_une_vazias; // varredura: o que veio vazio na UneCont não é descontado
               if(Object.keys(patch).length){ const { error } = simular?{error:null}:await _supaClient.from('notas_fiscais').update(patch).eq('id',ex.id); if(error) c.erros++; else { c.retCompletas=(c.retCompletas||0)+1; Object.assign(ex,patch); } } }
             continue;
           }
+          if(soRet) continue; // modo "só retenções": nota que não existe no site não é gravada
           conh.add(nf.chave_acesso); conh.add(chNum); novas.push(nf);
         }
         for(let k=0;k<novas.length;k+=100){
@@ -50460,7 +50471,7 @@ async function _lancctbUnecontRodar(simular){
       if(!simular&&!mes&&!c.erros) lidos[a.caminho]=sig; // só marca como lida quando leu TUDO (sem filtro de mês) e sem erro
     }
     if(!simular) S.s('lancctb_unecont_lidos',lidos);
-    if(!simular){ try{ window.BarraImp&&BarraImp.marcar('une'); }catch(e){} }
+    if(!simular&&!soRet){ try{ window.BarraImp&&BarraImp.marcar('une'); }catch(e){} }
     say((simular?'SIMULAÇÃO — nada foi gravado:\n':'')+log.join('\n')+`\n\nTotal: ${tot.importadas} NFS-e importada(s), ${tot.jaExistentes} já existente(s) (${tot.retCompletas||0} com retenção completada), ${tot.canceladas} cancelada(s) ignorada(s).`);
     toast(`UneCont: ${tot.importadas} NFS-e importada(s), ${tot.jaExistentes} já existiam (${tot.retCompletas||0} com retenção completada), ${tot.canceladas} canceladas ignoradas.`,tot.erros?'err':'ok');
   }catch(e){ console.error('Importar UneCont:',e); say('Erro: '+(e.message||e)); }
