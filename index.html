@@ -15899,6 +15899,7 @@ const LUC_TOPS = [
 const LUC_BOTTOM_ITEMS = [
   {id:'lucros2025',   label:'Lucros / Dividendos 2025'},
   {id:'lucrosFiscal', label:'Lucros / Dividendos Fiscal'},
+  {id:'lucDesprop',   label:'Distribuição Desproporcional'},
 ];
 const LUC_ANUAL = {id:'lucAcumulado', label:'Anual'}; // aparece logo depois de Dezembro
 
@@ -15948,7 +15949,7 @@ function lucGoSub(id){
   var isGrid=LUC_TOP_GRID_IDS.indexOf(id)>=0;
   var bPerc=document.getElementById('lucBtnsPerc');
   var bGrid=document.getElementById('lucBtnsGrid');
-  if(bPerc) bPerc.style.display=(isGrid||id==='lucros2025'||id==='lucrosFiscal'||id==='lucAcumulado')?'none':'';
+  if(bPerc) bPerc.style.display=(isGrid||id==='lucros2025'||id==='lucrosFiscal'||id==='lucAcumulado'||id==='lucDesprop')?'none':'';
   if(bGrid) bGrid.style.display=isGrid?'flex':'none';
   renderLucros();
 }
@@ -63855,6 +63856,7 @@ function renderLucros(){
   if(lucCurrentSub==='lucros2025'){ lucRenderLucros2025(el); return; }
   if(lucCurrentSub==='lucrosFiscal'){ lucRenderLucrosFiscal(el); return; }
   if(lucCurrentSub==='lucAcumulado'){ lucRenderAcumulado(el); return; }
+  if(lucCurrentSub==='lucDesprop'){ lucRenderDesprop(el); return; }
   var busca=((document.getElementById('lucBusca')||{}).value||'').toLowerCase().trim();
   var emps=lucEmps().filter(function(e){ return !busca||(e.nome||'').toLowerCase().includes(busca)||(e.cnpj||'').includes(busca); });
   if(!emps.length){
@@ -64760,6 +64762,51 @@ function lucRenderAcumulado(el){
       +'<td style="'+tf+'">'+lucFmtBRL(T.ini)+'</td><td style="'+tf+';color:var(--red)">'+lucFmtBRL(T.pag)+'</td><td style="'+tf+'">'+lucFmtBRL(T.cred)+'</td>'
       +'<td style="'+tf+';color:'+(T.fim<0?'var(--red)':'var(--ink)')+'">'+lucFmtBRL(T.fim)+'</td></tr></tfoot></table></div></div>';
   });
+  el.innerHTML=html+'</div>';
+}
+
+/* Distribuição Desproporcional (01/12/2026): mês a mês, compara o que cada sócio
+   recebeu (Pagamento no mês) com a parte dele no lucro disponível do mês
+   (Saldo de Lucro/Prejuízo × % de participação). Mostra só quem pegou a maior. Só leitura. */
+function lucRenderDesprop(el){
+  var ano=lucCurrentAno||'2026', r2=function(v){return Math.round(v*100)/100;};
+  var busca=((document.getElementById('lucBusca')||{}).value||'').toLowerCase().trim();
+  var emps=lucEmps().filter(function(e){ return (!busca||(e.nome||'').toLowerCase().includes(busca)||(e.cnpj||'').includes(busca)) && (!e.entrada||e.entrada.substring(0,4)<=ano); });
+  var th='padding:7px 10px;font-size:11px;font-weight:700;white-space:nowrap;background:var(--ink2);color:#fff;border-bottom:1px solid var(--border)';
+  var td='padding:6px 10px;text-align:right;font-family:var(--mono);white-space:nowrap';
+  var html='<div style="color:var(--ink)"><div style="font-weight:700;font-size:14px;color:var(--teal);margin-bottom:4px">Distribuição Desproporcional / '+ano+'</div>'
+    +'<div style="font-size:12px;color:var(--slate);margin-bottom:12px">Para cada mês: <b>lucro disponível</b> = Saldo de Lucro/Prejuízo do mês. <b>Parte do sócio</b> = lucro disponível × % de participação. Aparece só o sócio que <b>recebeu (Pagamento no mês) mais que a parte dele</b>, com o excesso em valor e em pontos percentuais. Só leitura.</div>';
+  var achou=0;
+  emps.forEach(function(emp){
+    var eid=emp.eid, socios=lucSocGet(eid); if(!socios.length) return;
+    var iniMes=(emp.entrada&&emp.entrada.substring(0,4)===ano)?parseInt(emp.entrada.substring(5,7),10)||1:1;
+    var linhas=[];
+    for(var mx=iniMes;mx<=12;mx++){
+      var mes=String(mx).padStart(2,'0'), disp=r2(lucCalcSaldo(ano,eid,mes)), pags=[], totPag=0;
+      socios.forEach(function(soc){ var p=r2(parseFloat(lucGetMesRow(eid,ano,mes,soc.id).baixas)||0); pags.push(p); totPag+=p; });
+      if(totPag<=0) continue;
+      socios.forEach(function(soc,i){
+        var pk=ano+'-'+mes, pct=soc.pct&&soc.pct[pk]!==undefined?parseFloat(soc.pct[pk]):(parseFloat(soc.pct_ant)||0);
+        var parte=r2(Math.max(disp,0)*pct/100), pago=pags[i], exc=r2(pago-parte);
+        if(exc<=0.01) return;
+        var pctEf=disp>0?pago/disp*100:null;
+        linhas.push({mes:mes,nome:soc.nome,pct:pct,disp:disp,parte:parte,pago:pago,pctEf:pctEf,exc:exc,pp:pctEf===null?null:pctEf-pct});
+      });
+    }
+    if(!linhas.length) return;
+    achou++;
+    var tot=linhas.reduce(function(a,l){return a+l.exc;},0);
+    html+='<div style="border:1px solid var(--border);border-radius:var(--r2);margin-bottom:10px;overflow:hidden"><div style="padding:8px 14px;background:var(--bg);font-weight:600;font-size:13px">'+(eid?'<span class="idtag" style="margin-right:8px">'+eid+'</span>':'')+esc(emp.nome)+'<span style="font-size:11.5px;font-weight:400;color:var(--red);margin-left:10px">excesso total no ano: '+lucFmtBRL(tot)+'</span></div>'
+      +'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px"><thead><tr>'
+      +'<th style="'+th+';text-align:left">Mês</th><th style="'+th+';text-align:left">Sócio / Acionista</th><th style="'+th+';text-align:right">% Participação</th><th style="'+th+';text-align:right">Lucro disponível no mês</th><th style="'+th+';text-align:right">Parte pela participação</th><th style="'+th+';text-align:right">Recebeu no mês</th><th style="'+th+';text-align:right">% do lucro recebido</th><th style="'+th+';text-align:right">A maior (R$)</th><th style="'+th+';text-align:right">A maior (p.p.)</th></tr></thead><tbody>';
+    linhas.forEach(function(l,i){
+      html+='<tr style="background:'+(i%2===0?'var(--white)':'var(--bg)')+'"><td style="padding:6px 10px">'+LUC_MESES_FULL[parseInt(l.mes,10)-1]+'</td><td style="padding:6px 10px;white-space:nowrap">'+esc(l.nome)+'</td>'
+        +'<td style="'+td+'">'+l.pct.toFixed(4).replace('.',',')+'%</td><td style="'+td+';color:'+(l.disp<0?'var(--red)':'var(--ink)')+'">'+lucFmtSigned(l.disp)+'</td><td style="'+td+'">'+lucFmtBRL(l.parte)+'</td><td style="'+td+'">'+lucFmtBRL(l.pago)+'</td>'
+        +'<td style="'+td+'">'+(l.pctEf===null?'sem lucro':l.pctEf.toFixed(2).replace('.',',')+'%')+'</td><td style="'+td+';color:var(--red);font-weight:700">'+lucFmtBRL(l.exc)+'</td><td style="'+td+';color:var(--red)">'+(l.pp===null?'—':'+'+l.pp.toFixed(2).replace('.',',')+' p.p.')+'</td></tr>';
+    });
+    html+='</tbody></table></div></div>';
+  });
+  if(!achou) html+='<div style="font-size:13px;color:var(--slate)">Nenhum sócio recebeu acima da sua participação em '+ano+'.</div>';
   el.innerHTML=html+'</div>';
 }
 
