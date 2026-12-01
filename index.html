@@ -26654,6 +26654,16 @@ async function _lancctbCanceladasDoPortal(eid,eventos,cnpjsEmp){
   }
   return n;
 }
+// Remessa/retorno/outras (não é compra nem venda): CFOP do grupo x.9xx (outras saídas/entradas) ou x.15x/x.55x/x.408-409 (transferências),
+// ou natureza da operação com essas palavras. Usado só onde o usuário pediu (Fast Lube).
+function _lancctbNfEhRemessa(xml,nf){
+  const cfops=[...String(xml).matchAll(/<CFOP>(\d{4})<\/CFOP>/g)].map(m=>m[1]);
+  const ehOutra=c=>/^\d9\d\d$/.test(c)||/^\d15\d$/.test(c)||/^\d55\d$/.test(c)||/^\d40[89]$/.test(c);
+  if(cfops.length&&cfops.every(ehOutra)) return true;
+  if(cfops.length&&cfops.some(c=>!ehOutra(c))) return false;
+  const nat=String((nf&&nf.natureza_operacao)||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
+  return /REMESSA|RETORNO|DEPOSITO|TRANSFER|BONIFIC|SIMBOLIC|DEMONSTRA|CONSERTO|COMODATO|AMOSTRA|BRINDE/.test(nat);
+}
 async function _lancctbSalvarNotaFiscalArquivo(file,eid,{direcaoConhecida,dataCorte,indice,chavesConhecidas,impCache,canceladas,origem}={}){
   try{
     const _fp=impCache?((direcaoConhecida||'')+'|'+file.name+'|'+file.size+'|'+file.lastModified):null;
@@ -26671,6 +26681,8 @@ async function _lancctbSalvarNotaFiscalArquivo(file,eid,{direcaoConhecida,dataCo
     // só reclassifica pelo campo já extraído por _lancctbParsearNFeXml.
     const tipo=ehCTe?'cte':((ehNFSe||ehNFSeSp)?'nfse':(nf.modelo==='65'?'nfce':'nfe'));
     if(dataCorte&&nf.data_emissao&&nf.data_emissao<dataCorte) return 'ignoradaData';
+    // 01/12/2026 (pedido do usuário): na FAST LUBE (#163) só entram COMPRAS e VENDAS — remessa, retorno, depósito, transferência, bonificação etc. não são gravadas.
+    if(String(eid)==='163'&&(tipo==='nfe'||tipo==='nfce')&&_lancctbNfEhRemessa(xml,nf)) return 'ignoradaRemessa';
     { const _cst=_lancctbCStatProtocolo(xml), _cp=!!(canceladas&&nf.chave_acesso&&canceladas.has(String(nf.chave_acesso).replace(/^NFS/i,'')));
       if(LANCCTB_CSTAT_CANCELADA.includes(_cst)||_cp){ await _lancctbRegistrarCancelada(eid,tipo,direcao,nf,_cp?'portal_evento':('sieg_cstat_'+_cst),caminho); if(chavesConhecidas&&nf.chave_acesso) chavesConhecidas.add(nf.chave_acesso); return 'cancelada'; } }
     // Já capturada antes (mesma chave de acesso) — pula upload+upsert, que
@@ -26749,7 +26761,7 @@ async function confirmarLancctbImportXmlLocal(){
   const btn=document.getElementById('lancctbImportXmlConfirmarBtn');
   btn.disabled=true;
   const chavesConhecidas=await _lancctbChavesConhecidas(eid);
-  const contagem={importada:0,ignoradaData:0,erro:0,naoReconhecido:0,jaExistente:0};
+  const contagem={importada:0,ignoradaData:0,erro:0,naoReconhecido:0,jaExistente:0,ignoradaRemessa:0};
   for(let i=0;i<arquivos.length;i++){
     statusEl.textContent=`Processando ${i+1}/${arquivos.length}… (${contagem.importada} salvas)`;
     const resultado=await _lancctbSalvarNotaFiscalArquivo(arquivos[i],eid,{dataCorte,indice:i,chavesConhecidas,origem:'xml_manual'});
@@ -29934,7 +29946,7 @@ async function _lancctbImportarXmlsMesRange(eid,meses,dirXml,handleRaizNfse,onSt
   const pastasNfse=_lancctbPastasNfsePortalGet(eid);
 
   let puladasPorNome=0;
-  const contagemTotal={importada:0,ignoradaData:0,erro:0,naoReconhecido:0,jaExistente:0,cancelada:0};
+  const contagemTotal={importada:0,ignoradaData:0,erro:0,naoReconhecido:0,jaExistente:0,cancelada:0,ignoradaRemessa:0};
   const resumoPorMes=[];
 
   for(const {ano,mesNum} of meses){
@@ -30063,7 +30075,7 @@ async function _lancctbImportarXmlsMesRange(eid,meses,dirXml,handleRaizNfse,onSt
     }
 
     if(!arquivos.length) continue;
-    const contagemMes={importada:0,ignoradaData:0,erro:0,naoReconhecido:0,jaExistente:0,cancelada:0};
+    const contagemMes={importada:0,ignoradaData:0,erro:0,naoReconhecido:0,jaExistente:0,cancelada:0,ignoradaRemessa:0};
     for(let i=0;i<arquivos.length;i++){
       if(onStatus) onStatus(`${emp.nome} — ${mesNome}/${ano} — processando ${i+1}/${arquivos.length}… (${contagemMes.importada} salvas)`);
       const resultado=await _lancctbSalvarNotaFiscalArquivo(arquivos[i].file,eid,{direcaoConhecida:arquivos[i].direcao,indice:i,chavesConhecidas,impCache,canceladas:cancPortal,origem:arquivos[i].origem||'sieg'});
@@ -30152,7 +30164,7 @@ async function confirmarLancctbImportarMesTodas(){
   const handleRaizNfse=await _lancctbCarregarHandleNfsePortal();
   if(handleRaizNfse&&!(await _lancctbRaizNfsePortalAbre(handleRaizNfse))) toast(_NFSE_PORTAL_AVISO_MOVIDA,'err');
 
-  const totalGeral={importada:0,ignoradaData:0,erro:0,naoReconhecido:0,jaExistente:0,cancelada:0};
+  const totalGeral={importada:0,ignoradaData:0,erro:0,naoReconhecido:0,jaExistente:0,cancelada:0,ignoradaRemessa:0};
   let puladasGeral=0, empresasComNota=0;
   // 01/12/2026 (pedido do usuário): RETOMAR rodada interrompida — se a mesma importação (mesmos meses e grupo) parou no meio,
   // pergunta se pula as empresas que já tinham TERMINADO. Só pula empresa concluída por inteiro; nada é apagado.
@@ -30182,7 +30194,7 @@ async function confirmarLancctbImportarMesTodas(){
   try{ window.BarraImp&&BarraImp.marcar('nf'); }catch(e){}
   closeModal('mLancctbImportMes');
   const totalPuladas=puladasGeral+totalGeral.jaExistente;
-  toast(`${eids.length} empresa(s) verificada(s), ${empresasComNota} com nota(s) nova(s): ${totalGeral.importada} nota(s) salva(s) no total, ${totalPuladas} já existente(s), ${totalGeral.naoReconhecido} não reconhecida(s), ${totalGeral.erro} erro(s)${totalGeral.cancelada?', '+totalGeral.cancelada+' cancelada(s) (foram para NFs Canceladas)':''}.`, totalGeral.erro?'err':'ok');
+  toast(`${eids.length} empresa(s) verificada(s), ${empresasComNota} com nota(s) nova(s): ${totalGeral.importada} nota(s) salva(s) no total, ${totalPuladas} já existente(s), ${totalGeral.naoReconhecido} não reconhecida(s), ${totalGeral.erro} erro(s)${totalGeral.cancelada?', '+totalGeral.cancelada+' cancelada(s) (foram para NFs Canceladas)':''}${totalGeral.ignoradaRemessa?', '+totalGeral.ignoradaRemessa+' remessa(s) da Fast Lube não gravada(s)':''}.`, totalGeral.erro?'err':'ok');
   renderLancctbLista();
 }
 // Aba "Importar XMLs" — pedido do usuário (05/09/2026): enquanto a API da
