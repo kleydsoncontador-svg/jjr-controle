@@ -163,7 +163,7 @@
     el.dataset.eid = eid; el._avisos = avisos;
     el.style.cssText = 'position:fixed;top:64px;right:16px;z-index:9500;max-width:420px;background:#fef3c7;color:#1f2937;border:2px solid #f59e0b;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.25);padding:12px 14px;font-size:12.5px;line-height:1.45';
     el.innerHTML = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="font-size:13.5px;color:#92400e"><img src=\"assets/aluguel-casa.svg\" alt=\"\" style=\"height:16px;width:16px;vertical-align:-3px\"> Aluguel — atenção</b><button onclick="document.getElementById(\'alugAviso\').remove()" title="Fechar (volta a aparecer depois)" style="margin-left:auto;background:none;border:none;cursor:pointer;font-size:15px;color:#92400e">✕</button></div>'
-      + avisos.slice(0, 6).map(a => '<div style="margin:3px 0">• ' + a.t + '</div>').join('') + (avisos.length > 6 ? '<div>… e mais ' + (avisos.length - 6) + '</div>' : '')
+      + '<style>#alugAviso .alugTxt,#alugAviso .alugTxt *{color:#000 !important;font-weight:600}</style>' + avisos.slice(0, 6).map(a => '<div class="alugTxt" style="margin:3px 0">• ' + a.t + '</div>').join('') + (avisos.length > 6 ? '<div>… e mais ' + (avisos.length - 6) + '</div>' : '')
       + '<div style="display:flex;gap:6px;justify-content:flex-end;margin-top:8px"><button class="btn bo bsm" style="background:#fff;color:#92400e;border-color:#f59e0b" onclick="Alugueis.ciente()">Ciente</button><button class="btn bp bsm" onclick="Alugueis.abrir(\'' + E(eid) + '\')">Ver aluguéis pagos</button></div>';
   }
   function ciente() {
