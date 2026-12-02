@@ -32,8 +32,8 @@
     const e = emp(eid), dest = _destinatariosEmpresa(e), nome = e.nome;
     const abertaPorNos = true; // o botão só existe para empresa aberta por nós
     const linhas = [];
-    linhas.push('Seja bem-vindo(a) à JJR! É uma satisfação ter a ' + nome + ' conosco. Como a abertura da empresa foi realizada por nossa equipe, ainda não há movimentação anterior, e vamos iniciar a contabilidade juntos desde o começo.');
-    linhas.push('Para começarmos, solicitamos as informações abaixo:');
+    linhas.push('Seja bem-vindo(a) à JJR! É uma satisfação ter a ' + nome + ' conosco.');
+    linhas.push('Para iniciarmos o fechamento mensal, realizado pelo nosso departamento contábil, com a elaboração dos balancetes mensais, das demonstrações do resultado e do balanço patrimonial, solicitamos as informações abaixo:');
     linhas.push('» Por gentileza, nos informe se já foram abertas contas correntes em nome da ' + nome + ' e, em caso positivo, em quais bancos, encaminhando os extratos em PDF dessas contas, do período da abertura até a data de hoje (' + hojeBr() + '), preferencialmente anexando diretamente na plataforma NIBO.');
     linhas.push('» Pedimos também que nos informe se houve pagamento efetuado por terceiros ou por sócios em nome da empresa. Em caso positivo, solicitamos o envio de uma relação desses pagamentos em planilha Excel, com data, valor, fornecedor ou beneficiário, descrição e tipo do gasto e quem efetuou o pagamento, acompanhada dos comprovantes, se possível.');
     extrasSel.forEach(d => linhas.push('» ' + d.nome + (d.info ? ' (' + d.info + ')' : '')));
