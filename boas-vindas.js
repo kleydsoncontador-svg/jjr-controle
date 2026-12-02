@@ -66,11 +66,20 @@
       + '<div id="bvStatus" style="font-size:12px;color:var(--slate);min-height:16px;margin-top:8px"></div>'
       + '<div style="display:flex;gap:8px;justify-content:space-between;margin-top:10px;flex-wrap:wrap">'
       + '<button class="btn bo" id="bvDispensar" title="Não envia e faz o botão sumir desta empresa">Dispensar (não enviar)</button>'
-      + '<span style="display:flex;gap:8px"><button class="btn bo" id="bvFechar">Fechar</button><button class="btn bp" id="bvGerar">📎 Gerar e-mail de boas-vindas</button></span></div></div>';
+      + '<span style="display:flex;gap:8px"><button class="btn bo" id="bvFechar">Fechar</button><button class="btn bo" id="bvMailto" title="Abre direto no Outlook, sem o PDF anexado (o guia vai por link no texto). Depois é só anexar o PDF se quiser.">📧 Abrir no Outlook (sem anexo)</button><button class="btn bp" id="bvGerar" title="Baixa um arquivo de e-mail (.eml) com o PDF do guia já anexado: abra-o e o Outlook mostra a mensagem pronta">📎 Gerar e-mail com o PDF</button></span></div></div>';
     document.body.appendChild(ov);
     const fechar = () => ov.remove();
     ov.querySelector('#bvFechar').onclick = fechar;
     ov.querySelector('#bvDispensar').onclick = () => { if (!confirm('Dispensar as boas-vindas de ' + e.nome + '?\n\nO botão some desta empresa e o e-mail não é enviado.')) return; marcar(eid, 'dispensado'); fechar(); toast('Boas-vindas dispensadas para esta empresa.', 'ok'); };
+    ov.querySelector('#bvMailto').onclick = () => {
+      if (!dest.para.length) { toast(dest.excluidos ? 'Todos os e-mails desta empresa estão marcados como "Não enviar".' : 'Nenhum e-mail cadastrado para esta empresa.', 'err'); return; }
+      const sel = [...ov.querySelectorAll('.bvExtra:checked')].map(c => extras[+c.value]);
+      const t = montarTexto(eid, sel);
+      const mailto = 'mailto:' + t.dest.para.join(';') + '?cc=' + encodeURIComponent([...t.dest.cc, 'atendimento@jjrcontabil.com.br'].join(';')) + '&subject=' + encodeURIComponent(t.assunto) + '&body=' + encodeURIComponent(t.corpo.replace(/\r?\n/g, '\r\n'));
+      window.open(mailto, '_self');
+      try { _cronRegistrarCobranca(eid); _cronMostrarLogCobranca(eid); } catch (x) {}
+      setTimeout(() => { if (confirm('Clique em OK só depois de enviar o e-mail no Outlook: o botão "Boas-vindas" some desta empresa.\n(Cancelar mantém o botão.)')) marcar(eid, 'enviado'); fechar(); }, 700);
+    };
     ov.querySelector('#bvGerar').onclick = async () => {
       if (!dest.para.length) { toast(dest.excluidos ? 'Todos os e-mails desta empresa estão marcados como "Não enviar".' : 'Nenhum e-mail cadastrado para esta empresa.', 'err'); return; }
       const sel = [...ov.querySelectorAll('.bvExtra:checked')].map(c => extras[+c.value]);
