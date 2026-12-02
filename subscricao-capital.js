@@ -12,21 +12,26 @@
   const dBr = iso => String(iso || '').slice(0, 10).split('-').reverse().join('/');
   const ehSA = e => /an[oô]nima/i.test(String((e && e.natJur) || '')) || /\bS\.?\s?\/?\s?A\.?\s*$/i.test(String((e && e.nome) || '').trim());
 
-  function socios(e) { return ((e && e.sociosRfb) || []).filter(s => s && s.nome && Number(s.capital) > 0 && String(s.contaPl || '').trim() && String(s.contaPlNeg || '').trim()); }
-  function aplica(eid) { const e = emp(eid); return !!e && !oculto(eid) && socios(e).length > 0; }
+  // capital efetivo do sócio: o digitado, ou capital social x % de participação quando o capital não foi preenchido
+  function capEf(e, s) { const c = Number(s.capital); if (c > 0) return c; const p = parseFloat(String(s.percentual || '').replace(/\./g, '').replace(',', '.')), cs = Number(e && e.capitalSocial); return (p > 0 && cs > 0) ? Math.round(cs * p) / 100 : 0; }
+  // o botão aparece assim que as contas de PL do sócio estão preenchidas; o capital é conferido ao clicar
+  function sociosContas(e) { return ((e && e.sociosRfb) || []).filter(s => s && s.nome && String(s.contaPl || '').trim() && String(s.contaPlNeg || '').trim()); }
+  function socios(e) { return sociosContas(e).filter(s => capEf(e, s) > 0); }
+  function aplica(eid) { const e = emp(eid); return !!e && !oculto(eid) && sociosContas(e).length > 0; }
   function atualizarBotao(eid) { const b = document.getElementById('empSubscricaoBtn'); if (b) b.style.display = aplica(eid) ? '' : 'none'; }
 
   function linhas(e, dataBr) {
-    const sa = ehSA(e), un = sa ? 'ações' : 'quotas', capTotal = Number(e.capitalSocial) || socios(e).reduce((a, s) => a + Number(s.capital), 0);
+    const sa = ehSA(e), un = sa ? 'ações' : 'quotas', capTotal = Number(e.capitalSocial) || socios(e).reduce((a, s) => a + capEf(e, s), 0);
     return socios(e).map(s => {
-      const cota = Number(s.valorCota) || 1, qs = Number(s.capital) / cota, qTotal = capTotal / cota;
+      const cap = capEf(e, s), cota = Number(s.valorCota) || 1, qs = cap / cota, qTotal = capTotal / cota;
       const hist = 'Subscrição do Capital Social de R$' + brl(capTotal) + ', dividido em ' + qtd(qTotal) + ' ' + un + ', com o valor nominal de R$' + brl(cota) + ' cada, sendo ' + qtd(qs) + ' ' + un + ' destinadas a ' + s.nome;
-      return { data: dataBr, debito: String(s.contaPlNeg).trim(), credito: String(s.contaPl).trim(), valor: Number(s.capital), historico: hist, _socio: s.nome, _qtd: qs, _un: un };
+      return { data: dataBr, debito: String(s.contaPlNeg).trim(), credito: String(s.contaPl).trim(), valor: cap, historico: hist, _socio: s.nome, _qtd: qs, _un: un };
     });
   }
 
   function abrir(eid) {
     const e = emp(eid); if (!e) return;
+    if (!socios(e).length) { toast('Preencha a participação (%) ou o capital de cada sócio no cadastro da empresa: o capital de cada sócio sai do capital social × participação.', 'err'); return; }
     const ini = String(e.rfb || e.entrada || '').slice(0, 10);
     let ov = document.getElementById('scModal'); if (ov) ov.remove();
     ov = document.createElement('div'); ov.id = 'scModal';
