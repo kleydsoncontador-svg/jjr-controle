@@ -5235,6 +5235,7 @@ function _cccDeepEq(a,b){
     });
   }catch(e){ console.warn('Proteção de foco não instalada',e); }
 })();
+const _sFila={}; // fila de gravação por chave (ver S.s)
 const S = {
   g:(k)=>(k in cccCache)?cccCache[k]:null,
   s:(k,v)=>{
@@ -5261,10 +5262,24 @@ const S = {
       cccIdbSet(CCC_META_KEY, cccLocalUpdatedAt);
     }
     if(_supaClient&&k!=='ccc_session'){
-      _supaClient.from('dados_app').upsert({key:k,value:v,updated_at:ts}).select('updated_at').then(function(r){
-        if(r.error){ console.warn('SB save err',k,r.error); _tratarFalhaGravacao(k,r.error); }
-        else { marcarConfirmado(r.data&&r.data[0]&&r.data[0].updated_at); _limparErroSincronizacao(k); }
-      }, function(e){ console.warn('SB save err',k,e); _tratarFalhaGravacao(k,e); });
+      // 02/12/2026 (achado na investigação da lista de alertas que "voltou atrás"): antes cada S.s disparava um upsert na hora e vários S.s seguidos da MESMA chave
+      // (ex.: um por linha da tabela) viajavam juntos e podiam chegar ao servidor FORA DE ORDEM — a versão antiga chegava por último e vencia (perdia fid, "enviado"...).
+      // Agora há UMA gravação por vez para cada chave, sempre a mais recente (as intermediárias são descartadas, pois a última já contém tudo).
+      var q=_sFila[k]||(_sFila[k]={busy:false,pend:null});
+      q.pend={v:v,ts:ts};
+      if(!q.busy){
+        q.busy=true;
+        (function drena(){
+          var p=q.pend; q.pend=null;
+          if(!p){ q.busy=false; return; }
+          var fim=false, passo=function(){ if(fim) return; fim=true; clearTimeout(tm); drena(); }, tm=setTimeout(passo,25000); // 25s sem resposta: libera a fila (não trava as próximas gravações)
+          _supaClient.from('dados_app').upsert({key:k,value:p.v,updated_at:p.ts}).select('updated_at').then(function(r){
+            if(r.error){ console.warn('SB save err',k,r.error); _tratarFalhaGravacao(k,r.error); }
+            else { cccLocalUpdatedAt[k]=(r.data&&r.data[0]&&r.data[0].updated_at)||p.ts; cccIdbSet(CCC_META_KEY, cccLocalUpdatedAt); _limparErroSincronizacao(k); }
+            passo();
+          }, function(e){ console.warn('SB save err',k,e); _tratarFalhaGravacao(k,e); passo(); });
+        })();
+      }
     } else if(!_supaClient&&k!=='ccc_session') {
       // Se Supabase não está pronto, tenta novamente em 500ms
       setTimeout(()=>{
