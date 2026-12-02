@@ -1,7 +1,7 @@
 /* BOAS-VINDAS (pedido do usuário 02/12/2026) — botão na ficha da empresa NOVA no escritório (entrada recente) ou ABERTA PELA JJR (abertura e entrada no mesmo mês).
    Dispara UMA vez: gera o e-mail de boas-vindas (com o guia NIBO em PDF anexado, ou aberto direto no Outlook sem anexo) com: apresentação de quem envia e da equipe,
    pedido de contas bancárias + pagamentos de terceiros/sócios (só empresa aberta pela JJR), documentos marcados (os que têm "anterior" no nome já vêm marcados),
-   apresentação da NIBO e, por último, a automação do Mister Contador. Depois de enviado — ou dispensado pela opção do próprio botão — ele some.
+   apresentação da NIBO (o Mister Contador não entra aqui). Depois de enviado — ou dispensado pela opção do próprio botão — ele some.
    Estado guardado em dados_app: "boasvindas_<eid>" = { acao:'enviado'|'dispensado', em, por }. */
 (function (root) {
   const E = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -75,7 +75,6 @@
     const SEP = '\n\n________________________________________\n\n';
     const corpo = dest.saudacao + '\n\n' + dest.bemEstar + '\n\n' + linhas.join('\n\n')
       + SEP + _chkNiboTexto(e, comPdf)
-      + SEP + _chkMisterTexto(S.chk(String(eid)) || {})
       + '\n\nQualquer dúvida, estamos à disposição.';
     return { dest, corpo, assunto: 'Boas-vindas e Documentação Inicial - ' + nome, aberta };
   }
@@ -94,7 +93,7 @@
     ov = document.createElement('div'); ov.id = 'bvModal';
     ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
     const lista = extras.length ? '<div style="font-weight:700;margin:12px 0 4px;font-size:13px">Pedir também (Documentação recebida desta empresa)</div>' + extras.map((d, i) => '<label style="display:flex;gap:8px;align-items:flex-start;padding:4px 0;cursor:pointer;font-size:13px"><input type="checkbox" class="bvExtra" value="' + i + '"' + (d.pre ? ' checked' : '') + '><span>' + E(d.nome) + (d.info ? ' <span style="color:var(--slate)">(' + E(d.info) + ')</span>' : '') + (d.pre ? ' <span style="color:var(--slate)">— contabilidade anterior</span>' : '') + '</span></label>').join('') : '';
-    const quem = aberta ? 'Empresa aberta pela JJR (abertura ' + E(dBr(e.rfb)) + ', entrada ' + E(dBr(e.entrada)) + '). O e-mail pede contas bancárias e pagamentos de terceiros/sócios, e traz a apresentação da NIBO e do Mister Contador.' : 'Empresa nova no escritório (entrada ' + E(dBr(e.entrada)) + '). O e-mail pede os documentos marcados abaixo (os de contabilidade anterior já vêm marcados) e traz a apresentação da NIBO e do Mister Contador.';
+    const quem = aberta ? 'Empresa aberta pela JJR (abertura ' + E(dBr(e.rfb)) + ', entrada ' + E(dBr(e.entrada)) + '). O e-mail pede contas bancárias e pagamentos de terceiros/sócios, e traz a apresentação da NIBO.' : 'Empresa nova no escritório (entrada ' + E(dBr(e.entrada)) + '). O e-mail pede os documentos marcados abaixo (os de contabilidade anterior já vêm marcados) e traz a apresentação da NIBO.';
     ov.innerHTML = '<div style="background:var(--white);color:var(--ink);border-radius:10px;max-width:620px;width:100%;max-height:90vh;overflow:auto;padding:18px 20px;box-shadow:0 10px 40px rgba(0,0,0,.4)">'
       + '<div style="font-size:16px;font-weight:700;margin-bottom:4px">👋 Boas-vindas — ' + E(e.nome) + '</div>'
       + '<div style="font-size:12.5px;color:var(--slate);margin-bottom:8px">' + quem + ' <b>É enviado uma vez só</b>: depois o botão some.</div>'
