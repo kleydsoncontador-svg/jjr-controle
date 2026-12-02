@@ -8644,7 +8644,8 @@ function _chkNuncaRecebido(item){ return !!item&&!_chkEhInv(item)&&!Object.value
 function _chkTemModelo(nome){ return /fluxo\s+de\s+caixa/i.test(String(nome||''))||!!(window.ModBanc&&ModBanc.idsDoItem(nome).length); }
 // 02/12/2026 (pedido do dono): "Apresentar NIBO" — mesmo comportamento do Mister (marcar no mês = incluir a apresentação da plataforma no e-mail de cobrança; nunca conta como pendência).
 // Links (preencher quando o dono enviar): cadastro na NIBO e vídeo/apresentação de uso.
-const NIBO_LINK_CADASTRO='', NIBO_LINK_APRESENTACAO='';
+const NIBO_LINK_CADASTRO='', NIBO_LINK_APRESENTACAO='https://ajuda.nibo.com.br/pt-BR/articles/9882191-envio-de-documentos-pelo-cliente-do-contador';
+const NIBO_GUIA_PDF='assets/guia-nibo-cliente.pdf'; // guia em PDF (sem a parte do contador) anexado ao e-mail quando "Apresentar NIBO" está marcado
 function _chkEhNibo(item){ return /^apresentar\s+nibo$/i.test(String((item&&item.nome)||'').trim()); }
 function _chkEhInv(item){ return _chkEhMister(item)||_chkEhNibo(item); }
 function _chkNiboTexto(emp){
@@ -8654,7 +8655,7 @@ function _chkNiboTexto(emp){
     'Como funcionam os prazos: os documentos são sempre solicitados no mês seguinte ao da competência. Por exemplo, em novembro você receberá o pedido dos documentos de outubro que precisam ser anexados; em dezembro, o pedido dos documentos de novembro, e assim por diante.','',
     'Exceção: os comprovantes de retirada (sócios) devem ser anexados no ato da retirada, na pasta do próprio mês em que ela foi efetuada.','',
     'As pastas que abrimos na plataforma seguem um padrão por tipo de atividade, mas estão sujeitas a alterações: se algum item solicitado não for compatível com a atividade da empresa, você pode pedir a retirada dele; se faltar algo, pode pedir a inclusão.','']; 
-  if(NIBO_LINK_APRESENTACAO) t.push('Se ainda restarem dúvidas sobre o uso da plataforma, assista à apresentação: '+NIBO_LINK_APRESENTACAO,'');
+  t.push('Segue em anexo um guia em PDF com o passo a passo para enviar os documentos pela plataforma.'+(NIBO_LINK_APRESENTACAO?' Se preferir, ele também está disponível online: '+NIBO_LINK_APRESENTACAO:''),'');
   t.push('Em caso de qualquer dúvida, entre em contato com a nossa equipe.');
   return t.join('\n');
 }
@@ -8990,12 +8991,18 @@ function enviarEmailPendencias(eid){
   const assunto=(pendentes.length?'Solicitação de Documentos e Informações Pendentes - ':(pedirNibo&&!pedirMister?'Apresentação da Plataforma NIBO - ':'Automação dos Extratos Bancários - '))+emp.nome; // 29/11/2026: pedido do usuário
   const mailto='mailto:'+dest.para.join(';')+'?cc='+encodeURIComponent([...dest.cc,'atendimento@jjrcontabil.com.br'].join(';'))+'&subject='+encodeURIComponent(assunto)+'&body='+encodeURIComponent(corpo.replace(/\r?\n/g,'\r\n')); // quebras CRLF (padrão do mailto, RFC 6068): só LF fazia o Outlook dobrar o espaçamento
   const _abrirMailto=()=>{ _cronRegistrarCobranca(eid); _cronMostrarLogCobranca(eid); window.open(mailto,'_self'); };
+  // 02/12/2026: "Apresentar NIBO" marcado → o guia em PDF (assets/guia-nibo-cliente.pdf) vai anexado no e-mail (.eml)
+  const _extrasNibo=pedirNibo?async()=>{ const r=await fetch(NIBO_GUIA_PDF); if(!r.ok) throw new Error('PDF do guia NIBO não encontrado'); return [{nome:'Guia - Como enviar documentos pela plataforma NIBO.pdf',tipo:'application/pdf',buf:await r.arrayBuffer()}]; }:null;
   // 29/11/2026 (pedido do usuário): com item ≠ (modelo diferente), escolhe os MODELOS da tela Modelos e gera um e-mail (.eml) já com eles anexados — Outlook clássico abre pronto para enviar
   const temModeloErrado=pendentes.some(p=>p.nunca||p.meses.some(m=>(p.mesesObj[m]||'')==='me')); // ≠ ou nunca recebido: abre a lista de modelos
   if(temModeloErrado&&window.CobEmail){
     const _itensMe=pendentes.filter(p=>p.nunca||p.meses.some(m=>(p.mesesObj[m]||'')==='me'));
     const _preSel=[...new Set([..._itensMe.filter(p=>/fluxo\s+de\s+caixa/i.test(p.nome)).map(p=>'fluxo:'+_chkFluxoModelo(p.nome)), ...(window.ModBanc?_itensMe.flatMap(p=>ModBanc.idsDoItem(p.nome).map(id=>'banc:'+id)):[])])]; // modelos ligados ao documento na Listagem
-    CobEmail.escolherModelos({ eid, emp, preSel:_preSel, para:dest.para, cc:[...dest.cc,'atendimento@jjrcontabil.com.br'], assunto, corpo, semAnexo:_abrirMailto, aposEnviar:()=>{ _cronRegistrarCobranca(eid); _cronMostrarLogCobranca(eid); } });
+    CobEmail.escolherModelos({ eid, emp, extras:_extrasNibo, preSel:_preSel, para:dest.para, cc:[...dest.cc,'atendimento@jjrcontabil.com.br'], assunto, corpo, semAnexo:_abrirMailto, aposEnviar:()=>{ _cronRegistrarCobranca(eid); _cronMostrarLogCobranca(eid); } });
+    return;
+  }
+  if(_extrasNibo&&window.CobEmail&&CobEmail.emlComExtras){
+    CobEmail.emlComExtras({ para:dest.para, cc:[...dest.cc,'atendimento@jjrcontabil.com.br'], assunto, corpo, extras:_extrasNibo, aposEnviar:()=>{ _cronRegistrarCobranca(eid); _cronMostrarLogCobranca(eid); } }).catch(e=>{ console.error(e); toast('Não consegui anexar o guia NIBO: '+(e.message||e)+'. Abrindo o e-mail sem anexo.','err'); _abrirMailto(); });
     return;
   }
   _abrirMailto();

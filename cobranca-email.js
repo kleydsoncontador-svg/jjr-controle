@@ -69,6 +69,7 @@
       try {
         const anexos = [];
         for (const id of sel) { st.textContent = 'Gerando ' + (anexos.length + 1) + ' de ' + sel.length + '…'; anexos.push(await gerarAnexo(id, ctx.eid)); }
+        if (ctx.extras) { (await ctx.extras()).forEach(x => anexos.push(x)); } // 02/12/2026: anexos fixos (ex.: guia NIBO em PDF)
         const eml = montarEml({ para: ctx.para, cc: ctx.cc, assunto: ctx.assunto, corpo: ctx.corpo, anexos });
         baixar(eml, nomeArq('E-mail - ' + ctx.assunto) + '.eml');
         if (ctx.aposEnviar) ctx.aposEnviar();
@@ -77,5 +78,12 @@
       } catch (e) { console.error(e); st.textContent = 'Erro ao gerar: ' + (e.message || e); bt.disabled = false; }
     };
   }
-  root.CobEmail = { escolherModelos, _montarEml: montarEml, _modelos: modelosDisponiveis };
+  // 02/12/2026: e-mail (.eml) só com anexos fixos (sem escolher modelos) — ctx: {para, cc, assunto, corpo, extras: async () => [{nome,tipo,buf}], aposEnviar}
+  async function emlComExtras(ctx) {
+    const anexos = await ctx.extras();
+    baixar(montarEml({ para: ctx.para, cc: ctx.cc, assunto: ctx.assunto, corpo: ctx.corpo, anexos }), nomeArq('E-mail - ' + ctx.assunto) + '.eml');
+    if (ctx.aposEnviar) ctx.aposEnviar();
+    toast('E-mail gerado com ' + anexos.length + ' anexo(s). Abra o arquivo .eml baixado: o Outlook mostra a mensagem pronta para enviar.', 'ok');
+  }
+  root.CobEmail = { emlComExtras, escolherModelos, _montarEml: montarEml, _modelos: modelosDisponiveis };
 })(window);
