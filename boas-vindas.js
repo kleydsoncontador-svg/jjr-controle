@@ -55,7 +55,7 @@
     const n = semAcento(String((pessoas[0] && pessoas[0].nome) || '').trim().split(/\s+/)[0]);
     if (!n) return 'Seja bem-vindo(a)';
     if (FEM.includes(n) || (n.endsWith('a') && !MASC_A.includes(n))) return 'Seja bem-vinda';
-    if (/[orlnmudtkzxyhcgfpb]$/.test(n) || /s$/.test(n)) return 'Seja bem-vindo';
+    if (MASC_A.includes(n) || ['felipe', 'jorge', 'andre', 'guilherme', 'henrique', 'wellington', 'jose', 'tome', 'dante', 'davi', 'rodrigo'].includes(n) || /[orlnmudtkzxyhcgfpb]$/.test(n) || /s$/.test(n)) return 'Seja bem-vindo';
     return 'Seja bem-vindo(a)';
   }
   function montarTexto(eid, extrasSel, comPdf) {
