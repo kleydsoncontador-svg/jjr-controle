@@ -36,11 +36,11 @@
     } else {
       P.push('Até o momento, não conseguimos identificar, nos extratos e documentos recebidos, a movimentação financeira referente à integralização desse capital. Por gentileza, nos ajude informando como a integralização de cada sócio foi realizada, com:\n'
         + '» A data de cada depósito ou transferência;\n'
-        + '» O valor de cada um;\n'
-        + '» A conta corrente de origem (banco, agência e conta do sócio) e a conta corrente da empresa que recebeu o valor.');
+        + '» O valor de cada integralização realizada, que compõe o montante total prometido;\n'
+        + '» A conta corrente da empresa que recebeu o valor.');
       P.push('Com essas informações, conseguiremos localizar a movimentação e registrá-la corretamente na contabilidade. Caso a integralização ainda não tenha sido realizada, pedimos que nos avise, inclusive com a previsão para que ocorra.');
     }
-    P.push('Se possível, solicitamos que a documentação seja anexada diretamente na plataforma NIBO. Agradecemos, desde já, a atenção e a colaboração.');
+    P.push('Agradecemos, desde já, a atenção e a colaboração.');
     P.push('Qualquer dúvida, estamos à disposição.');
     return { dest, assunto: 'Integralização do Capital Social - ' + nome, corpo: dest.saudacao + '\n\n' + dest.bemEstar + '\n\n' + P.join('\n\n') };
   }
