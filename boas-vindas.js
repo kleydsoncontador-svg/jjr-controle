@@ -45,15 +45,28 @@
     return { eu, lista };
   }
 
+  // "Seja bem-vindo/bem-vinda" (1 pessoa, pelo gênero do nome) ou "Sejam bem-vindos" (2 ou mais destinatários, sem contar o atendimento da JJR)
+  const FEM = ['beatriz', 'raquel', 'isabel', 'ruth', 'carmen', 'ines', 'miriam', 'abigail', 'rachel', 'ingrid', 'mabel', 'iris', 'thais', 'lais', 'karen', 'elizabeth', 'jennifer', 'aline', 'simone', 'denise', 'daniele', 'danielle', 'michele', 'eliane', 'luciane', 'josiane', 'viviane', 'solange', 'lilian', 'liliane', 'mariane', 'suelen', 'kelly', 'nicole', 'adriane', 'rosane', 'roseli', 'maite', 'rute', 'lidiane', 'tatiane', 'sabrine', 'jaqueline', 'monique', 'valerie', 'gisele', 'giselle', 'cristiane', 'cristine', 'janaine', 'ariane', 'luane', 'rosele'];
+  const MASC_A = ['luca', 'joshua', 'nikita', 'elia', 'bala'];
+  function saudacaoBemVindo(e) {
+    const ativos = ((e && e.emails) || []).map(x => typeof x === 'string' ? { email: x } : x).filter(x => x && x.email && !x.naoEnviar);
+    const pessoas = ativos.filter(x => !/^atendimento@/i.test(x.email));
+    if (pessoas.length > 1) return 'Sejam bem-vindos';
+    const n = semAcento(String((pessoas[0] && pessoas[0].nome) || '').trim().split(/\s+/)[0]);
+    if (!n) return 'Seja bem-vindo(a)';
+    if (FEM.includes(n) || (n.endsWith('a') && !MASC_A.includes(n))) return 'Seja bem-vinda';
+    if (/[orlnmudtkzxyhcgfpb]$/.test(n) || /s$/.test(n)) return 'Seja bem-vindo';
+    return 'Seja bem-vindo(a)';
+  }
   function montarTexto(eid, extrasSel, comPdf) {
     const e = emp(eid), dest = _destinatariosEmpresa(e), nome = e.nome, aberta = abertaPelaJJR(e);
     const ap = apresentacao();
     const linhas = [];
-    let abre = 'Seja bem-vindo(a) à JJR!';
+    let abre = saudacaoBemVindo(e) + ' à JJR!';
     if (ap.eu) abre += ' Me chamo ' + ap.eu + ' e faço parte da equipe do departamento contábil' + (ap.lista ? ', que conta também com ' + ap.lista : '') + '.';
     abre += ' É uma satisfação ter a ' + nome + ' conosco.';
     linhas.push(abre);
-    linhas.push('Para iniciarmos o fechamento mensal, realizado pelo nosso departamento contábil, com a elaboração dos balancetes mensais, das demonstrações do resultado e do balanço patrimonial, solicitamos as informações abaixo:');
+    linhas.push('Para iniciarmos o fechamento mensal, realizado pelo nosso departamento contábil, com a elaboração dos Balancetes Mensais, das Demonstrações do Resultado e do Balanço Patrimonial, solicitamos as informações abaixo:');
     if (aberta) {
       linhas.push('» Por gentileza, nos informe se já foram abertas contas correntes em nome da ' + nome + ' e, em caso positivo, em quais bancos, encaminhando os extratos em PDF dessas contas, do período da abertura até a data de hoje (' + hojeBr() + '), preferencialmente anexando diretamente na plataforma NIBO.');
       linhas.push('» Pedimos também que nos informe se houve pagamento efetuado por terceiros ou por sócios em nome da empresa. Em caso positivo, solicitamos o envio de uma relação desses pagamentos em planilha Excel, com data, valor, fornecedor ou beneficiário, descrição e tipo do gasto e quem efetuou o pagamento, acompanhada dos comprovantes, se possível.');
@@ -119,5 +132,5 @@
       } catch (x) { console.error(x); st.textContent = 'Erro ao gerar: ' + (x.message || x); bt.disabled = false; }
     };
   }
-  root.BoasVindas = { aplica, atualizarBotao, abrir, _montarTexto: montarTexto, _apresentacao: apresentacao };
+  root.BoasVindas = { aplica, atualizarBotao, abrir, _montarTexto: montarTexto, _apresentacao: apresentacao, _bemVindo: saudacaoBemVindo };
 })(window);
