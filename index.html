@@ -10747,23 +10747,36 @@ function paEmailLink(eid){
     }
   },700);
 }
+// 02/12/2026: a busca agora (1) casa a resposta com a linha pelo identificador (fid); (2) se a lista foi refeita depois do envio e a linha perdeu o fid/"enviado",
+// casa por data + valor + histórico do banco e RESTAURA o fid e o "enviado"; (3) nunca perde resposta: o que não casa é contado e avisado.
 async function paBuscarRespostas(eid,quieto){
   window.__paBuscando=true;
   try{
-    var r=await _supaClient.from('pa_formularios').select('token,respostas,enviado_em').eq('empresa_eid',String(eid));
+    var r=await _supaClient.from('pa_formularios').select('token,linhas,respostas,enviado_em').eq('empresa_eid',String(eid));
     if(r.error){ if(!quieto) toast('Não consegui buscar as respostas: '+r.error.message,'err'); return 0; }
-    var al=JSON.parse(S.g('alertas_'+eid)||'[]'), mudou=0;
+    var al=JSON.parse(S.g('alertas_'+eid)||'[]'), mudou=0, restaurados=0, semPar=0;
+    var chave=function(data,valor,hist){ return String(data||'')+'|'+String(valor||'').replace(/[^0-9,]/g,'')+'|'+_paNorm(hist); };
+    var chaveA=function(a){ return chave(_paDataIso(a),a.valor_br||(_paParseAuto(a)||{}).valor,_paHistBanco(a)); };
+    var chaveL=function(l){ return chave(l.data,l.valor,l.hist); };
+    var semHist=function(k){ return k.split('|').slice(0,2).join('|'); };
     (r.data||[]).forEach(function(f){
-      var resp=f.respostas||{};
+      var resp=f.respostas||{}, linhas=f.linhas||[];
+      // restaura o vínculo (fid) das linhas deste envio que a lista perdeu
+      linhas.forEach(function(l){
+        if(al.some(function(x){ return x.fid===l.id; })) return;
+        var kl=chaveL(l);
+        var a=al.find(function(x){ return !x.fid&&_paEhLancctb(x)&&chaveA(x)===kl; })||al.find(function(x){ return !x.fid&&_paEhLancctb(x)&&semHist(chaveA(x))===semHist(kl); });
+        if(a){ a.fid=l.id; a.form_token=f.token; if(!a.enviado){ a.enviado=true; } restaurados++; }
+      });
       Object.keys(resp).forEach(function(id){
-        var a=al.find(function(x){return x.fid===id;}); if(!a) return;
-        var novo=Object.assign({},resp[id],{em:f.enviado_em||null});
         if(!Object.keys(resp[id]||{}).length) return;
+        var a=al.find(function(x){return x.fid===id;}); if(!a){ semPar++; return; }
+        var novo=Object.assign({},resp[id],{em:f.enviado_em||null});
         if(JSON.stringify(a.resp||null)!==JSON.stringify(novo)){ a.resp=novo; mudou++; }
       });
     });
-    if(mudou){ S.s('alertas_'+eid, JSON.stringify(al)); renderContasAlerta(); if(paViewAberta('lanc')) paAbrirAlertas(eid); }
-    if(!quieto) toast(mudou?mudou+' resposta(s) do cliente trazida(s) ✓':'Nenhuma resposta nova.','ok');
+    if(mudou||restaurados){ S.s('alertas_'+eid, JSON.stringify(al)); renderContasAlerta(); if(paViewAberta('lanc')) paAbrirAlertas(eid); }
+    if(!quieto) toast((mudou?mudou+' resposta(s) do cliente trazida(s) ✓':'Nenhuma resposta nova.')+(restaurados?' · '+restaurados+' linha(s) reconectada(s) ao envio e marcada(s) como enviadas.':'')+(semPar?' · '+semPar+' resposta(s) sem linha correspondente na lista (as linhas foram excluídas?).':''),'ok');
     return mudou;
   } finally { window.__paBuscando=false; }
 }
