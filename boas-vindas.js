@@ -19,6 +19,7 @@
 
   function aplica(eid) {
     const e = emp(eid); if (!e) return false;
+    if (!(Number(eid) >= 253)) return false; // 02/12/2026 (pedido do dono): só empresas cadastradas a partir do ID 253 (as antigas não precisam, mesmo com a data da Receita preenchida)
     if (estado(eid)) return false;
     if (typeof _empAtivaSemSaida === 'function' && !_empAtivaSemSaida(e)) return false;
     return abertaPelaJJR(e) || nova(e);

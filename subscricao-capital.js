@@ -17,7 +17,7 @@
   // o botão aparece assim que as contas de PL do sócio estão preenchidas; o capital é conferido ao clicar
   function sociosContas(e) { return ((e && e.sociosRfb) || []).filter(s => s && s.nome && String(s.contaPl || '').trim() && String(s.contaPlNeg || '').trim()); }
   function socios(e) { return sociosContas(e).filter(s => capEf(e, s) > 0); }
-  function aplica(eid) { const e = emp(eid); return !!e && !oculto(eid) && sociosContas(e).length > 0; }
+  function aplica(eid) { const e = emp(eid); return !!e && Number(eid) >= 253 && /* 02/12/2026: só empresas do ID 253 em diante */ !oculto(eid) && sociosContas(e).length > 0; }
   function atualizarBotao(eid) { const b = document.getElementById('empSubscricaoBtn'); if (b) b.style.display = aplica(eid) ? '' : 'none'; }
 
   function linhas(e, dataBr) {
