@@ -159,8 +159,7 @@
   function abrirEmail(para, cc, assunto, corpo) {
     const q = 'cc=' + encodeURIComponent(cc.join(';')) + '&subject=' + encodeURIComponent(assunto);
     const curto = 'mailto:' + para.join(';') + '?' + q;
-    let tem = localStorage.getItem('jjr_mail_assistente') === 'sim' ? 'sim' : sessionStorage.getItem('jjr_mail_assistente'); // "não" vale só até fechar o site
-    if (!tem) { tem = confirm('Este computador tem o assistente JJR de e-mail instalado?\n\nOK = sim, abrir o Outlook já com o texto.\nCancelar = não.') ? 'sim' : 'nao'; (tem === 'sim' ? localStorage : sessionStorage).setItem('jjr_mail_assistente', tem); }
+    const tem = 'nao'; // 03/12: o Chrome barrou o jjrmail: sem aviso; assistente desligado até resolver
     if (tem !== 'sim' && (curto + '&body=' + encodeURIComponent(corpo)).length <= 1900) { root.open(curto + '&body=' + encodeURIComponent(corpo), '_self'); return; }
     if (tem === 'sim') {
       // abre NA HORA, ainda dentro do clique (depois de esperar, o navegador barra sem avisar)
