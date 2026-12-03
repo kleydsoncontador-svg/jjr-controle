@@ -62,11 +62,23 @@
     return {motivo:'não achei pasta/arquivo com este nome'};
   }
 
+  let rodando=false;
+  // cartão no canto: não bloqueia o site e pode ser minimizado
+  function cartao(){
+    const c=document.createElement('div');
+    c.style.cssText='position:fixed;right:16px;bottom:16px;z-index:99999;background:var(--white);color:var(--ink);border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.35);padding:10px 14px;width:320px;font-size:12.5px';
+    c.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b data-t>📁 Verificando pastas…</b><button class="btn bo bsm" data-min title="Minimizar">—</button></div><div data-corpo><div data-prog style="margin-top:6px"></div><button class="btn bp bsm" data-ver style="display:none;margin-top:8px">Ver resultado</button></div>';
+    const corpo=c.querySelector('[data-corpo]'), b=c.querySelector('[data-min]');
+    b.onclick=()=>{ const abrir=corpo.style.display==='none'; corpo.style.display=abrir?'':'none'; b.textContent=abrir?'—':'▢'; c.style.width=abrir?'320px':'auto'; };
+    document.body.appendChild(c); return c;
+  }
   async function verificar(eidUnico){
+    if(rodando){ toast('A verificação já está rodando (cartão no canto da tela).','err'); return; }
     if(!window.showDirectoryPicker){ toast('Este navegador não permite ler pastas. Use o Chrome ou o Edge.','err'); return; }
     const clientes=await pasta('raizClientes'); if(!clientes) return;
     const mister=await pasta('raizMister'); if(!mister) return;
-    const ov=janela('<b>Verificando pastas…</b><div id="vpProg" style="margin-top:8px"></div>');
+    rodando=true;
+    const card=cartao(), prog=card.querySelector('[data-prog]');
     try{
       const doMister=await listar(mister,[],1,[]);
       const dirs={}; for await (const e of clientes.values()){ const m=e.kind==='directory'&&e.name.match(/(\d+)\s*$/); if(m) dirs[Number(m[1])]=e; }
@@ -77,7 +89,7 @@
       const achados=[], faltas=[];
       for(let i=0;i<emps.length;i++){
         const emp=emps[i], chk=S.chk(String(emp.eid)), itens=chk.documentos||[];
-        ov.querySelector('#vpProg').textContent=(i+1)+' de '+emps.length+' — '+emp.nome;
+        prog.textContent=(i+1)+' de '+emps.length+' — '+emp.nome;
         const meses=S.meses().filter(m=>m<mesCorrente);
         const pend=itens.filter(it=>!it.fimAPartir&&meses.some(m=>!(it.meses||{})[m]));
         if(!pend.length) continue;
@@ -88,8 +100,11 @@
           meses.forEach(m=>{ if((it.meses||{})[m]) return; const f=r.arquivos.find(a=>mesDe(a.nome)===m); if(f) achados.push({emp,item:it.nome,info:it.info||'',mes:m,arq:(f.onde?'[Mister] ':f.pastas.join(' / ')+' / ')+f.nome}); });
         });
       }
-      mostrar(ov,achados,faltas);
-    }catch(e){ console.error(e); ov.remove(); alert('Erro ao verificar as pastas: '+(e.message||e)); }
+      card.querySelector('[data-t]').textContent='📁 Verificação concluída ✓';
+      prog.textContent=achados.length+' caixinha(s) para marcar';
+      const ver=card.querySelector('[data-ver]'); ver.style.display='';
+      ver.onclick=()=>{ card.remove(); rodando=false; mostrar(janela(''),achados,faltas); };
+    }catch(e){ console.error(e); card.remove(); rodando=false; alert('Erro ao verificar as pastas: '+(e.message||e)); }
   }
   function janela(html){
     const ov=document.createElement('div');
