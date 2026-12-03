@@ -216,15 +216,15 @@
     if (typeof prepararAdicionarEmpresa === 'function') prepararAdicionarEmpresa('irregularidades');
   }
   function render() { if (ST.eid) renderEmp(); else abrir(); }
-  function abrirEmp(eid) {
-    ST.eid = String(eid); const la = document.getElementById('irregListaArea'), rt = document.getElementById('irregRoot');
+  function abrirEmp(eid, deImp) {
+    ST.eid = String(eid); ST.deImp = !!deImp; const la = document.getElementById('irregListaArea'), rt = document.getElementById('irregRoot');
     if (la) la.style.display = 'none'; if (rt) rt.style.display = ''; renderEmp();
   }
   function voltar() { ST.eid = ''; abrir(); }
   function renderEmp() {
     const el = document.getElementById('irregRoot'); if (!el) return;
     const empC = (S.g('emps') || []).find(x => String(x.eid) === ST.eid) || {}, cnpj = cnpjDoEid(ST.eid), d = dados(), emp = d.empresas[cnpj];
-    let h = '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><button class="btn bo bsm" onclick="Irregularidades.voltar()">← Empresas</button><b style="font-size:15px">#' + E(ST.eid) + ' ' + E(empC.nome || '') + '</b><span style="font-family:var(--mono);font-size:12px;color:var(--slate)">' + E(empC.cnpj || '') + '</span>'
+    let h = '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><button class="btn bo bsm" onclick="Irregularidades.voltar()">← Empresas</button>' + (ST.deImp ? '<button class="btn bp bsm" onclick="LucImp.abrir()">← Impedidos de distribuir lucros</button>' : '') + '<b style="font-size:15px">#' + E(ST.eid) + ' ' + E(empC.nome || '') + '</b><span style="font-family:var(--mono);font-size:12px;color:var(--slate)">' + E(empC.cnpj || '') + '</span>'
       + '<label style="margin-left:auto;font-size:12.5px;display:flex;gap:5px;align-items:center"><input type="checkbox" ' + (ST.soAbertas ? 'checked' : '') + ' onchange="Irregularidades.soAbertas(this.checked)"> só em aberto</label></div>';
     if (!emp) { el.innerHTML = h + '<div style="padding:16px;border:1px dashed var(--border);border-radius:8px;color:var(--slate)">Nenhuma irregularidade importada para esta empresa (CNPJ ' + E(cnpj) + '). Rode o atalho "SIEG Irregularidades" e importe os relatórios.</div>'; return; }
     const r = resumoEmp(emp);

@@ -131,6 +131,7 @@
     const l = document.createElement('a'); l.href = URL.createObjectURL(new Blob([eml], { type: 'message/rfc822' })); l.download = 'E-mail pendencias - ' + String(e.nome).replace(/[\\/:*?"<>|]/g, '') + '.eml'; l.click(); setTimeout(() => URL.revokeObjectURL(l.href), 4000);
     toast('Rascunho baixado: abra o arquivo para revisar e enviar no Outlook.', 'ok');
   }
+  function verDebitos(eid) { if (typeof goPage === 'function') goPage('irregularidades'); root.Irregularidades.abrirEmp(eid, true); window.scrollTo(0, 0); }
   function incluir(eid) { const d = dados(); if (!d[String(eid)]) { d[String(eid)] = { req: { inscrito: false, naoSuspensa: false, naoGarantida: false }, ev: {}, desde: new Date().toISOString().slice(0, 10) }; salvar(d); corpo(); } }
   function sugestoesHtml(ids) {
     const s = (S.emps() || []).filter(e => !ids.includes(String(e.eid)) && analise(e.eid).cod === 'sugerir');
@@ -158,7 +159,7 @@
         + '<td style="padding:5px 6px;font-family:var(--mono);font-size:11px;white-space:nowrap">' + E(l.cnpj) + '</td>'
         + REQ.map(([k, n, t]) => '<td style="padding:5px 6px;text-align:center" title="' + E(t) + '"><input type="checkbox" ' + ((l.r.req || {})[k] ? 'checked' : '') + ' onchange="LucImp.req(\'' + l.eid + '\',\'' + k + '\',this.checked)" style="width:16px;height:16px;cursor:pointer"></td>').join('')
         + '<td style="padding:5px 6px;text-align:center;font-weight:700;color:' + (ok ? '#dc2626' : 'var(--slate)') + '" title="' + (ok ? 'Os 3 requisitos estão marcados: distribuir lucro gera multa' : 'Faltam requisitos: sem multa pela tese do STF') + '">' + (ok ? '⚠ Sim' : 'Não') + '</td>'
-        + (an => '<td style="padding:5px 6px;font-size:11.5px;min-width:190px;font-weight:600;color:' + (an.cod === 'sugerir' ? '#dc2626' : an.cod === 'preventivo' ? '#d97706' : 'var(--slate)') + '">' + E(an.txt) + '</td>')(analise(l.eid))
+        + (an => '<td onclick="LucImp.verDebitos(\'' + E(l.eid) + '\')" title="Clique para ver os débitos desta empresa" style="cursor:pointer;text-decoration:underline dotted;padding:5px 6px;font-size:11.5px;min-width:190px;font-weight:600;color:' + (an.cod === 'sugerir' ? '#dc2626' : an.cod === 'preventivo' ? '#d97706' : 'var(--slate)') + '">' + E(an.txt) + '</td>')(analise(l.eid))
         + '<td style="padding:5px 6px;text-align:center;white-space:nowrap;font-weight:700;color:' + (l.hoje ? '#dc2626' : '#16a34a') + '">' + (l.hoje ? '🔒 Impedida' : '✅ Liberada') + '</td>';
       for (let m = 1; m <= 12; m++) {
         const mk = mkDe(ST.ano, m), b = bloqueado(l.eid, mk), ev = (l.r.ev || {})[mk];
@@ -319,7 +320,7 @@
   }
   function irBase(id) { ST.tema = id; const el = document.getElementById('lucImpB_' + id); if (!el) return; document.querySelectorAll('[id^="lucImpB_"]').forEach(x => x.style.boxShadow = x === el ? '0 0 0 2px var(--teal)' : ''); el.scrollIntoView({ block: 'start' }); }
   root.LucImp = {
-    abrir, fechar, render, email, incluir, analise, adicionar, remover, req, mes, base, irBase, excel, pdf, teams,
+    abrir, fechar, render, email, incluir, analise, verDebitos, adicionar, remover, req, mes, base, irBase, excel, pdf, teams,
     voltar: () => { ST.view = 'lista'; render(); window.scrollTo(0, 0); },
     ano: a => { ST.ano = +a; render(); },
     fcol: (k, v, ja) => { ST.fc[k] = v; ST.foco = ja ? '' : k; clearTimeout(root._lucImpF); root._lucImpF = setTimeout(corpo, ja ? 0 : 250); },
