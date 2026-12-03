@@ -10231,6 +10231,47 @@ function excluirEmpresaPontosAtencao(eid){
   renderContasAlerta();
   toast('Empresa removida.','ok');
 }
+// 03/12/2026 (pedido do usuário): coluna "Último status" = situação do ÚLTIMO link enviado ao cliente, com filtro
+const _paStatus={}; // eid -> {k,quando}
+let _paStatusLido=false;
+const _PA_ST={nao:['Não acessado','var(--slate)'],acessado:['👁 Acessado','#2563eb'],preench:['✎ Em preenchimento','#d97706'],fim:['✔ Finalizado','#16a34a'],sem:['—','var(--slate)']};
+function _paStatusDe(f){
+  if(!f) return {k:'sem'};
+  if(f.enviado_em) return {k:'fim',quando:f.enviado_em};
+  const resp=f.respostas||{};
+  const pre=(f.linhas||[]).some(l=>{ const q=resp[l.id]; return q&&Object.keys(q).some(k=>q[k]!==''&&q[k]!=null&&k!=='tipo_lista'); });
+  if(pre) return {k:'preench'};
+  return f.acessado_em?{k:'acessado',quando:f.acessado_em}:{k:'nao',quando:f.criado_em,expirado:new Date(f.expira_em)<new Date()};
+}
+function _paStatusCel(eid){
+  const st=_paStatus[String(eid)]; if(!st) return '<span style="color:var(--slate)">'+(_paStatusLido?'—':'…')+'</span>';
+  const r=_PA_ST[st.k]; let dica=st.k==='sem'?'Nenhum link enviado ao cliente':'';
+  if(st.quando){ try{ dica=(st.k==='nao'?'Link enviado em ':'Em ')+new Date(st.quando).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}); }catch(e){} }
+  if(st.expirado) dica+=' (link expirado)';
+  return '<span title="'+dica+'" style="color:'+r[1]+';font-weight:600">'+r[0]+'</span>';
+}
+function _paFiltroStatusHtml(){
+  return '<select class="si" data-k="st" style="width:100%;min-width:130px;padding:3px 4px;font-size:11px" onchange="paFiltrarCol(this.dataset.k,this.value)">'
+    +[['','Todos'],['nao','Não acessado'],['acessado','Acessado'],['preench','Em preenchimento'],['fim','Finalizado'],['sem','Sem link enviado']].map(o=>'<option value="'+o[0]+'"'+(_paColF.st===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select>';
+}
+async function paCarregarStatusLista(){
+  if(typeof _supaClient==='undefined'||!_supaClient) return;
+  const eids=[...document.querySelectorAll('tr.pa-linha')].map(tr=>tr.dataset.id); if(!eids.length) return;
+  const ult={};
+  try{
+    // do mais novo para o mais antigo, em páginas: vale o 1º de cada empresa
+    for(let de=0;;de+=1000){
+      const r=await _supaClient.from('pa_formularios').select('empresa_eid,criado_em,linhas,respostas,enviado_em,acessado_em,expira_em').in('empresa_eid',eids).order('criado_em',{ascending:false}).range(de,de+999);
+      if(r.error) return;
+      (r.data||[]).forEach(f=>{ const k=String(f.empresa_eid); if(!ult[k]) ult[k]=f; });
+      if((r.data||[]).length<1000) break;
+    }
+  }catch(e){ console.warn('Pontos de Atenção: status dos envios',e); return; }
+  _paStatusLido=true;
+  eids.forEach(eid=>{ _paStatus[eid]=_paStatusDe(ult[eid]); });
+  document.querySelectorAll('tr.pa-linha').forEach(tr=>{ const eid=tr.dataset.id; if(!_paStatus[eid]) return; tr.dataset.st=_paStatus[eid].k; const c=tr.querySelector('.pa-st'); if(c) c.innerHTML=_paStatusCel(eid); });
+  paAplicarFiltros();
+}
 function renderContasAlerta(){
   const container = document.getElementById('contasAlertaContainer');
   if(!container) return;
@@ -10293,9 +10334,9 @@ function _renderContasAlertaImpl(container){
   const fTxt=(k,ph)=>'<input class="fi" value="'+esc(_paColF[k]||'')+'" oninput="paFiltrarCol(\''+k+'\',this.value)" placeholder="'+ph+'" style="padding:3px 6px;font-size:11px;width:100%">';
   const fSel=(k,vals,ph)=>'<select class="si" style="width:100%;padding:3px 4px;font-size:11px" onchange="paFiltrarCol(\''+k+'\',this.value)"><option value="">'+ph+'</option>'+vals.map(v=>'<option value="'+esc(v)+'"'+(_paColF[k]===v?' selected':'')+'>'+esc(v)+'</option>').join('')+'</select>';
   html += '<div class="tw" style="overflow-x:auto"><table class="data" style="width:100%"><thead style="position:sticky;top:0;z-index:20"><tr>'
-    +'<th style="'+thH+';text-align:center;width:36px">ID</th><th style="'+thH+'">Empresa</th><th style="'+thH+'">Grupo</th><th style="'+thH+';min-width:160px">CNPJ</th><th style="'+thH+'">Resp.</th><th style="'+thH+'">Tributação</th><th style="'+thH+'"></th></tr>'
+    +'<th style="'+thH+';text-align:center;width:36px">ID</th><th style="'+thH+'">Empresa</th><th style="'+thH+'">Grupo</th><th style="'+thH+';min-width:160px">CNPJ</th><th style="'+thH+'">Resp.</th><th style="'+thH+'">Tributação</th><th style="'+thH+'">Último status</th><th style="'+thH+'"></th></tr>'
     +'<tr>'+thF(fTxt('id','ID'))+thF(fTxt('empresa','Filtrar empresa…'))+thF(fSel('grupo',uniqPA(empsAdicionadas.map(e=>e.grupoNome)),'Todos'))+thF(fTxt('cnpj','CNPJ'))
-    +thF(fSel('resp',uniqPA(empsAdicionadas.map(e=>respEmpMes(e))),'Todos'))+thF(fSel('trib',uniqPA(empsAdicionadas.map(e=>e.reg)),'Todas'))+thF('<select class="si" style="width:100%;padding:3px 4px;font-size:11px" title="Filtra pelo envio dos lançamentos em alerta" onchange="paFiltrarCol(\'env\',this.value)"><option value="">Envio: todos</option><option value="sem"'+(_paColF.env==='sem'?' selected':'')+'>Sem envio (tem em aberto)</option><option value="tudo"'+(_paColF.env==='tudo'?' selected':'')+'>Totalmente enviado</option></select>')+'</tr></thead><tbody>';
+    +thF(fSel('resp',uniqPA(empsAdicionadas.map(e=>respEmpMes(e))),'Todos'))+thF(fSel('trib',uniqPA(empsAdicionadas.map(e=>e.reg)),'Todas'))+thF(_paFiltroStatusHtml())+thF('<select class="si" style="width:100%;padding:3px 4px;font-size:11px" title="Filtra pelo envio dos lançamentos em alerta" onchange="paFiltrarCol(\'env\',this.value)"><option value="">Envio: todos</option><option value="sem"'+(_paColF.env==='sem'?' selected':'')+'>Sem envio (tem em aberto)</option><option value="tudo"'+(_paColF.env==='tudo'?' selected':'')+'>Totalmente enviado</option></select>')+'</tr></thead><tbody>';
   empsAdicionadas.forEach(emp => {
     const eid = emp.eid;
     let alertas = [];
@@ -10304,7 +10345,7 @@ function _renderContasAlertaImpl(container){
     const obs = getPontosAtencaoObs(eid);
     let isExpanded = false;
     try{ isExpanded = JSON.parse(S.g('alerta_expanded_'+eid)||'false'); }catch(err){}
-    const dAttr=' data-id="'+esc(String(eid))+'" data-empresa="'+esc((emp.nome||'').toLowerCase())+'" data-grupo="'+esc(emp.grupoNome||'')+'" data-cnpj="'+esc((emp.cnpj||'').replace(/\D/g,''))+'" data-resp="'+esc(respEmpMes(emp)||'')+'" data-trib="'+esc(emp.reg||'')+'" data-env="'+(alertas.some(x=>!x.enviado)?'sem':(alertas.length?'tudo':''))+'"';
+    const dAttr=' data-id="'+esc(String(eid))+'" data-empresa="'+esc((emp.nome||'').toLowerCase())+'" data-grupo="'+esc(emp.grupoNome||'')+'" data-cnpj="'+esc((emp.cnpj||'').replace(/\D/g,''))+'" data-resp="'+esc(respEmpMes(emp)||'')+'" data-trib="'+esc(emp.reg||'')+'" data-env="'+(alertas.some(x=>!x.enviado)?'sem':(alertas.length?'tudo':''))+'" data-st="'+((_paStatus[String(eid)]||{}).k||'')+'"';
     html += `
       <tr class="pa-linha"${dAttr} style="cursor:pointer" onclick="paAbrirAlertas('${eid}')">
         <td style="text-align:center"><span class="idtag">${esc(eid)}</span></td>
@@ -10313,6 +10354,7 @@ function _renderContasAlertaImpl(container){
         <td style="font-family:var(--mono);color:var(--slate)">${esc(emp.cnpj||'')}</td>
         <td>${esc(respEmpMes(emp)||'—')}</td>
         <td style="font-size:12px">${esc(emp.reg||'—')}</td>
+        <td class="pa-st" style="font-size:12px;white-space:nowrap">${_paStatusCel(eid)}</td>
         <td style="white-space:nowrap;text-align:right" onclick="event.stopPropagation()">
           ${(window.IntegCapital&&IntegCapital.aplica(eid))?`<button class="btn bo bsm" onclick="IntegCapital.abrir('${eid}')" title="Empresa aberta pela JJR: e-mail pedindo ao cliente como (e quando) o capital social foi integralizado — dinheiro ou bens">${IntegCapital.rotulo(eid)}</button>`:''}
           <button class="btn ${alertas.length&&!alertas.some(x=>!x.enviado)?'bo':'bp'} bsm" onclick="paAbrirAlertas('${eid}')" title="Ver os lançamentos em alerta desta empresa, escolher o que perguntar e enviar por Outlook">🔔 Lançamentos em Alerta${alertas.some(x=>!x.enviado)?' ('+alertas.filter(x=>!x.enviado).length+')':(alertas.length?' ('+alertas.length+' enviados ✓)':'')}</button>
@@ -10327,6 +10369,7 @@ function _renderContasAlertaImpl(container){
   container.innerHTML = html;
   container.querySelectorAll('textarea.pa-autogrow').forEach(_paAutoGrow);
   paAplicarFiltros();
+  paCarregarStatusLista();
 }
 function renderObsPontosAtencao(eid, obs){
   var btnNova='<div style="margin-top:8px"><button class="btn bo bsm" onclick="adicionarObsPontosAtencao(\''+eid+'\')">+ Nova observação</button></div>';
@@ -10477,14 +10520,14 @@ function enviarEmailObsPontosAtencao(eid){
   window.open(mailto,'_self');
 }
 
-const _paColF={id:'',empresa:'',grupo:'',cnpj:'',resp:'',trib:'',env:''};
+const _paColF={id:'',empresa:'',grupo:'',cnpj:'',resp:'',trib:'',env:'',st:''};
 function paFiltrarCol(k,v){ _paColF[k]=v; paAplicarFiltros(); }
 // Só esconde/mostra as linhas (não redesenha a tela), pra não tirar o cursor do campo enquanto digita
 function paAplicarFiltros(){
   const f=_paColF, id=(f.id||'').trim(), emp=(f.empresa||'').trim().toLowerCase(), cnpj=(f.cnpj||'').replace(/\D/g,'');
   document.querySelectorAll('tr.pa-linha').forEach(tr=>{
     const d=tr.dataset;
-    const ok=(!id||d.id.includes(id))&&(!emp||d.empresa.includes(emp))&&(!cnpj||d.cnpj.includes(cnpj))&&(!f.grupo||d.grupo===f.grupo)&&(!f.resp||d.resp===f.resp)&&(!f.trib||d.trib===f.trib)&&(!f.env||d.env===f.env);
+    const ok=(!id||d.id.includes(id))&&(!emp||d.empresa.includes(emp))&&(!cnpj||d.cnpj.includes(cnpj))&&(!f.grupo||d.grupo===f.grupo)&&(!f.resp||d.resp===f.resp)&&(!f.trib||d.trib===f.trib)&&(!f.env||d.env===f.env)&&(!f.st||d.st===f.st);
     tr.style.display=ok?'':'none';
     const det=tr.nextElementSibling;
     if(det&&det.classList.contains('pa-detalhe')){
