@@ -305,7 +305,7 @@
       if (!chaves.length) { alert('Marque pelo menos um modelo.'); return; }
       ev.target.disabled = true;
       try {
-        await CobEmail.emlComExtras({ para: dest.para, cc: [...dest.cc, 'atendimento@jjrcontabil.com.br'], assunto: 'Modelo de Modelo de Fluxo de Caixa para a contabilidade - ' + emp.nome, corpo: textoEmail(ja.value === '1', chaves, dest, emp),
+        await CobEmail.emlComExtras({ para: dest.para, cc: [...dest.cc, 'atendimento@jjrcontabil.com.br'], assunto: 'Modelo de Fluxo de Caixa para a contabilidade - ' + emp.nome, corpo: textoEmail(ja.value === '1', chaves, dest, emp),
           extras: async () => { const out = []; for (const k of chaves) { const { wb } = await montar(k, eid); out.push({ nome: 'Modelo Fluxo de Caixa - ' + VARIANTES[k].nome + nomeLimpo(emp) + '.xlsx', buf: await wb.xlsx.writeBuffer() }); } return out; } });
         ov.remove();
       } catch (e) { console.error(e); alert('Erro ao gerar o e-mail: ' + (e.message || e)); ev.target.disabled = false; }
