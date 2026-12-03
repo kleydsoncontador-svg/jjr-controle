@@ -268,19 +268,19 @@
       + '» A escrituração contábil precisa corresponder à documentação das operações (Código Civil, art. 1.179, e ITG 2000 (R1), do Conselho Federal de Contabilidade).\n'
       + '» A informação contábil deve representar fielmente o que de fato ocorreu (CPC 00 (R2), Estrutura Conceitual).\n'
       + '» A Demonstração dos Fluxos de Caixa separa os movimentos em atividades operacionais, de investimento e de financiamento (CPC 03), o que depende de saber a natureza de cada pagamento e recebimento.\n'
-      + '» Com a identificação correta, evitamos lançamentos em contas "a classificar", reduzimos perguntas posteriores e entregamos demonstrações mais confiáveis para as suas decisões, para bancos e para eventual fiscalização.';
-    const precisa = 'Para classificar corretamente, precisamos, em cada movimentação: data, histórico do banco, fornecedor ou cliente (com CNPJ/CPF), número da nota fiscal quando houver, valor, tipo de gasto ou de recebimento, indicação do que for particular de sócio ou de terceiros e uma descrição do que se trata.';
+      + '» Com a identificação correta, evitamos lançamentos em contas "a classificar", precisamos fazer menos perguntas depois e entregamos demonstrações mais confiáveis para as suas decisões, para bancos e para eventuais consultas do fisco.';
+    const precisa = 'Para classificar cada movimentação com segurança, ajudam muito estas informações: data, histórico do banco, fornecedor ou cliente (com CNPJ/CPF), número da nota fiscal quando houver, valor, tipo de gasto ou de recebimento, indicação do que for particular de sócio ou de terceiros e uma breve descrição.';
     const lista = 'Modelos em anexo:\n' + chaves.map((k, i) => (i + 1) + '. ' + VARIANTES[k].nome + ': ' + EXPLICA[k]).join('\n') + '\nEm todos eles há o saldo inicial e o cálculo automático do saldo, para conferência com o extrato. Basta escolher o que melhor se adapta à sua rotina.';
     const abre = jaEnvia
-      ? 'Queremos, em primeiro lugar, agradecer pelo fluxo de caixa que vocês já nos enviam. Ele é muito importante para a contabilidade da ' + emp.nome + ' e faz diferença na qualidade do trabalho.'
-      : 'Gostaríamos de convidar a ' + emp.nome + ' a nos enviar mensalmente o fluxo de caixa. Ele é a ponte entre o extrato bancário, que mostra quanto entrou e saiu, e a contabilidade, que precisa saber do que se trata cada valor.';
+      ? 'Antes de tudo, muito obrigado pelo fluxo de caixa que vocês já nos enviam. Ele é muito importante para a contabilidade da ' + emp.nome + ' e faz diferença na qualidade do nosso trabalho.'
+      : 'Gostaríamos de convidar a ' + emp.nome + ' a nos enviar, todo mês, o fluxo de caixa. Ele complementa o extrato bancário, que mostra quanto entrou e saiu, contando para a contabilidade do que se trata cada valor.';
     const ponte = jaEnvia
-      ? 'Porém, o formato atual ainda não contempla de forma completa todas as informações de que precisamos para a classificação contábil.\n\n' + precisa
+      ? 'Para deixá-lo ainda melhor, notamos que o formato atual não reúne todas as informações necessárias para a classificação contábil.\n\n' + precisa
       : precisa;
     const fim = jaEnvia
-      ? 'Se preferir, você pode continuar aproveitando a sua planilha: copie e cole as informações dela no nosso modelo e complete apenas as colunas que faltarem.'
-      : 'Se vocês já têm algum controle próprio ou relatório do sistema financeiro, podem aproveitá-lo: copiem e colem as informações no modelo e completem o que faltar.';
-    return [dest.saudacao, dest.bemEstar, abre, importancia, ponte, lista, fim, 'Ficamos à disposição para ajudar no preenchimento e tirar qualquer dúvida.'].join('\n\n');
+      ? 'Se for mais prático, vocês podem continuar aproveitando a planilha de hoje: é só copiar e colar as informações no nosso modelo e completar o que faltar.'
+      : 'Se vocês já têm algum controle próprio ou relatório do sistema financeiro, podem aproveitá-lo: é só copiar e colar as informações no modelo e completar o que faltar.';
+    return [dest.saudacao, dest.bemEstar, abre, ponte, lista, importancia, fim, 'Ficamos à disposição para ajudar no preenchimento e tirar qualquer dúvida, com calma.'].join('\n\n');
   }
   function email() {
     const { eid, emp } = empSel();
@@ -305,7 +305,7 @@
       if (!chaves.length) { alert('Marque pelo menos um modelo.'); return; }
       ev.target.disabled = true;
       try {
-        await CobEmail.emlComExtras({ para: dest.para, cc: [...dest.cc, 'atendimento@jjrcontabil.com.br'], assunto: 'Fluxo de Caixa para a contabilidade - ' + emp.nome, corpo: textoEmail(ja.value === '1', chaves, dest, emp),
+        await CobEmail.emlComExtras({ para: dest.para, cc: [...dest.cc, 'atendimento@jjrcontabil.com.br'], assunto: 'Modelo de Modelo de Fluxo de Caixa para a contabilidade - ' + emp.nome, corpo: textoEmail(ja.value === '1', chaves, dest, emp),
           extras: async () => { const out = []; for (const k of chaves) { const { wb } = await montar(k, eid); out.push({ nome: 'Modelo Fluxo de Caixa - ' + VARIANTES[k].nome + nomeLimpo(emp) + '.xlsx', buf: await wb.xlsx.writeBuffer() }); } return out; } });
         ov.remove();
       } catch (e) { console.error(e); alert('Erro ao gerar o e-mail: ' + (e.message || e)); ev.target.disabled = false; }
@@ -314,9 +314,9 @@
   // 03/12/2026: Estoque e Documentos bancários também com Selecionar todos / Baixar selecionados / E-mail
   const SECOES = {
     est: { titulo: 'Estoque (CPC 16)', modulo: () => root.ModEstoque, nome: id => root.ModEstoque.MODELOS[id].nome, assunto: 'Controle de Estoque para a contabilidade',
-      texto: 'Para que o estoque e o custo das mercadorias sejam registrados corretamente, conforme o CPC 16 (Estoques), precisamos receber as informações de estoque da empresa no formato dos modelos em anexo.\n\nCom elas conseguimos apurar o custo das vendas, conferir o saldo final do estoque e apresentar um resultado fiel. Se o seu sistema já emite esses relatórios, os modelos servem de referência para as colunas necessárias.' },
+      texto: 'Para que o estoque e o custo das mercadorias sejam registrados corretamente, conforme o CPC 16 (Estoques), pedimos, por gentileza, as informações de estoque da empresa no formato dos modelos em anexo.\n\nCom elas conseguimos apurar o custo das vendas, conferir o saldo final do estoque e apresentar um resultado fiel. Se o seu sistema já emite esses relatórios, os modelos servem de referência para as colunas necessárias.' },
     banc: { titulo: 'Documentos bancários e financeiros', modulo: () => root.ModBanc, nome: id => { const m = root.ModBanc.CATALOGO.find(x => x.id === id); return m ? root.ModBanc.nomeExibido(m) : id; }, assunto: 'Documentos bancários para a contabilidade',
-      texto: 'Para a conciliação contábil, precisamos dos documentos bancários e financeiros exatamente nos formatos dos exemplos em anexo.\n\nCada anexo mostra qual relatório ou comprovante deve ser baixado no banco. Documentos em outro formato podem não trazer as informações necessárias para a classificação.' }
+      texto: 'Para a conciliação contábil, pedimos, por gentileza, os documentos bancários e financeiros nos formatos dos exemplos em anexo.\n\nCada anexo mostra qual relatório ou comprovante baixar no banco. Eles trazem as informações que nos ajudam na classificação.' }
   };
   const marcadosSec = k => [...document.querySelectorAll('.secSel[data-sec="' + k + '"]:checked')].map(c => c.value);
   function secoes(el) {
