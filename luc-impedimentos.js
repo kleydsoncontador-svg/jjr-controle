@@ -27,6 +27,13 @@
     return ult === 'bloq';
   }
   function mkDe(ano, mes) { return String(ano) + '-' + String(mes).padStart(2, '0'); }
+  // 03/12/2026: os 3 requisitos são marcados sozinhos pelo relatório da SIEG; clique do usuário (r.manual) prevalece
+  function reqEfetivo(eid, r) {
+    const a = analise(eid), man = (r && r.manual) || {};
+    if (a.cod === 'semdados') return Object.assign({}, r && r.req, man);
+    const insc = a.abertas.some(l => l.tipo === 'PGFN'), exig = a.pgfn.length > 0;
+    return Object.assign({ inscrito: insc, naoSuspensa: exig, naoGarantida: exig }, man);
+  }
   function reqOk(r) { return !!(r && r.req && REQ.every(([k]) => r.req[k])); }
 
   // ── tela ──
@@ -63,7 +70,7 @@
     const d = dados(), fc = ST.fc; const fa = (typeof S.fechAtual === 'function' && S.fechAtual()) || '';
     const mkHoje = String(fa).slice(0, 7);
     const ids = Object.keys(d).filter(k => d[k] && typeof d[k] === 'object');
-    let linhas = ids.map(eid => { const e = emp(eid), r = d[eid]; return { eid, nome: e.nome || '(empresa #' + eid + ')', cnpj: e.cnpj || '', r, hoje: mkHoje ? bloqueado(eid, mkHoje) : false }; })
+    let linhas = ids.map(eid => { const e = emp(eid), r = d[eid]; return { eid, nome: e.nome || '(empresa #' + eid + ')', cnpj: e.cnpj || '', r: Object.assign({}, r, { req: reqEfetivo(eid, r) }), hoje: mkHoje ? bloqueado(eid, mkHoje) : false }; })
       .sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
     linhas = linhas.filter(l => (!fc.eid || String(l.eid).includes(fc.eid.trim())) && (!fc.nome || nrm(l.nome).includes(nrm(fc.nome))) && (!fc.cnpj || String(l.cnpj).replace(/\D/g, '').includes(String(fc.cnpj).replace(/\D/g, '')))
       && REQ.every(([k]) => !fc[k] || (fc[k] === 's' ? !!(l.r.req || {})[k] : !(l.r.req || {})[k]))
@@ -88,7 +95,13 @@
   }
   const brl = n => Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   function textoEmail(eid, dest) {
-    const e = emp(eid), a = analise(eid), imp = a.cod === 'sugerir';
+    const e = emp(eid), a = analise(eid), q = reqEfetivo(eid, dados()[String(eid)]), imp = a.cod === 'sugerir' && !!(q.inscrito && q.naoSuspensa && q.naoGarantida);
+    const porque = !imp ? [] : ['POR QUE A DISTRIBUIÇÃO ESTÁ IMPEDIDA (os três requisitos, ao mesmo tempo):',
+      '1. Há débito inscrito em dívida ativa da União: ' + a.pgfn.length + ' inscrição(ões) na PGFN;',
+      ...a.pgfn.slice(0, 6).map(l => '   - ' + ((String(l.secao).match(/inscrição ([0-9.-]+), inscrita em ([0-9/]+)/) || []).slice(1).join(', de ') || l.receita) + ' (' + String(l.situacao || '').toLowerCase() + ')'),
+      ...(a.pgfn.length > 6 ? ['   - e outras ' + (a.pgfn.length - 6) + ' inscrição(ões).'] : []),
+      '2. A cobrança dessas inscrições não está suspensa: o relatório não indica parcelamento, negociação ou outra suspensão para elas (art. 151 do CTN);',
+      '3. Não temos conhecimento de garantia apresentada para elas (art. 9º da Lei 6.830/1980). Caso exista depósito, seguro, fiança ou penhora, pedimos que nos informe.', ''];
     const lista = (imp ? a.pgfn : a.abertas.filter(l => l.tipo !== 'CADIN'));
     const g = {};
     lista.forEach(l => { const k = String(l.receita || '').trim(); const x = g[k] = g[k] || { pa: [], v: 0 }; if (l.pa && !imp) x.pa.push(l.pa); x.v += Number(l.consolidado != null ? l.consolidado : l.saldo) || 0; });
@@ -108,7 +121,7 @@
     const data = a.verif ? String(a.verif).slice(0, 10).split('-').reverse().join('/') : '';
     const corpo = [dest.saudacao, '', dest.bemEstar, '',
       'Em nosso acompanhamento fiscal da ' + e.nome + (data ? ' (consulta de ' + data + ')' : '') + ', identificamos as seguintes pendências ' + (imp ? 'inscritas em dívida ativa da União:' : 'federais em aberto:'), '',
-      ...itens, ...(a.cadin && a.cadin.incluidoEm ? ['', 'Consta também inclusão no CADIN.'] : []), '',
+      ...itens, ...(a.cadin && a.cadin.incluidoEm ? ['', 'Consta também inclusão no CADIN.'] : []), '', ...porque,
       imp ? 'Pela Lei 4.357/1964 (art. 32) e pela Lei 8.212/1991 (art. 52), conforme a tese do STF na ADI 5.161, a distribuição de lucros por empresa com débito inscrito em dívida ativa, não suspenso e não garantido, sujeita a multa de 50% sobre os valores distribuídos, para a empresa e para quem os recebe, limitada a 50% do débito. Recomendamos suspender a distribuição de lucros até a regularização, o parcelamento ou a garantia do débito.'
         : 'No relatório consultado não identificamos inscrição em dívida ativa que, hoje, atraia a multa por distribuição de lucros (Lei 4.357/1964, art. 32; Lei 8.212/1991, art. 52; STF, ADI 5.161). Contudo, os débitos em aberto podem ser inscritos. Por cautela, aconselhamos suspender a distribuição de lucros até a regularização.',
       '', ...exemplo, '', ...passos, '', 'Podemos ajudar com a emissão das guias ou com o parcelamento. Caso algum item já tenha sido pago, pedimos a gentileza de nos enviar o comprovante.', '', 'Ficamos à disposição.'].join('\r\n');
@@ -117,7 +130,7 @@
   function email(eid) {
     const e = emp(eid), r = dados()[String(eid)], a = analise(eid);
     if (!a.abertas.length) { toast('Não há pendência em aberto no relatório da SIEG desta empresa (' + a.txt + '). Importe o relatório em Irregularidades.', 'err'); return; }
-    if (reqOk(r) && a.cod !== 'sugerir' && !confirm('ATENÇÃO: os 3 requisitos estão marcados, mas o relatório da SIEG NÃO mostra dívida ativa em aberto (' + a.txt + ').\n\nOK = enviar o e-mail como RECOMENDAÇÃO PREVENTIVA (sem afirmar que há impedimento).\nCancelar = não enviar.')) return;
+    if (reqOk({ req: reqEfetivo(eid, r) }) && a.cod !== 'sugerir' && !confirm('ATENÇÃO: os 3 requisitos estão marcados, mas o relatório da SIEG NÃO mostra dívida ativa em aberto (' + a.txt + ').\n\nOK = enviar o e-mail como RECOMENDAÇÃO PREVENTIVA (sem afirmar que há impedimento).\nCancelar = não enviar.')) return;
     const dias = a.verif ? Math.floor((Date.now() - new Date(a.verif)) / 864e5) : 999;
     if (dias > 7 && !confirm('O relatório da SIEG desta empresa tem ' + dias + ' dias. Os valores podem estar desatualizados.\n\nOK = enviar assim mesmo.\nCancelar = atualizar antes (rodar SIEG Irregularidades e importar).')) return;
     const dest = _destinatariosEmpresa(e);
@@ -187,7 +200,7 @@
     if (!confirm('Tirar ' + (emp(eid).nome || '#' + eid) + ' da lista de Impedimentos?' + (nEv ? '\n\nEla tem ' + nEv + ' bloqueio(s)/desbloqueio(s) marcados — eles serão apagados e a distribuição de lucros volta a ficar liberada em todos os meses.' : ''))) return;
     delete d[String(eid)]; salvar(d); toast('Empresa retirada da lista.', 'ok'); corpo();
   }
-  function req(eid, k, v) { const d = dados(), r = d[String(eid)]; if (!r) return; r.req = r.req || {}; r.req[k] = !!v; salvar(d); corpo(); }
+  function req(eid, k, v) { const d = dados(), r = d[String(eid)]; if (!r) return; r.req = r.req || {}; r.req[k] = !!v; r.manual = r.manual || {}; r.manual[k] = !!v; salvar(d); corpo(); }
   function mes(eid, mk) {
     const d = dados(), r = d[String(eid)]; if (!r) return; r.ev = r.ev || {};
     if (r.ev[mk]) { delete r.ev[mk]; }
