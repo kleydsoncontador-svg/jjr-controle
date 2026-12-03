@@ -47702,6 +47702,23 @@ function _fxmbPreviewHtml(){
     <div class="ma" style="margin-top:12px"><button class="btn bo" onclick="closeModal('mLancctbUpload')">Cancelar</button><button class="btn bp" id="fxmbBtnImportar" onclick="confirmarLancctbFluxoMultiBanco()">✓ Importar <span id="fxmbTotal">${tot}</span> lançamento(s)</button></div>`;
 }
 function _fxmbAtualizaTotal(){ let t=0; document.querySelectorAll('.fxmbSel').forEach(c=>{ if(c.checked) t+=parseInt(c.dataset.n,10)||0; }); const e=document.getElementById('fxmbTotal'); if(e) e.textContent=t; }
+// 03/12/2026 (Nasa Truck): a planilha do cliente às vezes diz "Saída" numa entrada. Vale o extrato oficial (mesma conta, data e valor);
+// sem extrato, vira Entrada só se a própria descrição começar por "Entrada". Só o sinal do valor NÃO serve (há saídas verdadeiras sem o "−").
+async function _fxmbConferirSentido(eid,linhas){
+  const sai=linhas.filter(l=>l.valor_saida>0); if(!sai.length) return 0;
+  const ds=sai.map(l=>l.data).sort(); let banco=[];
+  try{ const r=await _lancctbFetchTudo(()=>_supaClient.from('lancamentos_extrato').select('id,conta_bancaria_id,data_pagamento,valor_entrada,valor_saida').eq('empresa_eid',eid).neq('fonte','fluxo').gte('data_pagamento',ds[0]).lte('data_pagamento',ds[ds.length-1]).order('id')); banco=r.data||[];
+    const r2=await _lancctbFetchTudo(()=>_supaClient.from('lancamentos_extrato').select('id,conta_bancaria_id,data_pagamento,valor_entrada,valor_saida').eq('empresa_eid',eid).is('fonte',null).gte('data_pagamento',ds[0]).lte('data_pagamento',ds[ds.length-1]).order('id')); banco=banco.concat(r2.data||[]);
+  }catch(e){ console.warn('Fluxo: conferir sentido no extrato',e); }
+  const cent=v=>Math.round((Number(v)||0)*100);
+  let n=0;
+  sai.forEach(l=>{
+    const mesmo=banco.filter(b=>String(b.conta_bancaria_id)===String(l.conta_bancaria_id)&&b.data_pagamento===l.data);
+    const temE=mesmo.some(b=>cent(b.valor_entrada)===cent(l.valor_saida)), temS=mesmo.some(b=>cent(b.valor_saida)===cent(l.valor_saida));
+    if((temE&&!temS)||(!temE&&!temS&&/^s*entrada/i.test(l.descricao||''))){ l.valor_entrada=l.valor_saida; l.valor_saida=0; n++; }
+  });
+  return n;
+}
 async function confirmarLancctbFluxoMultiBanco(){
   const R=_fxmb; if(!R||!R.registros.length){ toast('Nada para importar.','err'); return; }
   const _abasSel=new Set(); R.resumo.forEach((x,i)=>{ if(document.getElementById('fxmbSel_'+i)?.checked) _abasSel.add(x.aba.trim()); });
@@ -47715,9 +47732,10 @@ async function confirmarLancctbFluxoMultiBanco(){
       documento_numero:r.documento_numero, cliente_fornecedor_nome:r.fornecedor||null, cnpj_cpf:r.cnpj||null, port_nom:a?(_lancctbNomeBancoExibicao(a.banco_nome)||r.aba):(r.banco||r.aba), unidade:r.forma, descricao_conta_origem:r.categoria, arquivo_origem:R.arquivo,
       chave_importacao:'fxmb|'+eid+'|'+r.cod+'|'+r.data+'|'+Math.round((r.valor_entrada||r.valor_saida)*100) }; });
   const novos=linhas.filter(l=>!ja.has(l.chave_importacao)); const puladas=linhas.length-novos.length;
+  const viradas=await _fxmbConferirSentido(eid,novos);
   if(!novos.length){ toast('Todos os lançamentos deste arquivo já tinham sido importados.','err'); return; }
   for(let k=0;k<novos.length;k+=400){ const { error } = await _supaClient.from('fluxo_caixa_lancamentos').insert(novos.slice(k,k+400)); if(error){ toast('Erro ao importar: '+error.message,'err'); return; } }
-  toast(`${novos.length} lançamento(s) importado(s)${puladas?` — ${puladas} já existiam e foram ignorados`:''}`,'ok');
+  toast(`${novos.length} lançamento(s) importado(s)${puladas?` — ${puladas} já existiam e foram ignorados`:''}${viradas?` — ${viradas} escrito(s) como Saída entraram como ENTRADA (conferido)`:''}`,'ok');
   closeModal('mLancctbUpload');
   try{ await _lancctbFluxoAposImportar(novos.map(r=>r.data)); }catch(e){}
   _lancctbFluxoPagina=0; renderLancctbFluxoCaixa();
