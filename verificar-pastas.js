@@ -1,0 +1,118 @@
+// Verificar pastas (03/12/2026): confere nas pastas da rede se os itens de "Documentação Recebida" chegaram e marca o ✓.
+// Só LEITURA nas pastas. Só marca caixinha VAZIA (nunca desmarca nem mexe em N/A, S/M ou Modelo Errado) e só depois de confirmar na tela.
+(function(){
+  const PASTAS={raizClientes:'X:\\03 - CONTABIL\\CLIENTES', raizMister:'X:\\03 - CONTABIL\\Extratos Mister Contador'};
+  const IGNORAR=/exercicios anteriores|nao utilizaveis|^@|zips|copias/;
+  const norm=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9@]+/g,' ').trim();
+  const BANCOS=['itau','bradesco','brasil','c6','nubank','inter','sicoob','mercado pago','santander','cora','caixa','sicredi','safra','btg','stone','pagbank','asaas'];
+  const bancoDe=n=>BANCOS.find(b=>(' '+n+' ').includes(' '+b+' '))||'';
+  const mesDe=nome=>{ const m=[...nome.matchAll(/(20\d\d)-(0[1-9]|1[0-2])(?!\d)/g)]; return m.length?m[0][1]+'-'+m[0][2]:''; };
+  const contaDoArquivo=nome=>{ const m=nome.match(/C-C\s*([\d.\-]+)/i); return m?m[1].replace(/\D/g,'').replace(/^0+/,''):''; };
+  const mesmaConta=(f,a)=>!!f&&!!a&&(f===a||f.slice(0,-1)===a||a.slice(0,-1)===f);
+
+  async function pasta(chave){
+    const db=await _lancctbAbrirDbHandles();
+    let h=await new Promise((ok,no)=>{ const r=db.transaction('handles','readonly').objectStore('handles').get(chave); r.onsuccess=()=>ok(r.result||null); r.onerror=()=>no(r.error); });
+    try{
+      if(!h){
+        alert('Na próxima janela, escolha a pasta:\n\n'+PASTAS[chave]);
+        h=await window.showDirectoryPicker({mode:'read'});
+        const esperado=norm(PASTAS[chave].split('\\').pop());
+        if(norm(h.name)!==esperado){ alert('Pasta diferente da esperada. Escolha: '+PASTAS[chave]); return null; }
+        await new Promise((ok,no)=>{ const tx=db.transaction('handles','readwrite'); tx.objectStore('handles').put(h,chave); tx.oncomplete=ok; tx.onerror=()=>no(tx.error); });
+      }
+      if(await h.queryPermission({mode:'read'})!=='granted' && await h.requestPermission({mode:'read'})!=='granted') return null;
+      return h;
+    }catch(e){ if(e.name!=='AbortError') alert('Para liberar o acesso, clique em "Verificar pastas" mais uma vez.'); return null; }
+  }
+  async function listar(dir,caminho,nivel,saida){
+    for await (const e of dir.values()){
+      if(e.kind==='file'){ if(!/^~\$|^thumbs\.db$|\.lnk$|\.ini$/i.test(e.name)) saida.push({nome:e.name,pastas:caminho}); }
+      else if(nivel<4 && !IGNORAR.test(norm(e.name)||e.name)) await listar(e,caminho.concat(e.name),nivel+1,saida);
+    }
+    return saida;
+  }
+  // devolve {arquivos:[...]} ou {motivo:'...'} quando não dá para conferir com segurança
+  function candidatos(item,emp,contas,itens,doCliente,doMister){
+    const n=norm(item.nome), banco=bancoDe(n);
+    if(/^c c /.test(n)){
+      if(!banco) return {motivo:'banco não identificado pelo nome'};
+      let cs=contas.filter(c=>bancoDe(norm(c.banco_nome))===banco).map(c=>String(c.conta_corrente||'').replace(/\D/g,'').replace(/^0+/,'')).filter(Boolean);
+      const info=norm(item.info||'')+' '+n, porInfo=cs.filter(c=>info.replace(/ /g,'').includes(c));
+      if(porInfo.length) cs=porInfo;
+      cs=[...new Set(cs)];
+      const mesmos=itens.filter(i=>/^c c /.test(norm(i.nome))&&bancoDe(norm(i.nome))===banco&&!i.fimAPartir).length;
+      if(cs.length>1||(mesmos>1&&!porInfo.length)) return {motivo:'mais de uma conta deste banco (informe a conta no ⓘ do item)'};
+      const serve=f=>{ const nf=norm(f.nome); if(bancoDe(nf)!==banco&&!(!cs.length&&nf.includes(banco))) return false; const cf=contaDoArquivo(f.nome); return cs.length&&cf?mesmaConta(cf,cs[0]):mesmos===1; };
+      const nomeEmp=norm(emp.nome);
+      const mister=doMister.filter(f=>norm(f.nome).startsWith(nomeEmp+' ')&&serve(f)).map(f=>Object.assign({onde:'Mister'},f));
+      const cli=doCliente.filter(f=>f.pastas.some(p=>norm(p)==='extratos de contas correntes')&&serve(f));
+      return {arquivos:mister.concat(cli)};
+    }
+    // pasta com o mesmo nome do item
+    const mesma=doCliente.filter(f=>f.pastas.some(p=>norm(p)===n));
+    if(mesma.length) return {arquivos:mesma};
+    if(/^aplic /.test(n)){
+      const prod=n.replace(/^aplic /,'').split(' ').filter(t=>t&&t!==banco&&!['banco','de','do'].includes(t));
+      return {arquivos:doCliente.filter(f=>{ const nf=norm(f.nome); return f.pastas.some(p=>norm(p).includes('aplicac'))&&prod.length&&prod.every(t=>(' '+nf+' ').includes(' '+t+' '))&&(!banco||!bancoDe(nf)||bancoDe(nf)===banco); })};
+    }
+    // pasta cujo nome está dentro do nome do item (ex.: "Comprovante Bancário Detalhado de Pagamento - Banco Itaú")
+    const parecida=doCliente.filter(f=>f.pastas.some(p=>{ const np=norm(p); return np.length>12&&(' '+n+' ').includes(' '+np+' '); })&&(!banco||norm(f.nome).includes(banco)));
+    if(parecida.length) return {arquivos:parecida};
+    return {motivo:'não achei pasta/arquivo com este nome'};
+  }
+
+  async function verificar(eidUnico){
+    if(!window.showDirectoryPicker){ toast('Este navegador não permite ler pastas. Use o Chrome ou o Edge.','err'); return; }
+    const clientes=await pasta('raizClientes'); if(!clientes) return;
+    const mister=await pasta('raizMister'); if(!mister) return;
+    const ov=janela('<b>Verificando pastas…</b><div id="vpProg" style="margin-top:8px"></div>');
+    try{
+      const doMister=await listar(mister,[],1,[]);
+      const dirs={}; for await (const e of clientes.values()){ const m=e.kind==='directory'&&e.name.match(/(\d+)\s*$/); if(m) dirs[Number(m[1])]=e; }
+      const {data:contas,error}=await _lancctbFetchTudo(()=>_supaClient.from('agencias_bancarias').select('id,empresa_eid,banco_nome,agencia,conta_corrente'));
+      if(error) throw error;
+      const d=new Date(), mesCorrente=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+      const emps=S.emps().filter(e=>eidUnico?String(e.eid)===String(eidUnico):(e.status!=='inativo'));
+      const achados=[], faltas=[];
+      for(let i=0;i<emps.length;i++){
+        const emp=emps[i], chk=S.chk(String(emp.eid)), itens=chk.documentos||[];
+        ov.querySelector('#vpProg').textContent=(i+1)+' de '+emps.length+' — '+emp.nome;
+        const meses=S.meses().filter(m=>m<mesCorrente);
+        const pend=itens.filter(it=>!it.fimAPartir&&meses.some(m=>!(it.meses||{})[m]));
+        if(!pend.length) continue;
+        const doCliente=dirs[Number(emp.eid)]?await listar(dirs[Number(emp.eid)],[],1,[]):[];
+        pend.forEach(it=>{
+          const r=candidatos(it,emp,(contas||[]).filter(c=>String(c.empresa_eid)===String(emp.eid)),itens,doCliente,doMister);
+          if(r.motivo){ faltas.push({emp,item:it.nome,motivo:r.motivo}); return; }
+          meses.forEach(m=>{ if((it.meses||{})[m]) return; const f=r.arquivos.find(a=>mesDe(a.nome)===m); if(f) achados.push({emp,item:it.nome,info:it.info||'',mes:m,arq:(f.onde?'[Mister] ':f.pastas.join(' / ')+' / ')+f.nome}); });
+        });
+      }
+      mostrar(ov,achados,faltas);
+    }catch(e){ console.error(e); ov.remove(); alert('Erro ao verificar as pastas: '+(e.message||e)); }
+  }
+  function janela(html){
+    const ov=document.createElement('div');
+    ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100000;display:flex;align-items:center;justify-content:center';
+    ov.innerHTML='<div style="background:var(--white);color:var(--ink);border-radius:10px;padding:18px;width:min(1100px,94vw);max-height:88vh;overflow:auto;font-size:13px">'+html+'</div>';
+    document.body.appendChild(ov); return ov;
+  }
+  const brm=m=>m.slice(5)+'/'+m.slice(0,4);
+  function mostrar(ov,achados,faltas){
+    const td='padding:3px 8px;border-bottom:1px solid var(--border);vertical-align:top';
+    ov.firstChild.innerHTML='<div style="font-size:1.05rem;font-weight:700;margin-bottom:6px">📁 Verificar pastas — '+achados.length+' caixinha(s) para marcar</div>'
+      +(achados.length?'<div style="margin-bottom:6px;color:var(--slate)">Desmarque o que não quiser. Nada é gravado antes de clicar em Marcar.</div><table style="width:100%;border-collapse:collapse"><tbody>'+achados.map((a,i)=>'<tr><td style="'+td+'"><input type="checkbox" checked data-i="'+i+'"></td><td style="'+td+'">'+esc(a.emp.nome)+'</td><td style="'+td+'">'+esc(a.item)+'</td><td style="'+td+'">'+brm(a.mes)+'</td><td style="'+td+';font-size:11px;color:var(--slate)">'+esc(a.arq)+'</td></tr>').join('')+'</tbody></table>':'<div>Nenhum arquivo novo encontrado.</div>')
+      +(faltas.length?'<details style="margin-top:10px"><summary>Não deu para conferir ('+faltas.length+' item(ns)) — marque à mão</summary>'+faltas.map(f=>'<div style="font-size:12px">'+esc(f.emp.nome)+' — '+esc(f.item)+': '+esc(f.motivo)+'</div>').join('')+'</details>':'')
+      +'<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn bo" data-a="x">Fechar</button>'+(achados.length?'<button class="btn bp" data-a="ok">✔ Marcar</button>':'')+'</div>';
+    ov.querySelector('[data-a=x]').onclick=()=>ov.remove();
+    const ok=ov.querySelector('[data-a=ok]'); if(!ok) return;
+    ok.onclick=()=>{
+      const sel=[...ov.querySelectorAll('input[data-i]:checked')].map(c=>achados[+c.dataset.i]);
+      const porEmp={}; sel.forEach(a=>(porEmp[a.emp.eid]=porEmp[a.emp.eid]||[]).push(a));
+      let n=0;
+      Object.keys(porEmp).forEach(eid=>{ const chk=S.chk(String(eid)); porEmp[eid].forEach(a=>{ const it=(chk.documentos||[]).find(x=>x.nome===a.item&&(x.info||'')===a.info); if(!it) return; it.meses=it.meses||{}; if(!it.meses[a.mes]){ it.meses[a.mes]='ok'; n++; } }); S.saveChk(String(eid),chk); });
+      ov.remove(); toast(n+' caixinha(s) marcada(s) ✓','ok'); refreshCurrentPage();
+    };
+  }
+  window.VerificarPastas={verificar,_candidatos:candidatos,_mesDe:mesDe};
+})();
