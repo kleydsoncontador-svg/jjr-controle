@@ -131,6 +131,26 @@
     });
     raiz.querySelectorAll('iframe').forEach(f => { try { padronizar(f.contentDocument.body); } catch (e) {} });
   }
+  // todo botão de e-mail usa o ícone original do Outlook (pedido do usuário 03/12/2026)
+  const ENVELOPE = /(✉️?|📧|📨|📩)s*/;
+  const GERA_EMAIL = /gerar e-?mail|^W*e-?mail sem anexo/i;
+  function outlook(raiz) {
+    raiz.querySelectorAll('button,a.btn').forEach(b => {
+      if (b.querySelector('img[data-outlook]')) return;
+      const w = document.createTreeWalker(b, 4);
+      let n, alvo = null;
+      while ((n = w.nextNode())) if (ENVELOPE.test(n.nodeValue)) { alvo = n; break; }
+      if (!alvo && !GERA_EMAIL.test(b.textContent.trim())) return;
+      if (!alvo) { const t = document.createTreeWalker(b, 4); while ((n = t.nextNode())) if (n.nodeValue.trim()) { alvo = n; break; } }
+      if (!alvo) return;
+      alvo.nodeValue = alvo.nodeValue.replace(ENVELOPE, '').replace(/^s*📎s*/, '');
+      const img = document.createElement('img');
+      img.src = 'assets/outlook.png'; img.alt = 'E-mail'; img.dataset.outlook = '1';
+      img.style.cssText = 'width:18px;height:18px;vertical-align:middle;margin:-2px ' + (b.textContent.trim() ? '6px' : '0') + ' 0 0';
+      alvo.parentNode.insertBefore(img, alvo);
+    });
+  }
+  setInterval(() => outlook(document.body), 700);
   setInterval(() => padronizar(document.body), 700);
   setInterval(posicionar, 700); // as telas são redesenhadas por cada módulo
 

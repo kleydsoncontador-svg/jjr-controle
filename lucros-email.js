@@ -3,7 +3,7 @@
 (function (root) {
   const r2 = v => Math.round(v * 100) / 100;
   const BRL = v => lucFmtBRL(Math.abs(v) < 0.005 ? 0 : v);
-  const ICONE = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="4" width="14" height="16" rx="1.5" fill="#28A8EA"/><path d="M9 6l7 6 7-6" fill="none" stroke="#fff" stroke-width="1.6"/><rect x="1" y="5.5" width="13" height="13" rx="2" fill="#0F6CBD"/><ellipse cx="7.5" cy="12" rx="3" ry="3.6" fill="none" stroke="#fff" stroke-width="1.8"/></svg>';
+  const ICONE = '<img src="assets/outlook.png" alt="Outlook" width="20" height="20" style="display:block">';
   // só habilita com a bandeirinha marcada (no mês; no Anual, em algum mês)
   function botao(eid, mes) {
     const ano = lucCurrentAno || '2026';
