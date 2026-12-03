@@ -165,8 +165,21 @@
     const destino = tem === 'sim' ? 'jjrmail:?to=' + encodeURIComponent(para.join(';')) + '&' + q : curto;
     const aviso = tem === 'sim' ? 'Abrindo o Outlook com o texto…' : 'Outlook aberto. Clique no corpo do e-mail e aperte Ctrl+V para colar o texto.';
     navigator.clipboard.writeText(corpo)
-      .then(() => { root.open(destino, '_self'); toast(aviso, 'ok'); })
-      .catch(() => { if (prompt('Copie o texto abaixo (Ctrl+C) e clique em OK para abrir o Outlook:', corpo) !== null) root.open(destino, '_self'); });
+      .then(() => { disparar(destino); toast(aviso, 'ok'); })
+      .catch(() => { if (prompt('Copie o texto abaixo (Ctrl+C) e clique em OK para abrir o Outlook:', corpo) !== null) disparar(destino); });
+  }
+  // o navegador pode barrar a abertura automática: além de tentar sozinho, deixa um botão para clicar
+  function disparar(destino) {
+    let cx = document.getElementById('jjrMailBarra'); if (cx) cx.remove();
+    cx = document.createElement('div'); cx.id = 'jjrMailBarra';
+    cx.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:100000;background:#0F172A;color:#fff;border:1px solid #334155;border-radius:10px;padding:10px 14px;font-size:13px;display:flex;gap:12px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.4)';
+    const a = document.createElement('a'); a.href = destino;
+    a.style.cssText = 'background:#0F6CBD;color:#fff;border-radius:6px;padding:7px 12px;font-weight:700;text-decoration:none';
+    a.textContent = 'Abrir no Outlook';
+    const x = document.createElement('button'); x.type = 'button'; x.textContent = '×'; x.style.cssText = 'background:none;border:0;color:#fff;font-size:18px;cursor:pointer'; x.onclick = () => cx.remove();
+    cx.append('Se o Outlook não abriu:', a, x); document.body.appendChild(cx);
+    a.click();
+    setTimeout(() => cx.remove(), 60000);
   }
   root.JjrEmail = { abrir: abrirEmail };
 
