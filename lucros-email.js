@@ -83,12 +83,7 @@
     const dest = _destinatariosEmpresa(e);
     if (!dest.para.length) { toast('Nenhum e-mail liberado no cadastro desta empresa.', 'err'); return; }
     const m = texto(eid, ano, ms, await prolabore(eid, ano, ms), e, dest), cc = [...dest.cc, 'atendimento@jjrcontabil.com.br'];
-    const curto = 'mailto:' + dest.para.join(';') + '?cc=' + encodeURIComponent(cc.join(';')) + '&subject=' + encodeURIComponent(m.assunto);
-    const url = curto + '&body=' + encodeURIComponent(m.corpo);
-    if (url.length <= 1900) { window.open(url, '_self'); return; }
-    navigator.clipboard.writeText(m.corpo)
-      .then(() => { window.open(curto, '_self'); toast('Outlook aberto. Clique no corpo do e-mail e aperte Ctrl+V para colar o texto.', 'ok'); })
-      .catch(() => { if (prompt('Copie o texto abaixo (Ctrl+C) e clique em OK para abrir o Outlook:', m.corpo) !== null) window.open(curto, '_self'); });
+    JjrEmail.abrir(dest.para, cc, m.assunto, m.corpo);
   }
   root.LucEmail = { botao, enviar, texto };
 })(window);

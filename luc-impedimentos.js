@@ -136,12 +136,7 @@
     const dest = _destinatariosEmpresa(e);
     if (!dest.para.length) { toast('Nenhum e-mail liberado no cadastro desta empresa.', 'err'); return; }
     const m = textoEmail(eid, dest), cc = [...dest.cc, 'atendimento@jjrcontabil.com.br'];
-    const url = 'mailto:' + dest.para.join(';') + '?cc=' + encodeURIComponent(cc.join(';')) + '&subject=' + encodeURIComponent(m.assunto) + '&body=' + encodeURIComponent(m.corpo);
-    if (url.length <= 1900) { window.open(url, '_self'); return; }
-    // texto longo demais para o link (o Windows corta): copia o texto e abre o Outlook já com destinatários e assunto
-    const curto = url.slice(0, url.indexOf('&body='));
-    const abrir = () => { window.open(curto, '_self'); toast('Outlook aberto. Clique no corpo do e-mail e aperte Ctrl+V para colar o texto.', 'ok'); };
-    navigator.clipboard.writeText(m.corpo).then(abrir).catch(() => prompt('Não consegui copiar sozinho. Copie o texto abaixo (Ctrl+C) e clique em OK para abrir o Outlook:', m.corpo) !== null && window.open(curto, '_self'));
+    JjrEmail.abrir(dest.para, cc, m.assunto, m.corpo);
   }
   // janela "como o site decide" (geral) ou o resultado de uma empresa
   function explicar(eid) {

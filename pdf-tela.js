@@ -154,5 +154,21 @@
   setInterval(() => padronizar(document.body), 700);
   setInterval(posicionar, 700); // as telas são redesenhadas por cada módulo
 
+  // Abrir e-mail no Outlook. Com o assistente JJR instalado no computador (jjrmail:), o rascunho já abre com o texto;
+  // sem ele: link mailto (texto curto) ou texto copiado para colar com Ctrl+V. Nunca envia sozinho.
+  function abrirEmail(para, cc, assunto, corpo) {
+    const q = 'cc=' + encodeURIComponent(cc.join(';')) + '&subject=' + encodeURIComponent(assunto);
+    const curto = 'mailto:' + para.join(';') + '?' + q;
+    let tem = localStorage.getItem('jjr_mail_assistente');
+    if (!tem) { tem = confirm('Este computador tem o assistente JJR de e-mail instalado?\n\nOK = sim, abrir o Outlook já com o texto.\nCancelar = não.') ? 'sim' : 'nao'; localStorage.setItem('jjr_mail_assistente', tem); }
+    if (tem !== 'sim' && (curto + '&body=' + encodeURIComponent(corpo)).length <= 1900) { root.open(curto + '&body=' + encodeURIComponent(corpo), '_self'); return; }
+    const destino = tem === 'sim' ? 'jjrmail:?to=' + encodeURIComponent(para.join(';')) + '&' + q : curto;
+    const aviso = tem === 'sim' ? 'Abrindo o Outlook com o texto…' : 'Outlook aberto. Clique no corpo do e-mail e aperte Ctrl+V para colar o texto.';
+    navigator.clipboard.writeText(corpo)
+      .then(() => { root.open(destino, '_self'); toast(aviso, 'ok'); })
+      .catch(() => { if (prompt('Copie o texto abaixo (Ctrl+C) e clique em OK para abrir o Outlook:', corpo) !== null) root.open(destino, '_self'); });
+  }
+  root.JjrEmail = { abrir: abrirEmail };
+
   root.PdfTela = { gerar, posicionar };
 })(window);
