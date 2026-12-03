@@ -76,15 +76,18 @@
     return { assunto: 'JJR - Lucros e dividendos - ' + e.nome + ' - ' + periodo, corpo: L.join('\r\n') };
   }
 
-  async function enviar(eid, mes) {
+  function enviar(eid, mes) {
     const e = (S.emps() || []).find(x => String(x.eid) === String(eid)); if (!e) return;
     const ano = lucCurrentAno || '2026', ms = meses(eid, ano, mes);
     if (!ms.length) { toast('Nenhum mês concluído em ' + ano + '. Marque a bandeirinha dos meses que devem entrar no e-mail.', 'err'); return; }
     if (!lucSocGet(eid).length) { toast('Nenhum sócio cadastrado no Percentual de Participação.', 'err'); return; }
     const dest = _destinatariosEmpresa(e);
     if (!dest.para.length) { toast('Nenhum e-mail liberado no cadastro desta empresa.', 'err'); return; }
-    const m = texto(eid, ano, ms, await prolabore(eid, ano, ms), e, dest), cc = [...dest.cc, 'atendimento@jjrcontabil.com.br'];
-    JjrEmail.abrir(dest.para, cc, m.assunto, m.corpo);
+    const cc = [...dest.cc, 'atendimento@jjrcontabil.com.br'];
+    const montar = pl => { const m = texto(eid, ano, ms, pl, e, dest); JjrEmail.abrir(dest.para, cc, m.assunto, m.corpo); };
+    // até 11/2026 o pró-labore já está gravado: monta sem esperar nada, para o Outlook abrir no próprio clique
+    const daFolha = ms.filter(x => ano + '-' + x >= '2026-12');
+    if (!daFolha.length) montar([]); else prolabore(eid, ano, daFolha).then(montar);
   }
   root.LucEmail = { botao, enviar, texto };
 })(window);
