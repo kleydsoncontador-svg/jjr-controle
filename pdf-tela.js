@@ -159,8 +159,8 @@
   function abrirEmail(para, cc, assunto, corpo) {
     const q = 'cc=' + encodeURIComponent(cc.join(';')) + '&subject=' + encodeURIComponent(assunto);
     const curto = 'mailto:' + para.join(';') + '?' + q;
-    let tem = localStorage.getItem('jjr_mail_assistente');
-    if (!tem) { tem = confirm('Este computador tem o assistente JJR de e-mail instalado?\n\nOK = sim, abrir o Outlook já com o texto.\nCancelar = não.') ? 'sim' : 'nao'; localStorage.setItem('jjr_mail_assistente', tem); }
+    let tem = localStorage.getItem('jjr_mail_assistente') === 'sim' ? 'sim' : sessionStorage.getItem('jjr_mail_assistente'); // "não" vale só até fechar o site
+    if (!tem) { tem = confirm('Este computador tem o assistente JJR de e-mail instalado?\n\nOK = sim, abrir o Outlook já com o texto.\nCancelar = não.') ? 'sim' : 'nao'; (tem === 'sim' ? localStorage : sessionStorage).setItem('jjr_mail_assistente', tem); }
     if (tem !== 'sim' && (curto + '&body=' + encodeURIComponent(corpo)).length <= 1900) { root.open(curto + '&body=' + encodeURIComponent(corpo), '_self'); return; }
     const destino = tem === 'sim' ? 'jjrmail:?to=' + encodeURIComponent(para.join(';')) + '&' + q : curto;
     const aviso = tem === 'sim' ? 'Abrindo o Outlook com o texto…' : 'Outlook aberto. Clique no corpo do e-mail e aperte Ctrl+V para colar o texto.';
