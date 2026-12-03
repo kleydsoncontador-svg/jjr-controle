@@ -53,7 +53,7 @@
       + '<button class="btn bo bsm" onclick="LucImp.fechar()">← Lucros / Dividendos</button>'
       + '<div class="ptitle" style="margin:0">🚫 Impedimentos à distribuição de lucros</div>'
       + '<span style="margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap"><button class="action-btn action-btn-excel" onclick="LucImp.excel()" title="Excel personalizado (JJR) com a lista da tela">📊 Gerar Excel</button><button class="action-btn action-btn-pdf" onclick="LucImp.pdf()" title="Relatório em PDF">📄 Gerar PDF</button><button class="btn bo bsm" onclick="LucImp.teams()" title="Copia a tabela formatada para colar (Ctrl+V) no Teams">💬 Copiar p/ Teams</button><button class="btn bp bsm" onclick="LucImp.base()" title="Leis e artigos (texto original) com explicação simples">📜 Base legal</button><select class="si" onchange="LucImp.ano(this.value)">' + anos.map(y => '<option' + (y === ST.ano ? ' selected' : '') + '>' + y + '</option>').join('') + '</select></span></div>'
-      + '<div class="psub" style="margin:0 0 10px">STF, ADI 5.161 (30/09/2026): a multa do art. 32 da Lei 4.357/64 e do art. 52 da Lei 8.212/91 por distribuir lucros só existe quando os 3 requisitos acontecem ao mesmo tempo. Clique no nome de cada requisito para ver a lei.</div>'
+      + '<div class="psub" style="margin:0 0 10px">STF, ADI 5.161 (30/09/2026): a multa do art. 32 da Lei 4.357/64 e do art. 52 da Lei 8.212/91 por distribuir lucros só existe quando os 3 requisitos acontecem ao mesmo tempo. Clique no nome de cada requisito para ver a lei, ou no nome da empresa para ver o resultado dela. <button class="btn bo bsm" onclick="LucImp.explicar()">❓ Como o site decide</button></div>'
       + '<div style="padding:10px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--border);border-bottom:1px solid var(--border)">'
       + '<label style="font-weight:700;font-size:13px">Adicionar empresa:</label>'
       + '<input class="si" id="lucImpAdd" list="lucImpDL" placeholder="🔍 ID, nome ou CNPJ…" style="width:360px">'
@@ -111,7 +111,7 @@
     const exemplo = ['EXEMPLO DA MULTA (valores ilustrativos)' + (imp ? '' : ', caso o débito venha a ser inscrito em dívida ativa e permaneça sem suspensão ou garantia') + ':',
       '- Distribuição de lucros de R$ ' + brl(ex) + (divida ? ', com débito de R$ ' + brl(divida) : '') + ';',
       '- Multa para a empresa: R$ ' + brl(multa) + ';',
-      '- Multa para quem recebeu os lucros: R$ ' + brl(multa) + ';',
+      '- Multa para diretores/administradores que receberem esse valor: R$ ' + brl(multa) + ';',
       '- Regra: 50% do valor distribuído, limitado a 50% do valor total do débito não garantido (Lei 4.357/1964, art. 32, §§ 1º e 2º).'];
     const passos = ['O QUE FAZER PARA ' + (imp ? 'VOLTAR A DISTRIBUIR LUCROS' : 'DISTRIBUIR LUCROS COM SEGURANÇA') + ' (basta uma das opções, para cada débito):',
       '1. Pagar o débito à vista, com a guia atualizada;',
@@ -120,9 +120,9 @@
       'Depois, envie-nos o comprovante. Faremos nova consulta fiscal e confirmaremos a liberação antes de qualquer distribuição.'];
     const data = a.verif ? String(a.verif).slice(0, 10).split('-').reverse().join('/') : '';
     const corpo = [dest.saudacao, '', dest.bemEstar, '',
-      'Em nosso acompanhamento fiscal da ' + e.nome + (data ? ' (consulta de ' + data + ')' : '') + ', identificamos as seguintes pendências ' + (imp ? 'inscritas em dívida ativa da União:' : 'federais em aberto:'), '',
+      'Em nosso acompanhamento fiscal da ' + e.nome + (data ? ' (consulta de ' + data + ')' : '') + ', identificamos as seguintes pendências ' + (imp ? 'inscritas em dívida ativa da União, em razão das quais a distribuição de lucros deve ser pausada até a regularização:' : 'federais em aberto:'), '',
       ...itens, ...(a.cadin && a.cadin.incluidoEm ? ['', 'Consta também inclusão no CADIN.'] : []), '', ...porque,
-      imp ? 'Pela Lei 4.357/1964 (art. 32) e pela Lei 8.212/1991 (art. 52), conforme a tese do STF na ADI 5.161, a distribuição de lucros por empresa com débito inscrito em dívida ativa, não suspenso e não garantido, sujeita a multa de 50% sobre os valores distribuídos, para a empresa e para quem os recebe, limitada a 50% do débito. Recomendamos suspender a distribuição de lucros até a regularização, o parcelamento ou a garantia do débito.'
+      imp ? 'Pela Lei 4.357/1964 (art. 32) e pela Lei 8.212/1991 (art. 52), conforme a tese do STF na ADI 5.161, a distribuição de lucros por empresa com débito inscrito em dívida ativa, não suspenso e não garantido, sujeita a empresa a multa de 50% dos valores distribuídos, e os diretores e administradores que os receberem a multa de 50% do valor recebido, cada uma limitada a 50% do débito não garantido. Recomendamos pausar a distribuição de lucros até a regularização, o parcelamento ou a garantia do débito.'
         : 'No relatório consultado não identificamos inscrição em dívida ativa que, hoje, atraia a multa por distribuição de lucros (Lei 4.357/1964, art. 32; Lei 8.212/1991, art. 52; STF, ADI 5.161). Contudo, os débitos em aberto podem ser inscritos. Por cautela, aconselhamos suspender a distribuição de lucros até a regularização.',
       '', ...exemplo, '', ...passos, '', 'Podemos ajudar com a emissão das guias ou com o parcelamento. Caso algum item já tenha sido pago, pedimos a gentileza de nos enviar o comprovante.', '', 'Ficamos à disposição.'].join('\r\n');
     return { assunto: 'JJR - Pendências federais e distribuição de lucros - ' + e.nome, corpo };
@@ -143,6 +143,31 @@
     const eml = ['To: ' + dest.para.join(', '), 'Cc: ' + cc.join(', '), 'Subject: =?UTF-8?B?' + b64(m.assunto) + '?=', 'X-Unsent: 1', 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', b64(m.corpo).replace(/.{76}/g, '$&\r\n')].join('\r\n');
     const l = document.createElement('a'); l.href = URL.createObjectURL(new Blob([eml], { type: 'message/rfc822' })); l.download = 'E-mail pendencias - ' + String(e.nome).replace(/[\\/:*?"<>|]/g, '') + '.eml'; l.click(); setTimeout(() => URL.revokeObjectURL(l.href), 4000);
     toast('Rascunho baixado: abra o arquivo para revisar e enviar no Outlook.', 'ok');
+  }
+  // janela "como o site decide" (geral) ou o resultado de uma empresa
+  function explicar(eid) {
+    let el = document.getElementById('mLucImpExp');
+    if (!el) { el = document.createElement('div'); el.className = 'mb'; el.id = 'mLucImpExp'; el.innerHTML = '<div class="modal" style="max-width:820px;width:96%"></div>'; document.body.appendChild(el); }
+    const td = 'padding:7px 9px;border:1px solid var(--border);vertical-align:top';
+    const linha = (a, b, c) => '<tr><td style="' + td + ';font-weight:700;white-space:nowrap">' + a + '</td><td style="' + td + '">' + b + '</td><td style="' + td + '">' + c + '</td></tr>';
+    let topo = '';
+    if (eid) {
+      const a = analise(eid), q = reqEfetivo(eid, dados()[String(eid)]), imp = q.inscrito && q.naoSuspensa && q.naoGarantida;
+      const insc = a.abertas.filter(l => l.tipo === 'PGFN').length;
+      const res = a.cod === 'semdados' ? ['Sem relatório da SIEG', 'Rode o atalho "SIEG Irregularidades" e importe em Irregularidades.']
+        : imp ? ['Impedida: os três requisitos estão presentes', 'Pausar a distribuição (bloquear o mês) e avisar o cliente pelo botão de e-mail. Para liberar: pagar, parcelar, garantir ou suspender a cobrança. Antes, confirme se não existe penhora ou outra garantia.']
+        : ['Não impedida: falta pelo menos um requisito', a.abertas.length ? 'Não é preciso bloquear. Orientar o cliente a regularizar, por cautela, porque os débitos podem ser inscritos.' : 'Nada a fazer.'];
+      const data = a.verif ? String(a.verif).slice(0, 10).split('-').reverse().join('/') : '—';
+      topo = '<div style="border:1px solid ' + (imp ? '#dc2626' : '#16a34a') + ';border-radius:8px;padding:10px 12px;margin-bottom:12px;font-size:13px;line-height:1.5"><b style="color:' + (imp ? '#dc2626' : '#16a34a') + '">' + E(res[0]) + '</b><br>Última consulta: <b>' + E(data) + '</b> · Débitos em aberto no relatório: ' + a.abertas.length + ' · Inscrições na PGFN: ' + insc + ' (exigíveis: ' + a.pgfn.length + ')<br>Marcação: dívida ativa ' + (q.inscrito ? '✔' : '✘') + ' · não suspensa ' + (q.naoSuspensa ? '✔' : '✘') + ' · sem garantia ' + (q.naoGarantida ? '✔' : '✘') + '<br><b>O que fazer:</b> ' + E(res[1]) + '</div>';
+    }
+    el.firstChild.innerHTML = '<div class="mt">' + (eid ? E(emp(eid).nome || '#' + eid) : 'Como o site decide') + '</div><div style="max-height:68vh;overflow-y:auto">' + topo
+      + '<div style="font-size:12.5px;margin-bottom:6px">A empresa só está impedida quando os três requisitos acontecem <b>ao mesmo tempo</b>.</div><table style="width:100%;border-collapse:collapse;font-size:12.5px"><tr>' + ['Requisito', 'O que significa', 'Como o site decide'].map(t => '<th style="' + td + ';text-align:left">' + t + '</th>').join('') + '</tr>'
+      + linha('Dívida ativa', 'A dívida saiu da Receita e foi inscrita na Procuradoria (PGFN).', 'Há inscrição na PGFN no relatório.')
+      + linha('Não suspensa', 'Não está parcelada, negociada nem suspensa por decisão (art. 151 do CTN).', 'Há inscrição sem indicação de negociação no SISPAR, parcelamento ou suspensão.')
+      + linha('Sem garantia', 'Não há depósito, seguro, fiança nem bem penhorado (art. 9º da Lei 6.830/1980).', '<b>O relatório não informa.</b> O site presume que não há. Se souber de garantia, desmarque o quadradinho.')
+      + '</table><div style="font-size:12px;color:var(--slate);margin-top:8px">Multa (Lei 4.357/1964, art. 32, §§ 1º e 2º): empresa, 50% do valor distribuído; diretores e administradores que receberem, 50% do recebido; cada uma limitada a 50% do débito não garantido. A aplicação a sócios sem cargo de administração é discutida.</div></div>'
+      + '<div class="ma">' + (eid ? '<button class="btn bo" onclick="closeModal(' + "'mLucImpExp'" + ');LucImp.verDebitos(' + "'" + E(eid) + "'" + ')">Ver débitos</button>' : '') + '<button class="btn bp" onclick="closeModal(' + "'mLucImpExp'" + ')">Voltar</button></div>';
+    openModal('mLucImpExp');
   }
   function verDebitos(eid) { if (typeof goPage === 'function') goPage('irregularidades'); root.Irregularidades.abrirEmp(eid, true); window.scrollTo(0, 0); }
   function incluir(eid) { const d = dados(); if (!d[String(eid)]) { d[String(eid)] = { req: { inscrito: false, naoSuspensa: false, naoGarantida: false }, ev: {}, desde: new Date().toISOString().slice(0, 10) }; salvar(d); corpo(); } }
@@ -168,7 +193,7 @@
       h += '<tr style="background:' + bg + ';border-bottom:1px solid var(--border)">'
         + '<td style="padding:5px 6px;text-align:center"><button class="btn bo bsm" onclick="LucImp.email(\'' + l.eid + '\')" title="E-mail ao cliente sobre as pendências e a distribuição de lucros (abre para revisar; nada é enviado sozinho)">📧</button></td>'
         + '<td style="padding:5px 6px;text-align:center"><span class="idtag">' + E(l.eid) + '</span></td>'
-        + '<td style="padding:5px 6px;font-weight:600">' + E(l.nome) + '</td>'
+        + '<td style="padding:5px 6px;font-weight:600;cursor:pointer" title="Clique para ver a explicação desta empresa" onclick="LucImp.explicar(\'' + E(l.eid) + '\')">' + E(l.nome) + '</td>'
         + '<td style="padding:5px 6px;font-family:var(--mono);font-size:11px;white-space:nowrap">' + E(l.cnpj) + '</td>'
         + REQ.map(([k, n, t]) => '<td style="padding:5px 6px;text-align:center" title="' + E(t) + '"><input type="checkbox" ' + ((l.r.req || {})[k] ? 'checked' : '') + ' onchange="LucImp.req(\'' + l.eid + '\',\'' + k + '\',this.checked)" style="width:16px;height:16px;cursor:pointer"></td>').join('')
         + '<td style="padding:5px 6px;text-align:center;font-weight:700;color:' + (ok ? '#dc2626' : 'var(--slate)') + '" title="' + (ok ? 'Os 3 requisitos estão marcados: distribuir lucro gera multa' : 'Faltam requisitos: sem multa pela tese do STF') + '">' + (ok ? '⚠ Sim' : 'Não') + '</td>'
@@ -333,7 +358,7 @@
   }
   function irBase(id) { ST.tema = id; const el = document.getElementById('lucImpB_' + id); if (!el) return; document.querySelectorAll('[id^="lucImpB_"]').forEach(x => x.style.boxShadow = x === el ? '0 0 0 2px var(--teal)' : ''); el.scrollIntoView({ block: 'start' }); }
   root.LucImp = {
-    abrir, fechar, render, email, incluir, analise, verDebitos, adicionar, remover, req, mes, base, irBase, excel, pdf, teams,
+    abrir, fechar, render, email, incluir, analise, verDebitos, explicar, adicionar, remover, req, mes, base, irBase, excel, pdf, teams,
     voltar: () => { ST.view = 'lista'; render(); window.scrollTo(0, 0); },
     ano: a => { ST.ano = +a; render(); },
     fcol: (k, v, ja) => { ST.fc[k] = v; ST.foco = ja ? '' : k; clearTimeout(root._lucImpF); root._lucImpF = setTimeout(corpo, ja ? 0 : 250); },
