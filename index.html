@@ -10642,6 +10642,12 @@ function renderAlertasTable(eid, alertas){
 }
 // 25/11/2026: lançamentos que caíram em conta marcada "Envia" (Pontos de Atenção) por QUALQUER caminho (Fluxo, lote, regra, conversor…) e não foram para a lista
 // são trazidos ao abrir "Lançamentos em Alerta". Evita repetir: mesma conta + data + valor já na lista (contagem) ou o mesmo lançamento contábil (lc_id).
+// 03/12/2026 (pedido do dono): o que foi excluído fica excluído — guarda a marca para a sincronização não trazer de volta
+function _paExcluidos(eid){ var r=S.g('alertas_excl_'+eid); if(Array.isArray(r)) return r.slice(); try{ return JSON.parse(r||'[]'); }catch(e){ return []; } }
+function _paMarcarExcluidos(eid,itens){
+  var novos=itens.filter(_paEhLancctb).map(function(a){ var p=_paParseAuto(a)||{}; return {id:a.lc_id||null, k:String(a.codigo_reduzido||'')+'|'+(a.data_br||p.data||'')+'|'+(a.valor_br||p.valor||'')}; });
+  if(novos.length) S.s('alertas_excl_'+eid, JSON.stringify(_paExcluidos(eid).concat(novos)));
+}
 async function _paSincLancctb(eid){
   try{
     if(!_supaClient) return 0;
@@ -10653,17 +10659,22 @@ async function _paSincLancctb(eid){
     let alertas=[]; { const _r=S.g('alertas_'+eid); if(Array.isArray(_r)) alertas=_r.slice(); else if(_r){ try{ alertas=JSON.parse(_r); }catch(e){ console.warn('alertas_'+eid+' ilegível',e); return 0; } } }
     const ids=new Set(alertas.map(a=>a.lc_id).filter(Boolean));
     const cont={}; alertas.forEach(a=>{ if(a.lc_id) return; const k=String(a.codigo_reduzido||'')+'|'+(a.data_br||'')+'|'+(a.valor_br||''); cont[k]=(cont[k]||0)+1; });
+    const excl=_paExcluidos(eid), exclIds=new Set(excl.map(x=>x.id).filter(Boolean));
+    const vivos=new Set(lcs.map(l=>l.id)), contExcl={}; excl.forEach(x=>{ if(!x.id||!vivos.has(x.id)) contExcl[x.k]=(contExcl[x.k]||0)+1; }); // sem id, ou lançamento reimportado (id novo)
     const faltam=[];
     lcs.forEach(l=>{
-      if(ids.has(l.id)) return;
+      if(ids.has(l.id)||exclIds.has(l.id)) return;
       const c=porId.get(l.conta_contabil_id); const dataBr=l.data?new Date(l.data+'T00:00:00').toLocaleDateString('pt-BR'):'';
       const k=String(c.numero_conta)+'|'+dataBr+'|'+_fmt(Number(l.valor)||0);
       if(cont[k]>0){ cont[k]--; return; }
+      if(contExcl[k]>0){ contExcl[k]--; return; }
       faltam.push({l,c,dataBr});
     });
     if(!faltam.length) return 0;
     const extIds=[...new Set(faltam.map(f=>f.l.lancamento_extrato_id).filter(Boolean))]; const histExt={};
     for(let i=0;i<extIds.length;i+=200){ const { data: ex } = await _supaClient.from('lancamentos_extrato').select('id,historico_bancario').in('id',extIds.slice(i,i+200)); (ex||[]).forEach(e=>histExt[e.id]=e.historico_bancario||''); }
+    // se a lista mudou enquanto buscava (ex.: exclusão), não grava por cima
+    { const _r=S.g('alertas_'+eid); let at=[]; if(Array.isArray(_r)) at=_r; else if(_r){ at=JSON.parse(_r); } if(at.length!==alertas.length||_paExcluidos(eid).length!==excl.length) return 0; }
     faltam.forEach(({l,c,dataBr})=>{
       const hb=histExt[l.lancamento_extrato_id]||'';
       alertas.push({ lc_id:l.id, codigo_analitico:c.classificacao||'', codigo_reduzido:c.numero_conta||'', nome_conta:c.descricao||'',
@@ -10731,6 +10742,7 @@ function paApagarClassificados(eid){
   var al=JSON.parse(S.g('alertas_'+eid)||'[]'), fica=al.filter(function(a){return !a.classificado;}), n=al.length-fica.length;
   if(!n){ toast('Nenhum lançamento marcado como já classificado.','err'); return; }
   if(!confirm('Apagar do site '+n+' lançamento(s) marcado(s) como "já classificado"?\n\nIsso NÃO tem volta pela tela (só pelo backup automático). Ficam guardados os '+fica.length+' que ainda não foram classificados.')) return;
+  _paMarcarExcluidos(eid, al.filter(function(a){return a.classificado;}));
   S.s('alertas_'+eid, JSON.stringify(fica));
   renderContasAlerta(); paAbrirAlertas(eid);
   toast(n+' lançamento(s) classificado(s) apagado(s) ✓','ok');
@@ -11017,6 +11029,7 @@ function paExcluirSelecionados(eid){
   paFlushAlertasTela(eid);
   var alertas=JSON.parse(S.g('alertas_'+eid)||'[]');
   var novo=alertas.filter(function(a,i){ return idxs.indexOf(i)<0; });
+  _paMarcarExcluidos(eid, alertas.filter(function(a,i){ return idxs.indexOf(i)>=0; }));
   S.s('alertas_'+eid, JSON.stringify(novo));
   renderContasAlerta(); paAbrirAlertas(eid);
   toast(idxs.length+' lançamento(s) excluído(s)','ok');
@@ -11025,7 +11038,7 @@ function excluirAlerta(eid, index){
   if(!confirm('Deseja excluir este alerta?')) return;
   paFlushAlertasTela(eid);
   const alertas = JSON.parse(S.g('alertas_'+eid)||'[]');
-  alertas.splice(index, 1);
+  _paMarcarExcluidos(eid, alertas.splice(index, 1));
   S.s('alertas_'+eid, JSON.stringify(alertas));
   renderContasAlerta();
   paAbrirAlertas(eid);
