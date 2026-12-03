@@ -154,22 +154,13 @@
   setInterval(() => padronizar(document.body), 700);
   setInterval(posicionar, 700); // as telas são redesenhadas por cada módulo
 
-  // Abrir e-mail no Outlook. Com o assistente JJR instalado no computador (jjrmail:), o rascunho já abre com o texto;
-  // sem ele: link mailto (texto curto) ou texto copiado para colar com Ctrl+V. Nunca envia sozinho.
+  // Abrir e-mail no Outlook já com o texto, igual aos outros botões do site (mailto com o corpo inteiro).
+  // Testado em 03/12/2026: o Windows/Outlook clássico aceitam mais de 6.000 caracteres. Nunca envia sozinho.
   function abrirEmail(para, cc, assunto, corpo) {
-    const q = 'cc=' + encodeURIComponent(cc.join(';')) + '&subject=' + encodeURIComponent(assunto);
-    const curto = 'mailto:' + para.join(';') + '?' + q;
-    const tem = 'nao'; // 03/12: o Chrome barrou o jjrmail: sem aviso; assistente desligado até resolver
-    if (tem !== 'sim' && (curto + '&body=' + encodeURIComponent(corpo)).length <= 1900) { root.open(curto + '&body=' + encodeURIComponent(corpo), '_self'); return; }
-    if (tem === 'sim') {
-      // abre NA HORA, ainda dentro do clique (depois de esperar, o navegador barra sem avisar)
-      navigator.clipboard.writeText(corpo).catch(() => toast('Não consegui copiar o texto: o e-mail pode abrir vazio.', 'err'));
-      root.location.href = 'jjrmail:?to=' + encodeURIComponent(para.join(';')) + '&' + q;
-      toast('Abrindo o Outlook…', 'ok'); return;
-    }
-    navigator.clipboard.writeText(corpo)
-      .then(() => { root.open(curto, '_self'); toast('Outlook aberto. Clique no corpo do e-mail e aperte Ctrl+V para colar o texto.', 'ok'); })
-      .catch(() => { if (prompt('Copie o texto abaixo (Ctrl+C) e clique em OK para abrir o Outlook:', corpo) !== null) root.open(curto, '_self'); });
+    // copia também: se algum computador cortar o texto, Ctrl+V resolve
+    try { navigator.clipboard.writeText(corpo).catch(() => {}); } catch (e) {}
+    root.location.href = 'mailto:' + para.join(';') + '?cc=' + encodeURIComponent(cc.join(';')) + '&subject=' + encodeURIComponent(assunto)
+      + '&body=' + encodeURIComponent(corpo.split(String.fromCharCode(13)).join('').split(String.fromCharCode(10)).join(String.fromCharCode(13, 10)));
   }
   root.JjrEmail = { abrir: abrirEmail };
 
