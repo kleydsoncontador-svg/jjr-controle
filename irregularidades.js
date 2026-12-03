@@ -206,7 +206,8 @@
     return '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px">'
       + '<button class="btn bp bsm" onclick="Irregularidades.importar()" title="Lê a pasta SIEG - Irregularidades (PDFs + resumo que o robô gerou) e inclui sozinho na lista as empresas com irregularidade">📥 Importar relatórios da SIEG</button>'
       + '<button class="btn bo bsm" onclick="Irregularidades.trocarPasta()" title="Escolher a pasta X:\\03 - CONTABIL\\Documentação Suporte para Conciliação\\Relatórios Fiscal\\SIEG - Irregularidades">📁 Pasta</button>'
-      + '<button class="action-btn action-btn-excel" onclick="Irregularidades.excel()">📊 Gerar Excel</button></div>'
+      + '<button class="action-btn action-btn-excel" onclick="Irregularidades.excel()">📊 Gerar Excel</button>'
+      + '<button class="btn bd bsm" onclick="LucImp.abrir()" title="Empresas impedidas de distribuir lucros: análise, bloqueio por mês e e-mail ao cliente">🚫 Impedidos de distribuir lucros</button></div>'
       + '<div style="font-size:12px;color:var(--slate)">' + (uv ? 'Última verificação importada: <b>' + E(String(uv.data).replace('T', ' ')) + '</b> — ' + uv.clientes + ' cliente(s) na SIEG, ' + uv.com + ' com irregularidade, ' + uv.sem + ' sem.' : 'Rode o atalho <b>"SIEG Irregularidades"</b> da área de trabalho e depois clique em <b>Importar relatórios da SIEG</b>.') + '</div>';
   }
   function abrir() {

@@ -71,25 +71,80 @@
     linhas.forEach(l => { l.meses = []; for (let m = 1; m <= 12; m++) { const mk = mkDe(ST.ano, m); l.meses.push({ mk, b: bloqueado(l.eid, mk), ev: (l.r.ev || {})[mk] || '' }); } l.ok = reqOk(l.r); });
     return { linhas, ids, mkHoje };
   }
+  // ── 03/12/2026: análise pelo relatório da SIEG (Irregularidades) e e-mail ao cliente ──
+  function analise(eid) {
+    const e = emp(eid), cnpj = String(e.cnpjNum || e.cnpj || '').replace(/\D/g, '');
+    let v = null; try { v = S.g('sieg_irreg'); } catch (x) { }
+    const ir = v && v.empresas && v.empresas[cnpj];
+    if (!ir) return { cod: 'semdados', txt: 'Sem relatório da SIEG', abertas: [], pgfn: [] };
+    const abertas = Object.values(ir.linhas || {}).filter(l => l.aberta && !l.pagoManual);
+    const insc = abertas.filter(l => l.tipo === 'PGFN');
+    const pgfn = insc.filter(l => !/suspens|parcel|sispar|garantid|negocia/i.test((l.secao || '') + ' ' + (l.situacao || '')));
+    const base = { abertas, pgfn, cadin: ir.cadin, verif: ir.ultimaVerif };
+    if (pgfn.length) return Object.assign(base, { cod: 'sugerir', txt: 'Dívida ativa em aberto (' + pgfn.length + '): sugiro bloquear' });
+    if (insc.length) return Object.assign(base, { cod: 'suspensa', txt: 'Inscrição suspensa/parcelada: sem multa' });
+    if (abertas.length) return Object.assign(base, { cod: 'preventivo', txt: 'Débitos sem inscrição em dívida ativa: ainda não impede' });
+    return Object.assign(base, { cod: 'limpa', txt: 'Sem débitos em aberto' });
+  }
+  const brl = n => Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function textoEmail(eid, dest) {
+    const e = emp(eid), a = analise(eid), imp = a.cod === 'sugerir';
+    const lista = (imp ? a.pgfn : a.abertas.filter(l => l.tipo !== 'CADIN'));
+    const g = {};
+    lista.forEach(l => { const k = String(l.receita || '').trim(); const x = g[k] = g[k] || { pa: [], v: 0 }; if (l.pa && !imp) x.pa.push(l.pa); x.v += Number(l.consolidado != null ? l.consolidado : l.saldo) || 0; });
+    const itens = Object.keys(g).map(k => '- ' + k + (g[k].pa.length ? ' (' + g[k].pa.join(', ') + ')' : '') + (g[k].v ? ': R$ ' + brl(g[k].v) : ''));
+    const data = a.verif ? String(a.verif).slice(0, 10).split('-').reverse().join('/') : '';
+    const corpo = [dest.saudacao, '', dest.bemEstar, '',
+      'Em nosso acompanhamento fiscal da ' + e.nome + (data ? ' (consulta de ' + data + ')' : '') + ', identificamos as seguintes pendências ' + (imp ? 'inscritas em dívida ativa da União:' : 'federais em aberto:'), '',
+      ...itens, ...(a.cadin && a.cadin.incluidoEm ? ['', 'Consta também inclusão no CADIN.'] : []), '',
+      imp ? 'Pela Lei 4.357/1964 (art. 32) e pela Lei 8.212/1991 (art. 52), conforme a tese do STF na ADI 5.161, a distribuição de lucros por empresa com débito inscrito em dívida ativa, não suspenso e não garantido, sujeita a multa de 50% sobre os valores distribuídos, para a empresa e para quem os recebe, limitada a 50% do débito. Recomendamos suspender a distribuição de lucros até a regularização, o parcelamento ou a garantia do débito.'
+        : 'No relatório consultado não identificamos inscrição em dívida ativa que, hoje, atraia a multa por distribuição de lucros (Lei 4.357/1964, art. 32; Lei 8.212/1991, art. 52; STF, ADI 5.161). Contudo, os débitos em aberto podem ser inscritos. Por cautela, aconselhamos suspender a distribuição de lucros até a regularização.',
+      '', 'Podemos ajudar com a emissão das guias ou com o parcelamento. Caso algum item já tenha sido pago, pedimos a gentileza de nos enviar o comprovante.', '', 'Ficamos à disposição.'].join('\r\n');
+    return { assunto: 'JJR - Pendências federais e distribuição de lucros - ' + e.nome, corpo };
+  }
+  function email(eid) {
+    const e = emp(eid), r = dados()[String(eid)], a = analise(eid);
+    if (!a.abertas.length) { toast('Não há pendência em aberto no relatório da SIEG desta empresa (' + a.txt + '). Importe o relatório em Irregularidades.', 'err'); return; }
+    if (reqOk(r) && a.cod !== 'sugerir' && !confirm('ATENÇÃO: os 3 requisitos estão marcados, mas o relatório da SIEG NÃO mostra dívida ativa em aberto (' + a.txt + ').\n\nOK = enviar o e-mail como RECOMENDAÇÃO PREVENTIVA (sem afirmar que há impedimento).\nCancelar = não enviar.')) return;
+    const dest = _destinatariosEmpresa(e);
+    if (!dest.para.length) { toast('Nenhum e-mail liberado no cadastro desta empresa.', 'err'); return; }
+    const m = textoEmail(eid, dest), cc = [...dest.cc, 'atendimento@jjrcontabil.com.br'];
+    const url = 'mailto:' + dest.para.join(';') + '?cc=' + encodeURIComponent(cc.join(';')) + '&subject=' + encodeURIComponent(m.assunto) + '&body=' + encodeURIComponent(m.corpo);
+    if (url.length <= 1900) { window.open(url, '_self'); return; }
+    // texto longo demais para o mailto (o Windows corta): baixa um rascunho .eml, que abre no Outlook para revisar e enviar
+    const b64 = s => btoa(unescape(encodeURIComponent(s)));
+    const eml = ['To: ' + dest.para.join(', '), 'Cc: ' + cc.join(', '), 'Subject: =?UTF-8?B?' + b64(m.assunto) + '?=', 'X-Unsent: 1', 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', b64(m.corpo).replace(/.{76}/g, '$&\r\n')].join('\r\n');
+    const l = document.createElement('a'); l.href = URL.createObjectURL(new Blob([eml], { type: 'message/rfc822' })); l.download = 'E-mail pendencias - ' + String(e.nome).replace(/[\\/:*?"<>|]/g, '') + '.eml'; l.click(); setTimeout(() => URL.revokeObjectURL(l.href), 4000);
+    toast('Rascunho baixado: abra o arquivo para revisar e enviar no Outlook.', 'ok');
+  }
+  function incluir(eid) { const d = dados(); if (!d[String(eid)]) { d[String(eid)] = { req: { inscrito: false, naoSuspensa: false, naoGarantida: false }, ev: {}, desde: new Date().toISOString().slice(0, 10) }; salvar(d); corpo(); } }
+  function sugestoesHtml(ids) {
+    const s = (S.emps() || []).filter(e => !ids.includes(String(e.eid)) && analise(e.eid).cod === 'sugerir');
+    if (!s.length) return '';
+    return '<div style="border:1px solid #dc2626;border-radius:8px;padding:8px 12px;margin-bottom:8px;font-size:12.5px"><b style="color:#dc2626">Sugestão: avaliar bloqueio</b> (dívida ativa em aberto no relatório da SIEG; confirme a garantia antes de bloquear): '
+      + s.map(e => '<button class="btn bo bsm" style="margin:3px" onclick="LucImp.incluir(\'' + E(e.eid) + '\')">＋ #' + E(e.eid) + ' ' + E(e.nome) + '</button>').join('') + '</div>';
+  }
   function corpo() {
     const el = document.getElementById('lucImpCorpo'); if (!el) return;
     const { linhas, ids, mkHoje } = linhasAtuais();
     const th = (t, al, tt) => '<th style="padding:6px 6px;background:var(--ink2);color:#fff;font-size:11px;white-space:nowrap;text-align:' + (al || 'center') + '"' + (tt ? ' title="' + E(tt) + '"' : '') + '>' + t + '</th>';
-    let h = '<table style="width:100%;border-collapse:collapse;font-size:12.5px"><thead style="position:sticky;top:0;z-index:2"><tr>'
-      + th('ID') + th('Empresa', 'left') + th('CNPJ', 'left') + REQ.map(([k, n, t]) => th('<span onclick="LucImp.base(\'' + k + '\')" style="cursor:pointer;text-decoration:underline dotted" title="' + E(t) + ' — clique para ver a base legal">' + n + ' 📜</span>', 'center')).join('') + th('3 requisitos') + th('Situação ' + (mkHoje ? mkHoje.slice(5) + '/' + mkHoje.slice(0, 4) : 'hoje'))
+    let h = sugestoesHtml(ids) + '<table style="width:100%;border-collapse:collapse;font-size:12.5px"><thead style="position:sticky;top:0;z-index:2"><tr>'
+      + th('E-mail') + th('ID') + th('Empresa', 'left') + th('CNPJ', 'left') + REQ.map(([k, n, t]) => th('<span onclick="LucImp.base(\'' + k + '\')" style="cursor:pointer;text-decoration:underline dotted" title="' + E(t) + ' — clique para ver a base legal">' + n + ' 📜</span>', 'center')).join('') + th('3 requisitos') + th('Análise (SIEG)', 'left') + th('Situação ' + (mkHoje ? mkHoje.slice(5) + '/' + mkHoje.slice(0, 4) : 'hoje'))
       + MESES.map(m => th(m + '/' + String(ST.ano).slice(2))).join('') + th('') + '</tr><tr>'
-      + fIn('eid', 'ID', 40) + fIn('nome', '🔎 empresa', 160) + fIn('cnpj', 'CNPJ', 90) + REQ.map(([k]) => fSel(k, [['', 'Todos'], ['s', '✔'], ['n', '—']])).join('')
-      + '<th style="background:var(--ink3,#2D3447)"></th>' + fSel('sit', [['', 'Todas'], ['bloq', '🔒 Impedida'], ['lib', '✅ Liberada']])
+      + '<th style="background:var(--ink3,#2D3447)"></th>' + fIn('eid', 'ID', 40) + fIn('nome', '🔎 empresa', 160) + fIn('cnpj', 'CNPJ', 90) + REQ.map(([k]) => fSel(k, [['', 'Todos'], ['s', '✔'], ['n', '—']])).join('')
+      + '<th style="background:var(--ink3,#2D3447)"></th><th style="background:var(--ink3,#2D3447)"></th>' + fSel('sit', [['', 'Todas'], ['bloq', '🔒 Impedida'], ['lib', '✅ Liberada']])
       + MESES.map(() => '<th style="background:var(--ink3,#2D3447)"></th>').join('') + '<th style="background:var(--ink3,#2D3447)"></th></tr></thead><tbody>';
-    if (!linhas.length) h += '<tr><td colspan="' + (8 + 12) + '" style="padding:18px;text-align:center;color:var(--slate)">' + (ids.length ? 'Nenhuma empresa com esses filtros.' : 'Nenhuma empresa incluída ainda. Use “Adicionar empresa” acima.') + '</td></tr>';
+    if (!linhas.length) h += '<tr><td colspan="' + (10 + 12) + '" style="padding:18px;text-align:center;color:var(--slate)">' + (ids.length ? 'Nenhuma empresa com esses filtros.' : 'Nenhuma empresa incluída ainda. Use “Adicionar empresa” acima.') + '</td></tr>';
     linhas.forEach((l, i) => {
       const ok = reqOk(l.r), bg = i % 2 ? 'var(--bg)' : 'var(--white)';
       h += '<tr style="background:' + bg + ';border-bottom:1px solid var(--border)">'
+        + '<td style="padding:5px 6px;text-align:center"><button class="btn bo bsm" onclick="LucImp.email(\'' + l.eid + '\')" title="E-mail ao cliente sobre as pendências e a distribuição de lucros (abre para revisar; nada é enviado sozinho)">📧</button></td>'
         + '<td style="padding:5px 6px;text-align:center"><span class="idtag">' + E(l.eid) + '</span></td>'
         + '<td style="padding:5px 6px;font-weight:600">' + E(l.nome) + '</td>'
         + '<td style="padding:5px 6px;font-family:var(--mono);font-size:11px;white-space:nowrap">' + E(l.cnpj) + '</td>'
         + REQ.map(([k, n, t]) => '<td style="padding:5px 6px;text-align:center" title="' + E(t) + '"><input type="checkbox" ' + ((l.r.req || {})[k] ? 'checked' : '') + ' onchange="LucImp.req(\'' + l.eid + '\',\'' + k + '\',this.checked)" style="width:16px;height:16px;cursor:pointer"></td>').join('')
         + '<td style="padding:5px 6px;text-align:center;font-weight:700;color:' + (ok ? '#dc2626' : 'var(--slate)') + '" title="' + (ok ? 'Os 3 requisitos estão marcados: distribuir lucro gera multa' : 'Faltam requisitos: sem multa pela tese do STF') + '">' + (ok ? '⚠ Sim' : 'Não') + '</td>'
+        + (an => '<td style="padding:5px 6px;font-size:11.5px;min-width:190px;font-weight:600;color:' + (an.cod === 'sugerir' ? '#dc2626' : an.cod === 'preventivo' ? '#d97706' : 'var(--slate)') + '">' + E(an.txt) + '</td>')(analise(l.eid))
         + '<td style="padding:5px 6px;text-align:center;white-space:nowrap;font-weight:700;color:' + (l.hoje ? '#dc2626' : '#16a34a') + '">' + (l.hoje ? '🔒 Impedida' : '✅ Liberada') + '</td>';
       for (let m = 1; m <= 12; m++) {
         const mk = mkDe(ST.ano, m), b = bloqueado(l.eid, mk), ev = (l.r.ev || {})[mk];
@@ -250,7 +305,7 @@
   }
   function irBase(id) { ST.tema = id; const el = document.getElementById('lucImpB_' + id); if (!el) return; document.querySelectorAll('[id^="lucImpB_"]').forEach(x => x.style.boxShadow = x === el ? '0 0 0 2px var(--teal)' : ''); el.scrollIntoView({ block: 'start' }); }
   root.LucImp = {
-    abrir, fechar, render, adicionar, remover, req, mes, base, irBase, excel, pdf, teams,
+    abrir, fechar, render, email, incluir, analise, adicionar, remover, req, mes, base, irBase, excel, pdf, teams,
     voltar: () => { ST.view = 'lista'; render(); window.scrollTo(0, 0); },
     ano: a => { ST.ano = +a; render(); },
     fcol: (k, v, ja) => { ST.fc[k] = v; ST.foco = ja ? '' : k; clearTimeout(root._lucImpF); root._lucImpF = setTimeout(corpo, ja ? 0 : 250); },
