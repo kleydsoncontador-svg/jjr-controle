@@ -93,19 +93,36 @@
     const g = {};
     lista.forEach(l => { const k = String(l.receita || '').trim(); const x = g[k] = g[k] || { pa: [], v: 0 }; if (l.pa && !imp) x.pa.push(l.pa); x.v += Number(l.consolidado != null ? l.consolidado : l.saldo) || 0; });
     const itens = Object.keys(g).map(k => '- ' + k + (g[k].pa.length ? ' (' + g[k].pa.join(', ') + ')' : '') + (g[k].v ? ': R$ ' + brl(g[k].v) : ''));
+    // 03/12/2026: exemplo de multa e o passo a passo para voltar a distribuir
+    const divida = Object.values(g).reduce((s, x) => s + x.v, 0), ex = 20000, multa = divida ? Math.min(ex / 2, divida / 2) : ex / 2;
+    const exemplo = ['EXEMPLO DA MULTA (valores ilustrativos)' + (imp ? '' : ', caso o débito venha a ser inscrito em dívida ativa e permaneça sem suspensão ou garantia') + ':',
+      '- Distribuição de lucros de R$ ' + brl(ex) + (divida ? ', com débito de R$ ' + brl(divida) : '') + ';',
+      '- Multa para a empresa: R$ ' + brl(multa) + ';',
+      '- Multa para quem recebeu os lucros: R$ ' + brl(multa) + ';',
+      '- Regra: 50% do valor distribuído, limitado a 50% do valor total do débito não garantido (Lei 4.357/1964, art. 32, §§ 1º e 2º).'];
+    const passos = ['O QUE FAZER PARA ' + (imp ? 'VOLTAR A DISTRIBUIR LUCROS' : 'DISTRIBUIR LUCROS COM SEGURANÇA') + ' (basta uma das opções, para cada débito):',
+      '1. Pagar o débito à vista, com a guia atualizada;',
+      '2. Parcelar o débito e manter as parcelas em dia (o parcelamento suspende a exigibilidade, art. 151, VI, do CTN);',
+      '3. ' + (imp ? 'Garantir o débito (depósito, fiança bancária, seguro-garantia ou penhora, art. 9º da Lei 6.830/1980) ou obter decisão que suspenda a cobrança.' : 'Caso discuta a cobrança, obter a suspensão da exigibilidade (art. 151 do CTN).'),
+      'Depois, envie-nos o comprovante. Faremos nova consulta fiscal e confirmaremos a liberação antes de qualquer distribuição.'];
     const data = a.verif ? String(a.verif).slice(0, 10).split('-').reverse().join('/') : '';
     const corpo = [dest.saudacao, '', dest.bemEstar, '',
       'Em nosso acompanhamento fiscal da ' + e.nome + (data ? ' (consulta de ' + data + ')' : '') + ', identificamos as seguintes pendências ' + (imp ? 'inscritas em dívida ativa da União:' : 'federais em aberto:'), '',
       ...itens, ...(a.cadin && a.cadin.incluidoEm ? ['', 'Consta também inclusão no CADIN.'] : []), '',
       imp ? 'Pela Lei 4.357/1964 (art. 32) e pela Lei 8.212/1991 (art. 52), conforme a tese do STF na ADI 5.161, a distribuição de lucros por empresa com débito inscrito em dívida ativa, não suspenso e não garantido, sujeita a multa de 50% sobre os valores distribuídos, para a empresa e para quem os recebe, limitada a 50% do débito. Recomendamos suspender a distribuição de lucros até a regularização, o parcelamento ou a garantia do débito.'
         : 'No relatório consultado não identificamos inscrição em dívida ativa que, hoje, atraia a multa por distribuição de lucros (Lei 4.357/1964, art. 32; Lei 8.212/1991, art. 52; STF, ADI 5.161). Contudo, os débitos em aberto podem ser inscritos. Por cautela, aconselhamos suspender a distribuição de lucros até a regularização.',
-      '', 'Podemos ajudar com a emissão das guias ou com o parcelamento. Caso algum item já tenha sido pago, pedimos a gentileza de nos enviar o comprovante.', '', 'Ficamos à disposição.'].join('\r\n');
+      '', ...exemplo, '', ...passos, '', 'Podemos ajudar com a emissão das guias ou com o parcelamento. Caso algum item já tenha sido pago, pedimos a gentileza de nos enviar o comprovante.', '', 'Ficamos à disposição.'].join('\r\n');
     return { assunto: 'JJR - Pendências federais e distribuição de lucros - ' + e.nome, corpo };
   }
   function email(eid) {
     const e = emp(eid), r = dados()[String(eid)], a = analise(eid);
     if (!a.abertas.length) { toast('Não há pendência em aberto no relatório da SIEG desta empresa (' + a.txt + '). Importe o relatório em Irregularidades.', 'err'); return; }
     if (reqOk(r) && a.cod !== 'sugerir' && !confirm('ATENÇÃO: os 3 requisitos estão marcados, mas o relatório da SIEG NÃO mostra dívida ativa em aberto (' + a.txt + ').\n\nOK = enviar o e-mail como RECOMENDAÇÃO PREVENTIVA (sem afirmar que há impedimento).\nCancelar = não enviar.')) return;
+    const dias = a.verif ? Math.floor((Date.now() - new Date(a.verif)) / 864e5) : 999;
+    if (dias > 7 && !confirm('O relatório da SIEG desta empresa tem ' + dias + ' dias. Os valores podem estar desatualizados.
+
+OK = enviar assim mesmo.
+Cancelar = atualizar antes (rodar "SIEG Irregularidades" e importar).')) return;
     const dest = _destinatariosEmpresa(e);
     if (!dest.para.length) { toast('Nenhum e-mail liberado no cadastro desta empresa.', 'err'); return; }
     const m = textoEmail(eid, dest), cc = [...dest.cc, 'atendimento@jjrcontabil.com.br'];
