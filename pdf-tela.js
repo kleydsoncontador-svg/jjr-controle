@@ -1,0 +1,123 @@
+/* PDF de qualquer tela (pedido do usuário 03/12/2026): botão "Gerar PDF" no canto de cada tela que não tem um próprio; gera o PDF do que está
+   visível no módulo aberto (títulos, textos, campos e tabelas, inclusive as linhas fora da rolagem). */
+(function (root) {
+  const TROCAS = { '—': '-', '–': '-', '‘': "'", '’': "'", '“': '"', '”': '"', '•': '-', '…': '...', '→': '>', '←': '<', '✓': 'OK', '✔': 'OK', ' ': ' ', ' ': ' ', '−': '-' };
+  // a fonte padrão do jsPDF só tem Latin-1: troca o equivalente e descarta emojis/ícones
+  const limpar = s => String(s == null ? '' : s).replace(/[^\x09\x0A\x20-\x7E\xA1-\xFF]/g, c => TROCAS[c] || '').replace(/[ \t]+/g, ' ').trim();
+  const BOTAO = 'jjrPdfTela';
+  const PULAR = /^(BUTTON|SCRIPT|STYLE|SVG|IMG|NOSCRIPT|TEMPLATE|CANVAS)$/;
+  const estilo = el => el.ownerDocument.defaultView.getComputedStyle(el);
+  const visivel = el => { const s = estilo(el); return s.display !== 'none' && s.visibility !== 'hidden'; };
+
+  function textoDe(el) {
+    if (el.nodeType === 3) return el.nodeValue;
+    if (el.nodeType !== 1) return '';
+    const tag = el.tagName.toUpperCase();
+    if (PULAR.test(tag) || !visivel(el)) return '';
+    if (tag === 'INPUT') {
+      if (el.type === 'checkbox' || el.type === 'radio') return el.checked ? '[X] ' : '[ ] ';
+      return /^(hidden|button|submit|file|password)$/.test(el.type) ? '' : ' ' + el.value + ' ';
+    }
+    if (tag === 'SELECT') return ' ' + Array.from(el.selectedOptions).map(o => o.text).join(', ') + ' ';
+    if (tag === 'TEXTAREA') return ' ' + el.value + ' ';
+    if (tag === 'BR') return '\n';
+    const t = Array.from(el.childNodes).map(textoDe).join('');
+    return /^(inline|contents)/.test(estilo(el).display) ? t : ' ' + t + ' ';
+  }
+
+  function tabela(tb) {
+    const head = [], body = [];
+    Array.from(tb.rows).forEach(tr => {
+      if (!visivel(tr) || (tr.parentElement !== tb && !visivel(tr.parentElement))) return;
+      const cels = Array.from(tr.cells).filter(visivel).map(td => ({ content: limpar(textoDe(td)), colSpan: td.colSpan || 1, rowSpan: td.rowSpan || 1 }));
+      if (!cels.length) return;
+      const ehCab = tr.parentElement.tagName === 'THEAD' || (!body.length && Array.from(tr.cells).every(c => c.tagName === 'TH'));
+      (ehCab ? head : body).push(cels);
+    });
+    // tira as colunas totalmente vazias (as de botões), quando não há células mescladas
+    const todas = head.concat(body), n = todas.length ? todas[0].length : 0;
+    if (body.length && todas.every(r => r.length === n && r.every(c => c.colSpan === 1 && c.rowSpan === 1))) {
+      const manter = [];
+      for (let i = 0; i < n; i++) if (body.some(r => r[i].content)) manter.push(i);
+      return { head: head.map(r => manter.map(i => r[i])), body: body.map(r => manter.map(i => r[i])) };
+    }
+    return { head, body };
+  }
+
+  // percorre a tela na ordem: devolve [{texto}] e [{tabela}]
+  function coletar(el, saida) {
+    if (el.nodeType === 3) { const t = limpar(el.nodeValue); if (t) saida.push({ texto: t }); return saida; }
+    if (el.nodeType !== 1 || PULAR.test(el.tagName.toUpperCase()) || !visivel(el)) return saida;
+    if (el.tagName === 'TABLE') { const t = tabela(el); if (t.head.length || t.body.length) saida.push({ tabela: t }); return saida; }
+    if (el.tagName === 'IFRAME') { try { coletar(el.contentDocument.body, saida); } catch (e) {} return saida; }
+    const filhos = Array.from(el.children);
+    const temBloco = el.querySelector('table,iframe') || filhos.some(f => !PULAR.test(f.tagName.toUpperCase()) && !/^(INPUT|SELECT|TEXTAREA|BR)$/.test(f.tagName) && !/^(inline|contents|none)/.test(estilo(f).display));
+    // linha curta (ex.: faixa de informações lado a lado) fica numa linha só
+    const linha = !el.querySelector('table,iframe') && /flex|grid/.test(estilo(el).display) && el.getBoundingClientRect().height < 48;
+    if (temBloco && !linha) { Array.from(el.childNodes).forEach(f => coletar(f, saida)); return saida; }
+    textoDe(el).split('\n').map(limpar).filter(Boolean).forEach(t => saida.push({ texto: t }));
+    return saida;
+  }
+
+  function telaAtual() {
+    return Array.from(document.querySelectorAll('main .page')).find(p => visivel(p) && p.getBoundingClientRect().height > 0);
+  }
+
+  function gerar(op) {
+    const avisar = m => (typeof toast === 'function' ? toast(m, 'err') : alert(m));
+    if (!root.jspdf || !root.jspdf.jsPDF) { avisar('Biblioteca de PDF não carregada. Atualize a página (Ctrl+F5).'); return; }
+    const pg = telaAtual();
+    if (!pg) { avisar('Nenhuma tela aberta para gerar o PDF.'); return; }
+    try {
+      const itens = coletar(pg, []);
+      if (!itens.length) { avisar('Esta tela não tem conteúdo para o PDF.'); return; }
+      const menu = document.querySelector('aside .ni.on');
+      const nome = limpar(menu ? textoDe(menu) : '') || 'Tela';
+      const empEl = document.getElementById('gEmpLabel'), emp = empEl && limpar(empEl.textContent) !== 'Selecionar' ? limpar(empEl.textContent) : '';
+      const colunas = Math.max(0, ...itens.map(i => i.tabela ? Math.max(0, ...i.tabela.head.concat(i.tabela.body).map(r => r.reduce((s, c) => s + c.colSpan, 0))) : 0));
+      const doc = new root.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: colunas > 14 ? 'a3' : 'a4' });
+      const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 10;
+      let y = M + 2;
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(15, 118, 110);
+      doc.text('JJR Controle Contábil - ' + nome, M, y); y += 5;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(100);
+      doc.text((emp ? 'Empresa: ' + emp + '  |  ' : '') + 'Gerado em ' + new Date().toLocaleString('pt-BR'), M, y); y += 6;
+      itens.forEach(it => {
+        if (it.texto) {
+          doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(30);
+          doc.splitTextToSize(it.texto, W - 2 * M).forEach(l => { if (y > H - M) { doc.addPage(); y = M + 3; } doc.text(l, M, y); y += 4.2; });
+          return;
+        }
+        doc.autoTable({ head: it.tabela.head, body: it.tabela.body, startY: y, margin: { left: M, right: M, top: M, bottom: M },
+          styles: { fontSize: colunas > 10 ? 6.5 : 8, cellPadding: 1.2, overflow: 'linebreak' }, headStyles: { fillColor: [15, 118, 110], textColor: 255 } });
+        y = doc.lastAutoTable.finalY + 6;
+      });
+      const total = doc.internal.getNumberOfPages();
+      for (let i = 1; i <= total; i++) { doc.setPage(i); doc.setFontSize(7); doc.setTextColor(120); doc.text(i + ' / ' + total, W - M, H - 4, { align: 'right' }); }
+      if (op && op.retornar) return { doc, itens, nome };
+      const hoje = new Date().toLocaleDateString('pt-BR').replace(/\//g, '-');
+      doc.save([nome, emp, hoje].filter(Boolean).join(' - ').replace(/[\\/:*?"<>|]/g, '') + '.pdf');
+    } catch (e) { console.error('PDF da tela', e); avisar('Não foi possível gerar o PDF desta tela: ' + e.message); }
+  }
+
+  // a tela já tem botão próprio de PDF/impressão? (botões de IMPORTAR PDF não contam)
+  const PROPRIO = /(gerar|exportar|baixar|salvar)[^|]{0,20}pdf|^[^a-z]*pdf[^a-z]*$|imprimir/i;
+  function temProprio(raiz) {
+    const achou = Array.from(raiz.querySelectorAll('button,a.btn')).some(b => b.id !== BOTAO && b.getClientRects().length && PROPRIO.test(b.textContent.trim()));
+    return achou || Array.from(raiz.querySelectorAll('iframe')).some(f => { try { return !!f.getClientRects().length && temProprio(f.contentDocument.body); } catch (e) { return false; } });
+  }
+  function posicionar() {
+    const pg = telaAtual(); let b = document.getElementById(BOTAO);
+    if (!pg || pg.id === 'page-home' || temProprio(pg)) { if (b) b.remove(); return; }
+    if (b && b.parentElement === pg) return;
+    if (b) b.remove();
+    b = document.createElement('button'); b.id = BOTAO; b.type = 'button'; b.textContent = '📄 Gerar PDF'; b.title = 'Gerar PDF desta tela';
+    b.style.cssText = 'position:absolute;top:12px;right:20px;z-index:20;background:#0F766E;color:#fff;border:0;border-radius:8px;padding:7px 14px;font-size:12px;font-weight:700;cursor:pointer';
+    b.onclick = () => gerar();
+    if (getComputedStyle(pg).position === 'static') pg.style.position = 'relative';
+    pg.appendChild(b);
+  }
+  setInterval(posicionar, 700); // as telas são redesenhadas por cada módulo
+
+  root.PdfTela = { gerar, posicionar };
+})(window);
