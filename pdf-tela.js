@@ -5,6 +5,7 @@
   // a fonte padrão do jsPDF só tem Latin-1: troca o equivalente e descarta emojis/ícones
   const limpar = s => String(s == null ? '' : s).replace(/[^\x09\x0A\x20-\x7E\xA1-\xFF]/g, c => TROCAS[c] || '').replace(/[ \t]+/g, ' ').trim();
   const BOTAO = 'jjrPdfTela';
+  const VISUAL = 'background:#DC2626;color:#fff;border:0;border-radius:6px;padding:3px 8px;font-size:11px;line-height:1.4;font-weight:700;cursor:pointer;width:auto;min-width:0;height:auto';
   const PULAR = /^(BUTTON|SCRIPT|STYLE|SVG|IMG|NOSCRIPT|TEMPLATE|CANVAS)$/;
   const estilo = el => el.ownerDocument.defaultView.getComputedStyle(el);
   const visivel = el => { const s = estilo(el); return s.display !== 'none' && s.visibility !== 'hidden'; };
@@ -112,11 +113,24 @@
     if (b && b.parentElement === pg) return;
     if (b) b.remove();
     b = document.createElement('button'); b.id = BOTAO; b.type = 'button'; b.textContent = 'PDF'; b.title = 'Gerar PDF desta tela';
-    b.style.cssText = 'position:absolute;top:12px;right:20px;z-index:20;background:#0F766E;color:#fff;border:0;border-radius:6px;padding:3px 8px;font-size:11px;line-height:1.4;font-weight:700;cursor:pointer';
+    b.style.cssText = 'position:absolute;top:12px;right:20px;z-index:20;' + VISUAL;
     b.onclick = () => gerar();
     if (getComputedStyle(pg).position === 'static') pg.style.position = 'relative';
     pg.appendChild(b);
   }
+  // todo botão "Gerar/Exportar/Baixar PDF" do site fica igual: pequeno, vermelho, escrito só PDF
+  const SO_PDF = /^(gerar|exportar|baixar|salvar)?(em)?pdf$/i;
+  function padronizar(raiz) {
+    raiz.querySelectorAll('button,a.btn').forEach(b => {
+      if (b.id === BOTAO || b.dataset.pdfPadrao || !SO_PDF.test(b.textContent.replace(/[^a-z]/gi, ''))) return;
+      b.dataset.pdfPadrao = '1';
+      if (!b.title) b.title = b.textContent.trim();
+      b.textContent = 'PDF';
+      VISUAL.split(';').forEach(p => { const [k, v] = p.split(':'); b.style.setProperty(k, v, 'important'); });
+    });
+    raiz.querySelectorAll('iframe').forEach(f => { try { padronizar(f.contentDocument.body); } catch (e) {} });
+  }
+  setInterval(() => padronizar(document.body), 700);
   setInterval(posicionar, 700); // as telas são redesenhadas por cada módulo
 
   root.PdfTela = { gerar, posicionar };

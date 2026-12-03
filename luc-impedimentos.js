@@ -138,11 +138,10 @@
     const m = textoEmail(eid, dest), cc = [...dest.cc, 'atendimento@jjrcontabil.com.br'];
     const url = 'mailto:' + dest.para.join(';') + '?cc=' + encodeURIComponent(cc.join(';')) + '&subject=' + encodeURIComponent(m.assunto) + '&body=' + encodeURIComponent(m.corpo);
     if (url.length <= 1900) { window.open(url, '_self'); return; }
-    // texto longo demais para o mailto (o Windows corta): baixa um rascunho .eml, que abre no Outlook para revisar e enviar
-    const b64 = s => btoa(unescape(encodeURIComponent(s)));
-    const eml = ['To: ' + dest.para.join(', '), 'Cc: ' + cc.join(', '), 'Subject: =?UTF-8?B?' + b64(m.assunto) + '?=', 'X-Unsent: 1', 'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', b64(m.corpo).replace(/.{76}/g, '$&\r\n')].join('\r\n');
-    const l = document.createElement('a'); l.href = URL.createObjectURL(new Blob([eml], { type: 'message/rfc822' })); l.download = 'E-mail pendencias - ' + String(e.nome).replace(/[\\/:*?"<>|]/g, '') + '.eml'; l.click(); setTimeout(() => URL.revokeObjectURL(l.href), 4000);
-    toast('Rascunho baixado: abra o arquivo para revisar e enviar no Outlook.', 'ok');
+    // texto longo demais para o link (o Windows corta): copia o texto e abre o Outlook já com destinatários e assunto
+    const curto = url.slice(0, url.indexOf('&body='));
+    const abrir = () => { window.open(curto, '_self'); toast('Outlook aberto. Clique no corpo do e-mail e aperte Ctrl+V para colar o texto.', 'ok'); };
+    navigator.clipboard.writeText(m.corpo).then(abrir).catch(() => prompt('Não consegui copiar sozinho. Copie o texto abaixo (Ctrl+C) e clique em OK para abrir o Outlook:', m.corpo) !== null && window.open(curto, '_self'));
   }
   // janela "como o site decide" (geral) ou o resultado de uma empresa
   function explicar(eid) {
