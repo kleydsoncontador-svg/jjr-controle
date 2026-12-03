@@ -1,4 +1,4 @@
-/* PDF de qualquer tela (pedido do usuário 03/12/2026): botão "Gerar PDF" no canto de cada tela que não tem um próprio; gera o PDF do que está
+/* PDF de qualquer tela (pedido do usuário 03/12/2026): botão "PDF" no canto de cada tela que não tem um próprio; gera o PDF do que está
    visível no módulo aberto (títulos, textos, campos e tabelas, inclusive as linhas fora da rolagem). */
 (function (root) {
   const TROCAS = { '—': '-', '–': '-', '‘': "'", '’': "'", '“': '"', '”': '"', '•': '-', '…': '...', '→': '>', '←': '<', '✓': 'OK', '✔': 'OK', ' ': ' ', ' ': ' ', '−': '-' };
@@ -111,8 +111,8 @@
     if (!pg || pg.id === 'page-home' || temProprio(pg)) { if (b) b.remove(); return; }
     if (b && b.parentElement === pg) return;
     if (b) b.remove();
-    b = document.createElement('button'); b.id = BOTAO; b.type = 'button'; b.textContent = '📄 Gerar PDF'; b.title = 'Gerar PDF desta tela';
-    b.style.cssText = 'position:absolute;top:12px;right:20px;z-index:20;background:#0F766E;color:#fff;border:0;border-radius:8px;padding:7px 14px;font-size:12px;font-weight:700;cursor:pointer';
+    b = document.createElement('button'); b.id = BOTAO; b.type = 'button'; b.textContent = 'PDF'; b.title = 'Gerar PDF desta tela';
+    b.style.cssText = 'position:absolute;top:12px;right:20px;z-index:20;background:#0F766E;color:#fff;border:0;border-radius:6px;padding:3px 8px;font-size:11px;line-height:1.4;font-weight:700;cursor:pointer';
     b.onclick = () => gerar();
     if (getComputedStyle(pg).position === 'static') pg.style.position = 'relative';
     pg.appendChild(b);
