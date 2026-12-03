@@ -4,13 +4,16 @@
   const r2 = v => Math.round(v * 100) / 100;
   const BRL = v => lucFmtBRL(Math.abs(v) < 0.005 ? 0 : v);
   const ICONE = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="4" width="14" height="16" rx="1.5" fill="#28A8EA"/><path d="M9 6l7 6 7-6" fill="none" stroke="#fff" stroke-width="1.6"/><rect x="1" y="5.5" width="13" height="13" rx="2" fill="#0F6CBD"/><ellipse cx="7.5" cy="12" rx="3" ry="3.6" fill="none" stroke="#fff" stroke-width="1.8"/></svg>';
+  // só habilita com a bandeirinha marcada (no mês; no Anual, em algum mês)
   function botao(eid, mes) {
+    const ano = lucCurrentAno || '2026';
+    if (mes ? !lucEmpMesConcluido(eid, ano, mes) : !meses(eid, ano, '').length) return '<button type="button" disabled onclick="event.stopPropagation()" title="Marque a bandeirinha do mês para liberar o e-mail" style="background:none;border:0;padding:0;line-height:0;flex-shrink:0;opacity:.25;filter:grayscale(1);cursor:not-allowed">' + ICONE + '</button>';
     return '<button type="button" onclick="event.stopPropagation();LucEmail.enviar(\'' + eid + '\',\'' + (mes || '') + '\')" title="Abrir no Outlook o e-mail de lucros para o cliente" style="background:none;border:0;padding:0;cursor:pointer;line-height:0;flex-shrink:0">' + ICONE + '</button>';
   }
-  // meses somados: os concluídos (bandeirinha) até o mês clicado; o próprio mês clicado entra mesmo sem bandeirinha
+  // meses somados: só os concluídos (bandeirinha) até o mês clicado
   function meses(eid, ano, ate) {
     const l = [];
-    for (let m = 1; m <= (ate ? +ate : 12); m++) { const s = String(m).padStart(2, '0'); if (lucEmpMesConcluido(eid, ano, s) || s === ate) l.push(s); }
+    for (let m = 1; m <= (ate ? +ate : 12); m++) { const s = String(m).padStart(2, '0'); if (lucEmpMesConcluido(eid, ano, s)) l.push(s); }
     return l;
   }
   async function prolabore(eid, ano, ms) {
@@ -46,7 +49,7 @@
     const L = [dest.saudacao, '', dest.bemEstar, '', 'Segue a posição dos lucros da empresa ' + e.nome + ' no período de ' + periodo + ', conforme a nossa contabilidade.', '',
       'RESUMO DA EMPRESA', '  Lucro/prejuízo apurado no período: ' + (lucro < 0 ? '- ' : '') + BRL(Math.abs(lucro)),
       '  Total creditado aos sócios: ' + BRL(T.cred), '  Total pago aos sócios: ' + BRL(T.pag),
-      dif > 0.005 ? '  Lucro ainda não creditado: ' + BRL(dif) : dif < -0.005 ? '  Creditado acima do lucro apurado: ' + BRL(-dif) : '  Todo o lucro apurado foi creditado.',
+      dif > 0.005 ? '  Saldo positivo, a favor (lucro ainda não creditado): ' + BRL(dif) : dif < -0.005 ? '  Saldo negativo, estourado (creditado acima do lucro): ' + BRL(-dif) : '  Todo o lucro apurado foi creditado.',
       fim >= 0 ? '  Saldo total a pagar aos sócios: ' + BRL(fim) : '  Total pago acima do creditado: ' + BRL(-fim), '',
       'POR SÓCIO', ...blocos,
       'COMO LER',
