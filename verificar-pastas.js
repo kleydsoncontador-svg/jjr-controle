@@ -84,13 +84,13 @@
       const dirs={}; for await (const e of clientes.values()){ const m=e.kind==='directory'&&e.name.match(/(\d+)\s*$/); if(m) dirs[Number(m[1])]=e; }
       const {data:contas,error}=await _lancctbFetchTudo(()=>_supaClient.from('agencias_bancarias').select('id,empresa_eid,banco_nome,agencia,conta_corrente'));
       if(error) throw error;
-      const d=new Date(), mesCorrente=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+      const fech=String(S.fechAtual()||''); // obedece o "Fechamento atual" do topo da tela (pedido do dono 03/12/2026)
       const emps=S.emps().filter(e=>eidUnico?String(e.eid)===String(eidUnico):(e.status!=='inativo'));
       const achados=[], faltas=[];
       for(let i=0;i<emps.length;i++){
         const emp=emps[i], chk=S.chk(String(emp.eid)), itens=chk.documentos||[];
         prog.textContent=(i+1)+' de '+emps.length+' — '+emp.nome;
-        const meses=S.meses().filter(m=>m<mesCorrente);
+        const meses=S.meses().filter(m=>m===fech);
         const pend=itens.filter(it=>!it.fimAPartir&&meses.some(m=>!(it.meses||{})[m]));
         if(!pend.length) continue;
         const doCliente=dirs[Number(emp.eid)]?await listar(dirs[Number(emp.eid)],[],1,[]):[];
@@ -100,7 +100,7 @@
           meses.forEach(m=>{ if((it.meses||{})[m]) return; const f=r.arquivos.find(a=>mesDe(a.nome)===m); if(f) achados.push({emp,item:it.nome,info:it.info||'',mes:m,arq:(f.onde?'[Mister] ':f.pastas.join(' / ')+' / ')+f.nome}); });
         });
       }
-      card.querySelector('[data-t]').textContent='📁 Verificação concluída ✓';
+      card.querySelector('[data-t]').textContent='📁 Verificação concluída ✓ ('+brm(fech)+')';
       prog.textContent=achados.length+' caixinha(s) para marcar';
       const ver=card.querySelector('[data-ver]'); ver.style.display='';
       ver.onclick=()=>{ card.remove(); rodando=false; mostrar(janela(''),achados,faltas); };

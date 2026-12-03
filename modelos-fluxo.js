@@ -178,10 +178,14 @@
     const icone = { pag: '📤', rec: '📥', abas: '🗂️', mesma: '↕️', col: '⇆' };
     el.innerHTML = '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:16px">'
       + '<label style="font-size:12.5px;font-weight:600">Empresa (opcional — preenche nome e CNPJ no modelo):</label>'
-      + '<select class="si" id="modFluxoEmp" style="min-width:320px;max-width:100%"><option value="">— Em branco (o cliente preenche) —</option>' + emps.map(e => '<option value="' + E(e.eid) + '">' + E(e.eid + ' - ' + e.nome) + '</option>').join('') + '</select></div>'
+      + '<input class="si" id="modFluxoEmpBusca" list="modFluxoEmpLista" autocomplete="off" placeholder="Digite o nome ou o número da empresa… (vazio = em branco)" style="min-width:380px;max-width:100%" oninput="ModFluxo.buscarEmp(this)" onfocus="this.select()">'
+      + '<datalist id="modFluxoEmpLista">' + emps.map(e => '<option value="' + E(e.eid + ' - ' + e.nome) + '"></option>').join('') + '</datalist>'
+      + '<span id="modFluxoEmpOk" style="font-size:12px;color:var(--slate)"></span>'
+      + '<select class="si" id="modFluxoEmp" style="display:none"><option value="">— Em branco (o cliente preenche) —</option>' + emps.map(e => '<option value="' + E(e.eid) + '">' + E(e.eid + ' - ' + e.nome) + '</option>').join('') + '</select></div>'
       + '<div style="display:flex;align-items:center;gap:12px;margin:4px 0 10px;flex-wrap:wrap"><span style="font-size:13px;font-weight:700">Fluxo de Caixa</span>'
       + '<label style="display:flex;gap:6px;align-items:center;font-size:12.5px;cursor:pointer"><input type="checkbox" id="modFluxoTodos" onchange="ModFluxo.marcarTodos(this.checked)" style="cursor:pointer"> Selecionar todos</label>'
-      + '<button class="action-btn action-btn-excel" id="modFluxoBaixarSel" style="display:none" onclick="ModFluxo.baixarSelecionados(this)">📥 Baixar selecionados</button></div>'
+      + '<button class="action-btn action-btn-excel" id="modFluxoBaixarSel" style="display:none" onclick="ModFluxo.baixarSelecionados(this)">📥 Baixar selecionados</button>'
+      + '<button class="action-btn" style="background:#0F6CBD;color:#fff" onclick="ModFluxo.email()" title="Escolha a empresa e gere o e-mail pronto, com os modelos em anexo">📧 E-mail ao cliente</button></div>'
       + '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px">'
       + ORDEM.map(k => { const V = VARIANTES[k]; return '<div style="background:var(--white);border:1px solid var(--border);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:8px">'
         + '<div style="display:flex;gap:8px;align-items:flex-start"><span style="font-size:20px">' + icone[k] + '</span><b style="font-size:13.5px;flex:1">' + E(V.nome) + '</b><input type="checkbox" class="modFluxoSel" value="' + k + '" title="Selecionar para baixar junto" onchange="ModFluxo.atualizarSel()" style="width:17px;height:17px;cursor:pointer;flex-shrink:0"></div>'
@@ -193,6 +197,7 @@
       + '<div style="font-size:12px;color:var(--slate);margin-top:16px;line-height:1.5">Todos os modelos têm o cabeçalho da JJR, data inicial e final, banco (opcional), saldo inicial e a indicação de como as saídas foram digitadas. '
       + 'A lista de tipos é a mesma dos Pontos de Atenção; o cliente também pode digitar um tipo novo ou um fornecedor/cliente novo, e eles passam a aparecer na lista das próximas linhas. '
       + 'Quando o cliente devolver, anexe o arquivo em <b>Lançamentos Contábeis → Fluxo de Caixa</b>: o site reconhece o modelo sozinho.</div>';
+    secoes(el);
   }
 
   // ── leitura do modelo devolvido (SheetJS) → mesmo formato do Fluxo por banco (_fxmb)
@@ -249,6 +254,123 @@
     });
     return { resumo, registros, arquivo: nomeArquivo, jjr: true };
   }
+  // 03/12/2026 (pedido do dono): e-mail ao cliente sobre o Fluxo de Caixa, com os modelos anexados
+  const EXPLICA = {
+    pag: 'indicado quando a contabilidade precisa detalhar apenas as saídas do banco (pagamentos).',
+    rec: 'indicado quando é preciso detalhar apenas as entradas do banco (recebimentos).',
+    abas: 'pagamentos em uma aba e recebimentos em outra, com o saldo do dia somando as duas.',
+    mesma: 'uma única coluna de valor: entradas positivas e saídas com sinal de menos.',
+    col: 'uma coluna para o valor de saída e outra para o valor de entrada, lado a lado.'
+  };
+  function textoEmail(jaEnvia, chaves, dest, emp) {
+    const importancia = 'Por que isso é importante:\n'
+      + '» A escrituração contábil precisa corresponder à documentação das operações (Código Civil, art. 1.179, e ITG 2000 (R1), do Conselho Federal de Contabilidade).\n'
+      + '» A informação contábil deve representar fielmente o que de fato ocorreu (CPC 00 (R2), Estrutura Conceitual).\n'
+      + '» A Demonstração dos Fluxos de Caixa separa os movimentos em atividades operacionais, de investimento e de financiamento (CPC 03), o que depende de saber a natureza de cada pagamento e recebimento.\n'
+      + '» Com a identificação correta, evitamos lançamentos em contas "a classificar", reduzimos perguntas posteriores e entregamos demonstrações mais confiáveis para as suas decisões, para bancos e para eventual fiscalização.';
+    const precisa = 'Para classificar corretamente, precisamos, em cada movimentação: data, histórico do banco, fornecedor ou cliente (com CNPJ/CPF), número da nota fiscal quando houver, valor, tipo de gasto ou de recebimento, indicação do que for particular de sócio ou de terceiros e uma descrição do que se trata.';
+    const lista = 'Modelos em anexo:\n' + chaves.map((k, i) => (i + 1) + '. ' + VARIANTES[k].nome + ': ' + EXPLICA[k]).join('\n') + '\nEm todos eles há o saldo inicial e o cálculo automático do saldo, para conferência com o extrato. Basta escolher o que melhor se adapta à sua rotina.';
+    const abre = jaEnvia
+      ? 'Queremos, em primeiro lugar, agradecer pelo fluxo de caixa que vocês já nos enviam. Ele é muito importante para a contabilidade da ' + emp.nome + ' e faz diferença na qualidade do trabalho.'
+      : 'Gostaríamos de convidar a ' + emp.nome + ' a nos enviar mensalmente o fluxo de caixa. Ele é a ponte entre o extrato bancário, que mostra quanto entrou e saiu, e a contabilidade, que precisa saber do que se trata cada valor.';
+    const ponte = jaEnvia
+      ? 'Porém, o formato atual ainda não contempla de forma completa todas as informações de que precisamos para a classificação contábil.\n\n' + precisa
+      : precisa;
+    const fim = jaEnvia
+      ? 'Se preferir, você pode continuar aproveitando a sua planilha: copie e cole as informações dela no nosso modelo e complete apenas as colunas que faltarem.'
+      : 'Se vocês já têm algum controle próprio ou relatório do sistema financeiro, podem aproveitá-lo: copiem e colem as informações no modelo e completem o que faltar.';
+    return [dest.saudacao, dest.bemEstar, abre, importancia, ponte, lista, fim, 'Ficamos à disposição para ajudar no preenchimento e tirar qualquer dúvida.'].join('\n\n');
+  }
+  function email() {
+    const { eid, emp } = empSel();
+    if (!emp) { alert('Escolha primeiro a empresa no campo ao lado.'); return; }
+    const dest = _destinatariosEmpresa(emp);
+    if (!dest.para.length) { alert('Esta empresa não tem e-mail liberado no Cadastro de Empresas.'); return; }
+    const marcados = [...document.querySelectorAll('.modFluxoSel:checked')].map(c => c.value);
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
+    ov.innerHTML = '<div style="background:var(--white);color:var(--ink);border-radius:10px;max-width:520px;width:100%;max-height:88vh;overflow:auto;padding:18px 20px;font-size:13px">'
+      + '<div style="font-size:15px;font-weight:700;margin-bottom:10px">📧 E-mail — ' + E(emp.nome) + '</div>'
+      + '<label style="display:block;margin-bottom:5px;cursor:pointer"><input type="radio" name="mfJa" value="1"> O cliente <b>já envia</b> fluxo de caixa</label>'
+      + '<label style="display:block;margin-bottom:12px;cursor:pointer"><input type="radio" name="mfJa" value="0"> O cliente <b>não envia</b> fluxo de caixa</label>'
+      + '<div style="font-weight:700;margin-bottom:4px">Modelos em anexo</div>'
+      + ORDEM.map(k => '<label style="display:block;padding:2px 0;cursor:pointer"><input type="checkbox" class="mfAnx" value="' + k + '"' + (!marcados.length || marcados.includes(k) ? ' checked' : '') + '> ' + E(VARIANTES[k].nome) + '</label>').join('')
+      + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn bo" data-a="x">Cancelar</button><button class="btn bp" data-a="ok">Gerar e-mail</button></div></div>';
+    document.body.appendChild(ov);
+    ov.querySelector('[data-a=x]').onclick = () => ov.remove();
+    ov.querySelector('[data-a=ok]').onclick = async ev => {
+      const ja = ov.querySelector('input[name=mfJa]:checked'), chaves = [...ov.querySelectorAll('.mfAnx:checked')].map(c => c.value);
+      if (!ja) { alert('Marque se o cliente já envia ou não o fluxo de caixa.'); return; }
+      if (!chaves.length) { alert('Marque pelo menos um modelo.'); return; }
+      ev.target.disabled = true;
+      try {
+        await CobEmail.emlComExtras({ para: dest.para, cc: [...dest.cc, 'atendimento@jjrcontabil.com.br'], assunto: 'Fluxo de Caixa para a contabilidade - ' + emp.nome, corpo: textoEmail(ja.value === '1', chaves, dest, emp),
+          extras: async () => { const out = []; for (const k of chaves) { const { wb } = await montar(k, eid); out.push({ nome: 'Modelo Fluxo de Caixa - ' + VARIANTES[k].nome + nomeLimpo(emp) + '.xlsx', buf: await wb.xlsx.writeBuffer() }); } return out; } });
+        ov.remove();
+      } catch (e) { console.error(e); alert('Erro ao gerar o e-mail: ' + (e.message || e)); ev.target.disabled = false; }
+    };
+  }
+  // 03/12/2026: Estoque e Documentos bancários também com Selecionar todos / Baixar selecionados / E-mail
+  const SECOES = {
+    est: { titulo: 'Estoque (CPC 16)', modulo: () => root.ModEstoque, nome: id => root.ModEstoque.MODELOS[id].nome, assunto: 'Controle de Estoque para a contabilidade',
+      texto: 'Para que o estoque e o custo das mercadorias sejam registrados corretamente, conforme o CPC 16 (Estoques), precisamos receber as informações de estoque da empresa no formato dos modelos em anexo.\n\nCom elas conseguimos apurar o custo das vendas, conferir o saldo final do estoque e apresentar um resultado fiel. Se o seu sistema já emite esses relatórios, os modelos servem de referência para as colunas necessárias.' },
+    banc: { titulo: 'Documentos bancários e financeiros', modulo: () => root.ModBanc, nome: id => { const m = root.ModBanc.CATALOGO.find(x => x.id === id); return m ? root.ModBanc.nomeExibido(m) : id; }, assunto: 'Documentos bancários para a contabilidade',
+      texto: 'Para a conciliação contábil, precisamos dos documentos bancários e financeiros exatamente nos formatos dos exemplos em anexo.\n\nCada anexo mostra qual relatório ou comprovante deve ser baixado no banco. Documentos em outro formato podem não trazer as informações necessárias para a classificação.' }
+  };
+  const marcadosSec = k => [...document.querySelectorAll('.secSel[data-sec="' + k + '"]:checked')].map(c => c.value);
+  function secoes(el) {
+    const caixa = (sec, id, alvo) => { const c = document.createElement('input'); c.type = 'checkbox'; c.className = 'secSel'; c.dataset.sec = sec; c.value = id; c.title = 'Selecionar'; c.style.cssText = 'width:17px;height:17px;cursor:pointer;flex-shrink:0;margin-left:auto'; c.onchange = () => atualizarSec(sec); alvo.appendChild(c); };
+    el.querySelectorAll('button[onclick^="ModEstoque.gerar("]').forEach(b => caixa('est', b.getAttribute('onclick').split("'")[1], b.parentElement.firstElementChild));
+    el.querySelectorAll('[data-mb]').forEach(a => caixa('banc', a.dataset.mb, a.parentElement.firstElementChild));
+    Object.keys(SECOES).forEach(k => {
+      const t = [...el.children].find(d => d.textContent === SECOES[k].titulo); if (!t) return;
+      const barra = document.createElement('span'); barra.style.cssText = 'display:inline-flex;gap:12px;align-items:center;flex-wrap:wrap;margin-left:12px;font-weight:400';
+      barra.innerHTML = '<label style="display:flex;gap:6px;align-items:center;font-size:12.5px;cursor:pointer"><input type="checkbox" data-todos="' + k + '" style="cursor:pointer"> Selecionar todos</label>'
+        + '<button class="action-btn action-btn-excel" data-baixar="' + k + '" style="display:none">📥 Baixar selecionados</button>'
+        + '<button class="action-btn" data-email="' + k + '" style="background:#0F6CBD;color:#fff">📧 E-mail ao cliente</button>';
+      t.appendChild(barra);
+      barra.querySelector('[data-todos]').onchange = ev => { el.querySelectorAll('.secSel[data-sec="' + k + '"]').forEach(c => { c.checked = ev.target.checked; }); atualizarSec(k); };
+      barra.querySelector('[data-baixar]').onclick = ev => baixarSec(k, ev.target);
+      barra.querySelector('[data-email]').onclick = ev => emailSec(k, ev.target);
+    });
+  }
+  function atualizarSec(k) {
+    const n = marcadosSec(k).length, tot = document.querySelectorAll('.secSel[data-sec="' + k + '"]').length;
+    const b = document.querySelector('[data-baixar="' + k + '"]'); if (b) { b.style.display = n ? '' : 'none'; b.textContent = '📥 Baixar selecionados (' + n + ')'; }
+    const t = document.querySelector('[data-todos="' + k + '"]'); if (t) t.checked = n === tot && tot > 0;
+  }
+  async function arquivosSec(k, ids) { const out = []; for (const id of ids) out.push(await SECOES[k].modulo().arquivo(id)); return out; }
+  async function baixarSec(k, btn) {
+    const ids = marcadosSec(k); if (!ids.length) return;
+    btn.disabled = true;
+    try {
+      const fs = await arquivosSec(k, ids);
+      if (fs.length === 1) { baixarBlob(new Blob([fs[0].buf]), fs[0].nome); return; }
+      const zip = new JSZip(); fs.forEach((f, i) => zip.file(zip.file(f.nome) ? (i + 1) + ' - ' + f.nome : f.nome, f.buf));
+      baixarBlob(await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' }), 'Modelos ' + SECOES[k].titulo + nomeLimpo(empSel().emp) + '.zip');
+    } catch (e) { console.error(e); alert('Erro ao baixar: ' + (e.message || e)); } finally { btn.disabled = false; }
+  }
+  async function emailSec(k, btn) {
+    const { emp } = empSel(), S1 = SECOES[k], ids = marcadosSec(k);
+    if (!emp) { alert('Escolha primeiro a empresa no campo no topo da tela.'); return; }
+    if (!ids.length) { alert('Marque os modelos que vão no e-mail (ou "Selecionar todos").'); return; }
+    const dest = _destinatariosEmpresa(emp);
+    if (!dest.para.length) { alert('Esta empresa não tem e-mail liberado no Cadastro de Empresas.'); return; }
+    btn.disabled = true;
+    try {
+      const corpo = [dest.saudacao, dest.bemEstar, S1.texto, 'Modelos em anexo:\n' + ids.map((id, i) => (i + 1) + '. ' + S1.nome(id)).join('\n'), 'Ficamos à disposição para tirar qualquer dúvida.'].join('\n\n');
+      await CobEmail.emlComExtras({ para: dest.para, cc: [...dest.cc, 'atendimento@jjrcontabil.com.br'], assunto: S1.assunto + ' - ' + emp.nome, corpo, extras: () => arquivosSec(k, ids) });
+    } catch (e) { console.error(e); alert('Erro ao gerar o e-mail: ' + (e.message || e)); } finally { btn.disabled = false; }
+  }
+  // campo de empresa com sugestões: o select escondido continua guardando o código usado pelo resto da tela
+  function buscarEmp(inp) {
+    const sel = document.getElementById('modFluxoEmp'), q = norm(inp.value);
+    const ops = [...sel.options].filter(o => o.value);
+    let o = ops.find(x => norm(x.textContent) === q) || ops.find(x => x.value === q);
+    if (!o && q) { const parc = ops.filter(x => norm(x.textContent).includes(q)); if (parc.length === 1) o = parc[0]; }
+    sel.value = o ? o.value : '';
+    const st = document.getElementById('modFluxoEmpOk'); if (st) st.textContent = o ? '✓ ' + o.textContent : (q ? 'Escolha uma das sugestões' : '');
+  }
   function atualizarSel() {
     const sel = [...document.querySelectorAll('.modFluxoSel:checked')].map(c => c.value), todos = document.querySelectorAll('.modFluxoSel').length;
     const b = document.getElementById('modFluxoBaixarSel'); if (b) { b.style.display = sel.length ? '' : 'none'; b.textContent = '📥 Baixar selecionados (' + sel.length + ')'; }
@@ -271,5 +393,5 @@
       toast(sel.length + ' modelos baixados em um arquivo ZIP: ' + nomeZip, 'ok');
     } finally { if (btn) { btn.disabled = false; if (txt) btn.textContent = txt; } }
   }
-  root.ModFluxo = { atualizarSel, marcarTodos, baixarSelecionados, gerar, montar, render, ehModelo, lerWorkbook, VARIANTES };
+  root.ModFluxo = { buscarEmp, email, textoEmail, atualizarSel, marcarTodos, baixarSelecionados, gerar, montar, render, ehModelo, lerWorkbook, VARIANTES };
 })(window);

@@ -31,7 +31,7 @@
           + '<div style="display:flex;gap:8px;align-items:flex-start"><span style="font-size:20px">🏦</span><b style="font-size:13.5px;flex:1">' + E(nomeExibido(m)) + '' + '</b>'
           + (typeof isAdmin === 'function' && isAdmin(currentUser) ? '<button class="btn bo bsm" title="Editar o nome deste modelo" style="padding:1px 7px" onclick="ModBanc.renomear(\'' + m.id + '\')">✏️</button><button class="btn bo bsm" title="Excluir este modelo" style="padding:1px 7px;color:#dc2626;border-color:#dc2626" onclick="ModBanc.excluir(\'' + m.id + '\')">🗑️</button>' : '') + '</div>'
           + '<div style="flex:1"></div>' // 29/11/2026: sem descrição nem 'modelo:' no cartão (pedido do usuário)
-          + '<a class="action-btn action-btn-pdf" href="' + url(m) + '" download="' + E(String(nomeExibido(m)).replace(/[\/:*?"<>|]/g, '')) + m.arquivo.slice(m.arquivo.lastIndexOf('.')) + '" style="text-align:center;text-decoration:none">⬇ Baixar modelo</a>'
+          + '<a class="action-btn action-btn-pdf" data-mb="' + E(m.id) + '" href="' + url(m) + '" download="' + E(String(nomeExibido(m)).replace(/[\/:*?"<>|]/g, '')) + m.arquivo.slice(m.arquivo.lastIndexOf('.')) + '" style="text-align:center;text-decoration:none">⬇ Baixar modelo</a>'
           + (function () { const n = itensDoModelo(m.id); return '<div style="font-size:11.5px;color:var(--slate)">' + (n.length ? '🔗 Ligado a: ' + n.map(E).join('; ') : 'Ainda não ligado a nenhum item da Listagem') + '</div>'
             + (typeof isAdmin === 'function' && isAdmin(currentUser) ? '<button class="btn bo bsm" onclick="ModBanc.ligarItens(\'' + m.id + '\')">🔗 Ligar a itens da Listagem</button>' : ''); })()
           + '</div>').join('')
