@@ -126,7 +126,8 @@
       b.dataset.pdfPadrao = '1';
       if (!b.title) b.title = b.textContent.trim();
       b.textContent = 'PDF';
-      VISUAL.split(';').forEach(p => { const [k, v] = p.split(':'); b.style.setProperty(k, v, 'important'); });
+      // mantém a altura dos botões vizinhos; só fica vermelho e estreito
+      [['background', '#DC2626'], ['color', '#fff'], ['border-color', '#DC2626'], ['width', 'auto'], ['min-width', '0'], ['padding-left', '10px'], ['padding-right', '10px']].forEach(([k, v]) => b.style.setProperty(k, v, 'important'));
     });
     raiz.querySelectorAll('iframe').forEach(f => { try { padronizar(f.contentDocument.body); } catch (e) {} });
   }
