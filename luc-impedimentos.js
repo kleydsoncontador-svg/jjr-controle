@@ -119,10 +119,7 @@
     if (!a.abertas.length) { toast('Não há pendência em aberto no relatório da SIEG desta empresa (' + a.txt + '). Importe o relatório em Irregularidades.', 'err'); return; }
     if (reqOk(r) && a.cod !== 'sugerir' && !confirm('ATENÇÃO: os 3 requisitos estão marcados, mas o relatório da SIEG NÃO mostra dívida ativa em aberto (' + a.txt + ').\n\nOK = enviar o e-mail como RECOMENDAÇÃO PREVENTIVA (sem afirmar que há impedimento).\nCancelar = não enviar.')) return;
     const dias = a.verif ? Math.floor((Date.now() - new Date(a.verif)) / 864e5) : 999;
-    if (dias > 7 && !confirm('O relatório da SIEG desta empresa tem ' + dias + ' dias. Os valores podem estar desatualizados.
-
-OK = enviar assim mesmo.
-Cancelar = atualizar antes (rodar "SIEG Irregularidades" e importar).')) return;
+    if (dias > 7 && !confirm('O relatório da SIEG desta empresa tem ' + dias + ' dias. Os valores podem estar desatualizados.\n\nOK = enviar assim mesmo.\nCancelar = atualizar antes (rodar SIEG Irregularidades e importar).')) return;
     const dest = _destinatariosEmpresa(e);
     if (!dest.para.length) { toast('Nenhum e-mail liberado no cadastro desta empresa.', 'err'); return; }
     const m = textoEmail(eid, dest), cc = [...dest.cc, 'atendimento@jjrcontabil.com.br'];
