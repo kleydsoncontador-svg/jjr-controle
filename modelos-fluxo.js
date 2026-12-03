@@ -178,8 +178,9 @@
     const icone = { pag: '📤', rec: '📥', abas: '🗂️', mesma: '↕️', col: '⇆' };
     el.innerHTML = '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:16px">'
       + '<label style="font-size:12.5px;font-weight:600">Empresa (opcional — preenche nome e CNPJ no modelo):</label>'
-      + '<input class="si" id="modFluxoEmpBusca" list="modFluxoEmpLista" autocomplete="off" placeholder="Digite o nome ou o número da empresa… (vazio = em branco)" style="min-width:380px;max-width:100%" oninput="ModFluxo.buscarEmp(this)" onfocus="this.select()">'
-      + '<datalist id="modFluxoEmpLista">' + emps.map(e => '<option value="' + E(e.eid + ' - ' + e.nome) + '"></option>').join('') + '</datalist>'
+      + '<span style="position:relative;display:inline-block;max-width:100%"><input class="si" id="modFluxoEmpBusca" autocomplete="off" placeholder="Digite o nome ou o número da empresa… (vazio = em branco)" style="width:420px;max-width:100%" oninput="ModFluxo.buscarEmp(this)" onfocus="this.select();ModFluxo.listaEmp(true)" onclick="ModFluxo.listaEmp(true)" onkeydown="ModFluxo.teclaEmp(event)" onblur="setTimeout(function(){ModFluxo.fecharEmp()},200)">'
+      + '<style>.mfOpc:hover{background:var(--bg)}</style><div id="modFluxoEmpLista" style="display:none;position:absolute;left:0;top:100%;margin-top:3px;width:100%;max-height:260px;overflow-y:auto;background:var(--white);color:var(--ink);border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.35);z-index:50;font-size:12.5px"></div></span>'
+      + '<button class="btn bo bsm" onclick="ModFluxo.limparEmp()" title="Tirar a empresa selecionada">✕ Limpar</button>'
       + '<span id="modFluxoEmpOk" style="font-size:12px;color:var(--slate)"></span>'
       + '<select class="si" id="modFluxoEmp" style="display:none"><option value="">— Em branco (o cliente preenche) —</option>' + emps.map(e => '<option value="' + E(e.eid) + '">' + E(e.eid + ' - ' + e.nome) + '</option>').join('') + '</select></div>'
       + '<div style="display:flex;align-items:center;gap:12px;margin:4px 0 10px;flex-wrap:wrap"><span style="font-size:13px;font-weight:700">Fluxo de Caixa</span>'
@@ -363,13 +364,30 @@
     } catch (e) { console.error(e); alert('Erro ao gerar o e-mail: ' + (e.message || e)); } finally { btn.disabled = false; }
   }
   // campo de empresa com sugestões: o select escondido continua guardando o código usado pelo resto da tela
-  function buscarEmp(inp) {
-    const sel = document.getElementById('modFluxoEmp'), q = norm(inp.value);
-    const ops = [...sel.options].filter(o => o.value);
-    let o = ops.find(x => norm(x.textContent) === q) || ops.find(x => x.value === q);
-    if (!o && q) { const parc = ops.filter(x => norm(x.textContent).includes(q)); if (parc.length === 1) o = parc[0]; }
-    sel.value = o ? o.value : '';
-    const st = document.getElementById('modFluxoEmpOk'); if (st) st.textContent = o ? '✓ ' + o.textContent : (q ? 'Escolha uma das sugestões' : '');
+  const opsEmp = () => [...document.getElementById('modFluxoEmp').options].filter(o => o.value);
+  function marcarEmp(o) {
+    document.getElementById('modFluxoEmp').value = o ? o.value : '';
+    const st = document.getElementById('modFluxoEmpOk'); if (st) st.textContent = o ? '✓ selecionada' : '';
+  }
+  // abre a lista; com o campo já preenchido por uma escolha, mostra todas de novo
+  function listaEmp(todas) {
+    const box = document.getElementById('modFluxoEmpLista'), inp = document.getElementById('modFluxoEmpBusca'); if (!box || !inp) return;
+    const q = todas && document.getElementById('modFluxoEmp').value ? '' : norm(inp.value);
+    const L = opsEmp().filter(o => !q || norm(o.textContent).includes(q));
+    box.innerHTML = L.length ? L.map(o => '<div data-v="' + E(o.value) + '" style="padding:6px 10px;cursor:pointer;border-bottom:1px solid var(--border)" class="mfOpc">' + E(o.textContent) + '</div>').join('') : '<div style="padding:8px 10px;color:var(--slate)">Nenhuma empresa com esse texto</div>';
+    box.querySelectorAll('[data-v]').forEach(d => { d.onmousedown = ev => { ev.preventDefault(); escolherEmp(d.dataset.v); }; });
+    box.style.display = 'block';
+  }
+  function escolherEmp(v) {
+    const o = opsEmp().find(x => x.value === v); if (!o) return;
+    document.getElementById('modFluxoEmpBusca').value = o.textContent; marcarEmp(o); fecharEmp();
+  }
+  function limparEmp() { document.getElementById('modFluxoEmpBusca').value = ''; marcarEmp(null); fecharEmp(); }
+  function fecharEmp() { const box = document.getElementById('modFluxoEmpLista'); if (box) box.style.display = 'none'; }
+  function buscarEmp(inp) { marcarEmp(opsEmp().find(x => norm(x.textContent) === norm(inp.value)) || null); listaEmp(false); }
+  function teclaEmp(ev) {
+    if (ev.key === 'Escape') fecharEmp();
+    if (ev.key === 'Enter') { const d = document.querySelector('#modFluxoEmpLista [data-v]'); if (d) escolherEmp(d.dataset.v); ev.preventDefault(); }
   }
   function atualizarSel() {
     const sel = [...document.querySelectorAll('.modFluxoSel:checked')].map(c => c.value), todos = document.querySelectorAll('.modFluxoSel').length;
@@ -393,5 +411,5 @@
       toast(sel.length + ' modelos baixados em um arquivo ZIP: ' + nomeZip, 'ok');
     } finally { if (btn) { btn.disabled = false; if (txt) btn.textContent = txt; } }
   }
-  root.ModFluxo = { buscarEmp, email, textoEmail, atualizarSel, marcarTodos, baixarSelecionados, gerar, montar, render, ehModelo, lerWorkbook, VARIANTES };
+  root.ModFluxo = { limparEmp, buscarEmp, listaEmp, fecharEmp, teclaEmp, email, textoEmail, atualizarSel, marcarTodos, baixarSelecionados, gerar, montar, render, ehModelo, lerWorkbook, VARIANTES };
 })(window);
