@@ -57,11 +57,15 @@
       '- Pagamentos são as saídas bancárias que identificamos para o sócio; eles abatem (compensam) o valor creditado.',
       '- Saldo a pagar é o que ainda pode ser transferido ao sócio.',
       '- Pago a maior é o que saiu da empresa além do que foi creditado.'];
-    if (excesso || dif < -0.005) L.push('', 'CUIDADO COM A DIFERENÇA',
-      'O valor pago ou creditado além do lucro disponível não tem, por si só, a isenção da distribuição de lucros. Se não for ajustado, pode ser tratado como remuneração (pró-labore), com IRRF e INSS, como empréstimo ao sócio, com IOF, ou como rendimento tributável.',
-      'O ajuste pode ser feito com a devolução do valor à empresa ou com a compensação em lucros futuros. Caso prefira manter como está, nos avise para avaliarmos juntos a tributação.');
+    if (excesso || dif < -0.005) L.push('', 'ATENÇÃO COM A DIFERENÇA',
+      'A isenção do art. 10 da Lei 9.249/1995 alcança lucros e dividendos calculados sobre resultados apurados pela empresa. O que for pago ou creditado sem lucro que o suporte não deve ser tratado automaticamente como lucro isento: é preciso definir a natureza do valor, e pode haver tributação.',
+      'Antes de concluir, verificamos se há lucros ou reservas de períodos anteriores que cubram a diferença. Se não houver, avaliamos com você o ajuste (por exemplo, devolução à empresa) ou o tratamento tributário cabível.');
     if (!temPL) L.push('', 'Quando há pró-labore na folha, sempre que possível descontamos o valor do mês dos pagamentos feitos ao sócio antes de considerar o restante como lucro.');
-    L.push('', 'LEMBRETE: desde 2026, lucros pagos acima de R$ 50.000,00 no mês, pela mesma empresa à mesma pessoa física, têm IRRF de 10% (Lei 15.270/2025).');
+    L.push('', 'IMPOSTO DE RENDA SOBRE LUCROS (regras a partir de 2026)',
+      '- Regra geral: os lucros apurados pela empresa seguem sem retenção para a pessoa física residente no Brasil, observadas as exceções abaixo (art. 10 da Lei 9.249/1995, com a redação da Lei 15.270/2025).',
+      '- Retenção mensal: quando a mesma empresa paga ou credita à mesma pessoa física mais de R$ 50.000,00 no mesmo mês, há retenção de 10% sobre o TOTAL do mês, e não só sobre o que passar de R$ 50.000,00, sem deduções. Vários pagamentos no mês são somados (art. 6º-A da Lei 9.250/1995).',
+      '- Lucros apurados até 2025: ficam fora dessa retenção se a distribuição foi aprovada até 31/12/2025 e o pagamento seguir o que foi aprovado.',
+      '- Imposto mínimo anual: quem tiver rendimentos acima de R$ 600.000,00 no ano pode ter imposto complementar na declaração, a partir do exercício de 2027 (art. 16-A da Lei 9.250/1995).');
     if (root.LucImp && ms.some(m => LucImp.bloqueado(eid, ano, m))) L.push('', 'IMPORTANTE: a distribuição de lucros desta empresa está pausada por pendência em dívida ativa. Não faça novas retiradas a título de lucro até a regularização.');
     L.push('', 'Se algum pagamento não foi lucro (reembolso, empréstimo ou outra natureza), ou se faltar alguma saída, nos informe para ajustarmos.', '', 'Ficamos à disposição.');
     return { assunto: 'JJR - Lucros e dividendos - ' + e.nome + ' - ' + periodo, corpo: L.join('\r\n') };
