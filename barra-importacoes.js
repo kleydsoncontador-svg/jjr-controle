@@ -7,13 +7,16 @@
    Guardado em dados_app, chave "barra_importacoes": { "<tarefa>|AAAA-MM-DD": { em, por } } (AAAA-MM-DD = data do aviso).
    App instalado (PWA): com a barra de título escondida (Window Controls Overlay), a faixa aparece DENTRO da barra verde do
    topo da janela; no navegador comum aparece como uma faixa dourada no topo da página, só quando há pendência. */
+/* 03/12/2026 (pedido do usuário): a faixa dourada do topo SAIU. Os avisos agora são lembretes fixos, em amarelo,
+   no calendário de Lembretes (lembretes.js), no dia exato, sempre referentes ao mês anterior. */
 (function (root) {
   const INICIO = '2026-12-01';
   const CHAVE = 'barra_importacoes';
   // dias do mês em que cada aviso aparece (de novo). UneCont tem 2 datas — a 2ª é configurável aqui.
   const TAREFAS = [
-    { id: 'nf', rotulo: 'Importar NF de todas as empresas', dias: [1], abrir: () => root.abrirLancctbImportarMesTodasModal && root.abrirLancctbImportarMesTodasModal() },
-    { id: 'une', rotulo: 'Importar UneCont', dias: [1], abrir: () => root.abrirLancctbUnecontModal && root.abrirLancctbUnecontModal() },
+    { id: 'nf', rotulo: 'Importar NF de todas as empresas', dias: [2], abrir: () => root.abrirLancctbImportarMesTodasModal && root.abrirLancctbImportarMesTodasModal() },
+    { id: 'ext', rotulo: 'Importar Extratos de todas as empresas', dias: [1], abrir: () => root.abrirLancctbImportarExtratosLoteModal && root.abrirLancctbImportarExtratosLoteModal() },
+    { id: 'une', rotulo: 'Importar UneCont', dias: [1, 8], abrir: () => root.abrirLancctbUnecontModal && root.abrirLancctbUnecontModal() },
     { id: 'folha', rotulo: 'Importar Folha', dias: [1], abrir: () => root._lancctbFolhaAbrirImportar && root._lancctbFolhaAbrirImportar() },
     { id: 'trib', rotulo: 'Importar Tributos', dias: [1], abrir: () => root._lancctbTributosAbrirImportar && root._lancctbTributosAbrirImportar() }
   ];
@@ -39,7 +42,8 @@
   }
   function marcar(id) {
     const t = TAREFAS.find(x => x.id === id); if (!t) return;
-    const a = avisoAtual(t); if (!a) return;
+    // feito antes do dia: vale para a próxima data do mês
+    const a = avisoAtual(t) || (t.dias.map(d => hoje().slice(0, 8) + p2(d)).find(d => d >= hoje() && d >= INICIO)); if (!a) return;
     const st = estado(); const k = id + '|' + a; if (st[k]) return;
     st[k] = { em: new Date().toISOString(), por: (typeof currentUser !== 'undefined' && currentUser && (currentUser.nome || currentUser.login)) || '' };
     // mantém só os 120 registros mais recentes
@@ -64,7 +68,7 @@
   function render() {
     if (!document.body) return;
     const el = garantirEl(), ouro = document.getElementById('jjrTopBarOuro');
-    const pend = pendentes();
+    const pend = []; // faixa desativada: os avisos ficam no calendário de Lembretes
     el.classList.toggle('tem-pend', pend.length > 0);
     document.documentElement.classList.toggle('jtb-pend', pend.length > 0);
     if (!pend.length) { ouro.innerHTML = ''; return; }
@@ -72,7 +76,13 @@
     ouro.innerHTML = pend.map(t => '<button type="button" onclick="BarraImp.abrir(\'' + t.id + '\')" title="Abre o botão &quot;' + E(t.rotulo) + '&quot; da lista de Lançamentos Contábeis' + (ref ? ' — mês de referência: fechamento atual ' + E(ref) : '') + '">' + E(t.rotulo) + '</button>').join('<span class="jtb-sep">|</span>')
       + (ref ? '<span class="jtb-ref">ref. ' + E(ref) + '</span>' : '');
   }
-  root.BarraImp = { render, marcar, abrir, pendentes, TAREFAS, INICIO };
+  const feito = (id, di) => !!estado()[id + '|' + di];
+  function alternar(id, di) {
+    const st = estado(), k = id + '|' + di;
+    if (st[k]) delete st[k]; else st[k] = { em: new Date().toISOString(), por: (typeof currentUser !== 'undefined' && currentUser && (currentUser.nome || currentUser.login)) || '' };
+    S.s(CHAVE, st);
+  }
+  root.BarraImp = { render, marcar, abrir, pendentes, feito, alternar, TAREFAS, INICIO };
   // redesenha ao carregar, a cada minuto (virada do dia) e quando a barra de título do app muda de tamanho
   function iniciar() {
     render();

@@ -47,6 +47,15 @@
   }
   const feito = (l, di) => !!((l.feitos && l.feitos[di]) || ((l.repete || 'nenhum') === 'nenhum' && l.concluido));
   const doFiltro = l => !LEM.filtroEmp || (l.eids || []).map(String).includes(String(LEM.filtroEmp));
+  // ───────────── lembretes fixos das importações mensais (03/12/2026): amarelos, no dia exato, ref. mês anterior ─────────────
+  function fixosDoDia(di) {
+    const B = root.BarraImp; if (!B || di < B.INICIO) return [];
+    const d = +di.slice(8, 10), a = +di.slice(0, 4), m = +di.slice(5, 7);
+    const ref = m === 1 ? '12/' + (a - 1) : p2(m - 1) + '/' + a;
+    return B.TAREFAS.filter(t => t.dias.includes(d)).map(t => ({ id: t.id, di, titulo: t.rotulo + ' (ref. ' + ref + ')', feito: B.feito(t.id, di) }));
+  }
+  root.lemFixoAlternar = (id, di) => { root.BarraImp.alternar(id, di); renderLembretes(); lemAbrirDia(di); };
+  root.lemFixoAbrir = id => { closeModal('mLembDia'); root.BarraImp.abrir(id); };
   function porDiaDoAno(ano) {
     const m = {}, de = ano + '-01-01', ate = ano + '-12-31';
     getL().filter(doFiltro).forEach(l => ocorrencias(l, de, ate).forEach(di => { (m[di] = m[di] || []).push({ l, di, feito: feito(l, di) }); }));
@@ -93,7 +102,7 @@
       .lem-mes{background:var(--white);border:1px solid var(--border);border-radius:10px;padding:10px 12px}.lem-mes{overflow:hidden}.lem-mes h4{margin:-10px -12px 8px;padding:7px 0;font-size:13px;color:#fff;background:var(--ink2);text-align:center;letter-spacing:.02em}html.dark-mode .lem-mes h4{background:#000}
       .lem-dias{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center;font-size:11.5px}.lem-sem{color:var(--slate);font-size:10.5px;padding:2px 0}
       .lem-d{border:none;background:none;color:var(--ink);padding:5px 0;border-radius:6px;cursor:pointer;font-size:12px;position:relative}.lem-d:hover{background:var(--bg)}
-      .lem-d.hoje{outline:2px solid var(--teal)}.lem-d.tem{background:#1E3A8A;color:#fff;font-weight:700}.lem-d.tem.atras{background:#B91C1C}.lem-d.tem.feito{background:#16A34A}
+      .lem-d.hoje{outline:2px solid var(--teal)}.lem-d.tem{background:#1E3A8A;color:#fff;font-weight:700}.lem-d.tem.atras{background:#B91C1C}.lem-d.tem.feito{background:#16A34A}.lem-d.fixo,.lem-d.fixo:hover{background:#FACC15!important;color:#111!important;font-weight:800}.lem-d.fixo small{color:#111}
       .lem-d small{position:absolute;top:0;right:2px;font-size:8px;line-height:1;color:#fff}
       .lem-modal .fi,.lem-modal textarea{width:100%;box-sizing:border-box}.lem-chip{display:inline-flex;align-items:center;gap:4px;background:var(--teal-bg);border:1px solid var(--border);border-radius:12px;padding:2px 8px;font-size:11px;margin:2px 3px 2px 0}</style>
       <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px">
@@ -105,6 +114,7 @@
         </div>
       </div>
       <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--slate);margin-bottom:10px"><span><b style="display:inline-block;width:11px;height:11px;border-radius:3px;background:#1E3A8A;vertical-align:middle"></b> com lembrete pendente</span><span><b style="display:inline-block;width:11px;height:11px;border-radius:3px;background:#B91C1C;vertical-align:middle"></b> pendente e atrasado</span><span><b style="display:inline-block;width:11px;height:11px;border-radius:3px;background:#16A34A;vertical-align:middle"></b> tudo concluído</span><span><b style="display:inline-block;width:11px;height:11px;border-radius:3px;outline:2px solid var(--teal);vertical-align:middle"></b> hoje</span><span><b style="display:inline-block;width:11px;height:11px;border-radius:3px;background:#CBD5E1;vertical-align:middle"></b> fim de semana</span><span><b style="display:inline-block;width:11px;height:11px;border-radius:3px;background:#FDE68A;vertical-align:middle"></b> feriado nacional</span></div>
+      <div style="font-size:11.5px;color:var(--slate);margin:-4px 0 10px"><b style="display:inline-block;width:11px;height:11px;border-radius:3px;background:#FACC15;vertical-align:middle"></b> importações do mês (sempre referentes ao mês anterior)</div>
       <div class="lem-grid">`;
     for (let m = 0; m < 12; m++) {
       const primeiro = new Date(LEM.ano, m, 1).getDay(), dias = new Date(LEM.ano, m + 1, 0).getDate();
@@ -116,7 +126,8 @@
         const cls = 'lem-d' + (di === hoje ? ' hoje' : '') + (ls.length ? ' tem' + (pend ? (di < hoje ? ' atras' : '') : ' feito') : '');
         const wd = (primeiro + d - 1) % 7, fer = (typeof _calFeriados === 'function') && _calFeriados(LEM.ano).has(di); // 25/11/2026: fim de semana e feriado nacional/bancário com cor própria
         const stl = ls.length ? '' : (fer ? 'background:#FDE68A;color:#92400E;font-weight:700' : (wd === 0 || wd === 6 ? 'background:#CBD5E1;color:#475569' : ''));
-        h += `<button class="${cls}" style="${stl}" data-d="${di}" onclick="lemAbrirDia(this.dataset.d)" title="${ls.length ? ls.length + ' lembrete(s)' : (fer ? 'Feriado' : (wd === 0 || wd === 6 ? 'Fim de semana' : ''))}">${d}${ls.length > 1 ? `<small>${ls.length}</small>` : ''}</button>`;
+        const fx = LEM.filtroEmp ? [] : fixosDoDia(di);
+        h += `<button class="${cls}${fx.length ? ' fixo' : ''}" style="${stl}" data-d="${di}" onclick="lemAbrirDia(this.dataset.d)" title="${fx.length ? E(fx.map(x => (x.feito ? '✓ ' : '') + x.titulo).join(' · ')) : (ls.length ? ls.length + ' lembrete(s)' : (fer ? 'Feriado' : (wd === 0 || wd === 6 ? 'Fim de semana' : '')))}">${d}${ls.length > 1 ? `<small>${ls.length}</small>` : ''}</button>`;
       }
       h += '</div></div>';
     }
@@ -137,7 +148,9 @@
     LEM.dataDia = di;
     const el = garantirModal('mLembDia', 1200);
     const ls = getL().filter(doFiltro).filter(l => ocorrencias(l, di, di).length);
-    const linhas = ls.length ? ls.map(l => {
+    const fx = LEM.filtroEmp ? [] : fixosDoDia(di);
+    const linhasFx = fx.map(x => `<tr style="border-top:1px solid #111;background:#FACC15;color:#111"><td style="padding:10px;font-size:13px">Todas as empresas</td><td style="padding:10px;font-size:14px;font-weight:700">${x.feito ? '<s>' + E(x.titulo) + '</s>' : E(x.titulo)}</td><td style="padding:10px;font-size:13px">Conferência do mês anterior.</td><td style="padding:7px 8px;white-space:nowrap;text-align:right"><button class="btn bo bsm" style="color:#111" onclick="lemFixoAbrir('${x.id}')">Abrir importação</button> <button class="btn bsm" style="background:#111;color:#fff" onclick="lemFixoAlternar('${x.id}','${di}')">${x.feito ? '↩ Reabrir' : '✓ Concluir'}</button></td></tr>`).join('');
+    const linhas = linhasFx + (ls.length ? ls.map(l => {
       const ok = feito(l, di), rep = l.repete || 'nenhum';
       const tag = rep !== 'nenhum' ? `<div style="font-size:10.5px;color:var(--slate)">${REP_TXT[rep]}${l.fim ? ' · encerra em ' + br(l.fim) : ''}</div>` : '';
       return `<tr style="border-top:1px solid var(--border);${ok ? 'opacity:.6' : ''}">
@@ -148,7 +161,7 @@
         <td style="padding:7px 8px;white-space:nowrap;text-align:right"><button class="btn ${ok ? 'bo' : 'bp'} bsm" data-id="${E(l.id)}" onclick="lemConcluir(this.dataset.id)">${ok ? '↩ Reabrir' : '✓ Concluir'}</button>
           ${rep !== 'nenhum' && !(l.fim && l.fim <= di) ? `<button class="btn bo bsm" data-id="${E(l.id)}" onclick="lemEncerrar(this.dataset.id)" title="Conclui este e encerra a repetição: as datas seguintes deixam de lembrar">⏹ Encerrar daqui p/ frente</button>` : ''}
           <button class="btn bo bsm" data-id="${E(l.id)}" onclick="lemAbrirNovo(null,this.dataset.id)">✎</button> <button class="btn bd bsm" data-id="${E(l.id)}" onclick="lemExcluir(this.dataset.id)">🗑</button></td></tr>`;
-    }).join('') : `<tr><td colspan="4" style="padding:18px;text-align:center;color:var(--slate)">Nenhum lembrete nesta data.</td></tr>`;
+    }).join('') : (fx.length ? '' : `<tr><td colspan="4" style="padding:18px;text-align:center;color:var(--slate)">Nenhum lembrete nesta data.</td></tr>`));
     el.firstChild.innerHTML = `<div class="mt" style="display:flex;justify-content:space-between;align-items:center"><span>🔔 Lembretes de ${br(di)}</span><button onclick="closeModal('mLembDia')" style="background:none;border:none;font-size:18px;cursor:pointer;color:var(--slate)">✕</button></div>
       <div style="overflow-x:auto;min-height:38vh;max-height:68vh;overflow-y:auto"><table style="width:100%;border-collapse:collapse"><thead><tr style="text-align:left;font-size:12px;color:var(--slate)"><th style="padding:7px 10px">Empresa</th><th style="padding:7px 10px">Lembrete</th><th style="padding:7px 10px">Texto</th><th></th></tr></thead><tbody>${linhas}</tbody></table></div>
       <div class="ma"><button class="btn bp" onclick="lemAbrirNovo('${di}')">＋ Adicionar lembrete neste dia</button><button class="btn bo" onclick="closeModal('mLembDia')">Fechar</button></div>`;
@@ -239,6 +252,7 @@
     try {
       const am = amanhaIso(), ho = hojeIso(), ja = fechados(), itens = [];
       getL().filter(l => l.avisar !== false).forEach(l => [ho, am].forEach(di => { if (ocorrencias(l, di, di).length && !feito(l, di) && !ja.includes(l.id + '@' + di)) itens.push({ l, di }); }));
+      fixosDoDia(ho).forEach(x => { if (!x.feito && !ja.includes('fx-' + x.id + '@' + ho)) itens.push({ l: { id: 'fx-' + x.id, titulo: x.titulo }, di: ho }); }); // fixos: só no dia
       let box = document.getElementById('lemAlertaBox');
       if (!itens.length) { if (box) box.remove(); return; }
       if (!box) { box = document.createElement('div'); box.id = 'lemAlertaBox'; box.style.cssText = 'position:fixed;top:66px;right:16px;z-index:9500;max-width:340px;background:#1E3A8A;color:#fff;border-radius:8px;padding:10px 12px;box-shadow:0 8px 24px rgba(0,0,0,.4);font-size:12.5px;line-height:1.4'; document.body.appendChild(box); }
