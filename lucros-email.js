@@ -18,7 +18,7 @@
   }
   async function prolabore(eid, ano, ms) {
     try {
-      const { data, error } = await _supaClient.from('folha_liquidos').select('nome,cpf,valor').eq('empresa_eid', String(eid)).eq('categoria', 'CONTRIBUTOR').in('competencia', ms.map(m => ano + '-' + m));
+      const { data, error } = await _supaClient.from('folha_liquidos').select('nome,cpf,valor,competencia').eq('empresa_eid', String(eid)).eq('categoria', 'CONTRIBUTOR').in('competencia', ms.map(m => ano + '-' + m));
       return error ? null : data;
     } catch (e) { return null; }
   }
@@ -33,23 +33,27 @@
     lucSocGet(eid).forEach(s => {
       const ini = r2(lucCalcSaldoAnt(eid, ano, ms[0], s.id)); let cred = 0, pag = 0;
       ms.forEach(m => { cred += lucCreditoParaExcel(eid, ano, m, s.id); pag += parseFloat(lucGetMesRow(eid, ano, m, s.id).baixas) || 0; });
+      const grav = (S.g('luc_prolabore_' + ano + '_' + eid) || {})[s.id] || {};
       cred = r2(cred); pag = r2(pag); const fim = r2(ini + cred - pag);
-      if (!ini && !cred && !pag) return;
+      if (!ini && !cred && !pag && !grav[ms[0]] && !(pl || []).length && !Object.keys(grav).length) return;
       T.ini += ini; T.cred += cred; T.pag += pag;
       const doc = dig(s.doc);
-      const vpl = r2((pl || []).filter(x => (doc && dig(x.cpf) === doc) || norm(x.nome) === norm(s.nome)).reduce((a, x) => a + (Number(x.valor) || 0), 0));
+      // mês a mês: vale o gravado na tela Pró-labore; sem ele, a aba Folha
+      const vpl = r2(ms.reduce((tot, m) => tot + (grav[m] !== undefined ? Number(grav[m]) || 0 : (pl || []).filter(x => x.competencia === ano + '-' + m && ((doc && dig(x.cpf) === doc) || norm(x.nome) === norm(s.nome))).reduce((a, x) => a + (Number(x.valor) || 0), 0)), 0));
       const b = [s.nome, ...(ini ? ['  Saldo anterior: ' + BRL(ini)] : []), '  Lucro creditado a você: ' + BRL(cred), '  Pagamentos identificados nas saídas bancárias (compensados): ' + BRL(pag)];
       if (fim > 0.005) b.push('  SALDO A PAGAR a você: ' + BRL(fim));
       else if (fim < -0.005) { excesso = true; b.push('  ATENÇÃO - PAGO A MAIOR que o creditado: ' + BRL(-fim)); }
-      else b.push('  Sem saldo: tudo o que foi creditado já foi pago.');
-      if (vpl) { temPL = true; b.push('  Pró-labore líquido do período (folha): ' + BRL(vpl) + '. Sempre que possível, já descontamos esse valor dos pagamentos antes de considerar o restante como lucro.'); }
+      else b.push(cred || ini || pag ? '  Sem saldo: tudo o que foi creditado já foi pago.' : '  Não houve crédito nem pagamento de lucros no período.');
+      if (vpl) { temPL = true; b.push('  Pró-labore líquido do período (folha): ' + BRL(vpl) + (pag ? '. Sempre que possível, já descontamos esse valor dos pagamentos antes de considerar o restante como lucro.' : '. É a sua remuneração pelo trabalho e não entra como distribuição de lucros.')); }
       blocos.push(b.join('\r\n'), '');
     });
     const dif = r2(lucro - T.cred), fim = r2(T.ini + T.cred - T.pag);
+    const disp = r2(lucCalcSaldo(ano, eid, ms[ms.length - 1])); // Saldo de Lucro/Prejuízo (com acumulados)
     const L = [dest.saudacao, '', dest.bemEstar, '', 'Segue a posição dos lucros da empresa ' + e.nome + ' no período de ' + periodo + ', conforme a nossa contabilidade.', '',
       'RESUMO DA EMPRESA', '  Lucro/prejuízo apurado no período: ' + (lucro < 0 ? '- ' : '') + BRL(Math.abs(lucro)),
       '  Total creditado aos sócios: ' + BRL(T.cred), '  Total pago aos sócios: ' + BRL(T.pag),
-      dif > 0.005 ? '  Saldo positivo, a favor (lucro ainda não creditado): ' + BRL(dif) : dif < -0.005 ? '  Saldo negativo, estourado (creditado acima do lucro): ' + BRL(-dif) : '  Todo o lucro apurado foi creditado.',
+      disp < -0.005 ? '  Saldo de lucros/prejuízos (com períodos anteriores): negativo em ' + BRL(-disp) + '. Hoje não há lucro disponível para distribuir.' : '  Saldo de lucros disponível: ' + BRL(disp),
+      dif > 0.005 ? (disp < -0.005 ? '  Resultado do período ainda não creditado: ' : '  Saldo positivo, a favor (lucro ainda não creditado): ') + BRL(dif) : dif < -0.005 ? '  Saldo negativo, estourado (creditado acima do lucro): ' + BRL(-dif) : '  Todo o lucro apurado foi creditado.',
       fim >= 0 ? '  Saldo total a pagar aos sócios: ' + BRL(fim) : '  Total pago acima do creditado: ' + BRL(-fim), '',
       'POR SÓCIO', ...blocos,
       'COMO LER',
