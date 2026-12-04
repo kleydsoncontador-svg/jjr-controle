@@ -10940,13 +10940,24 @@ function paRegras(eid){ try{ var v=JSON.parse(S.g('pa_regras_'+eid)||'[]'); retu
 function paSetRegras(eid,arr){ S.s('pa_regras_'+eid, JSON.stringify(arr)); }
 function _paNorm(s){ return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim(); }
 function paUsoLinha(a){ return a.tipo==='recebimento'?'recebimento':'pagamento'; }
+// 04/12/2026: regra por combinação de Nota (com/sem) + Nome + Natureza/tipo de gasto. Regra antiga (criterio 'nf' ou 'tipo') vira o critério equivalente.
+function _paCrit(x){ return x.crit||(x.criterio==='nf'?{nf:'sim'}:{tipo:x.tipo}); }
+function _paRegraBate(x,r){
+  var c=_paCrit(x), k=Object.keys(c);
+  return !!k.length&&k.every(function(n){ return n==='nf'?r.nf===c.nf:_paNorm(r[n])===_paNorm(c[n]); });
+}
 function paContaDaLinha(eid,a){
   var r=a&&a.resp; if(!r) return null;
-  var uso=paUsoLinha(a), regras=paRegras(eid).filter(function(x){return x.uso===uso;});
-  if(r.nf==='sim'){ var rn=regras.find(function(x){return x.criterio==='nf';}); if(rn) return rn; }
-  var t=_paNorm(r.tipo);
-  if(t){ var rt=regras.find(function(x){return x.criterio==='tipo'&&_paNorm(x.tipo)===t;}); if(rt) return rt; }
-  return null;
+  var uso=paUsoLinha(a), peso=function(x){ var c=_paCrit(x); return Object.keys(c).length*10+(c.nome?2:0)+(c.nf?1:0); };
+  return paRegras(eid).filter(function(x){ return x.uso===uso&&_paRegraBate(x,r); }).sort(function(p,q){ return peso(q)-peso(p); })[0]||null;
+}
+// histórico livre: {nome} {tipo} {nota} são trocados pela resposta do cliente
+function _paHistPadrao(uso){ return 'Valor referente a '+(uso==='recebimento'?'recebimento de':'pagamento a')+' {nome}, referente a {tipo}, {nota}'; }
+function _paHistMontar(modelo,r,semNumeroNf){
+  var nota=r.nf==='nao'?'sem nota fiscal':(r.nf==='sim'&&!semNumeroNf?('conforme NF '+(r.nf_num||'')+(_paParcTxt(r)?' parcela '+_paParcTxt(r):'')):'');
+  var v={nome:String(r.nome||'').trim(),tipo:String(r.tipo||'').trim(),nota:nota.trim()};
+  return String(modelo||'').replace(/\{(nome|tipo|nota)\}/gi,function(m,k){ return v[k.toLowerCase()]; })
+    .replace(/,\s*referente a\s*(?=,|$)/gi,'').replace(/\s+(de|a)\s*(?=,)/gi,'').replace(/(\s*,)+/g,',').replace(/[\s,\-]+$/,'').replace(/\s{2,}/g,' ').trim();
 }
 function paClasCelula(eid,a,idx){
   if(!_paEhLancctb(a)) return '<span style="color:var(--slate)">—</span>';
@@ -10965,25 +10976,36 @@ async function _paPlano(eid){
 async function paNovaRegra(eid,idx){
   var al=JSON.parse(S.g('alertas_'+eid)||'[]'), a=al[idx]; if(!a||!a.resp) return;
   var plano=await _paPlano(eid); if(!plano.length){ toast('Esta empresa não tem plano de contas importado.','err'); return; }
-  var uso=paUsoLinha(a), r=a.resp, existente=paContaDaLinha(eid,a);
-  var temNf=r.nf==='sim', tipo=(r.tipo||'').trim();
-  window.__paRegraCtx={eid:eid,uso:uso,tipo:tipo,existente:existente?existente.id:null,conta:existente?existente.conta:null,plano:plano};
-  var rot=uso==='recebimento'?'natureza do recebimento':'tipo de gasto';
+  var uso=paUsoLinha(a), r=a.resp, existente=paContaDaLinha(eid,a), marc=existente?_paCrit(existente):null;
+  var tipo=(r.tipo||'').trim(), nome=(r.nome||'').trim(), banco=_paHistBanco(a);
+  window.__paRegraCtx={eid:eid,uso:uso,resp:r,banco:banco,existente:existente?existente.id:null,conta:existente?existente.conta:null,plano:plano};
+  var rot=uso==='recebimento'?'a natureza do recebimento':'o tipo de gasto';
   var el=document.getElementById('mPaRegra');
   if(!el){ el=document.createElement('div'); el.className='mb'; el.id='mPaRegra'; el.innerHTML='<div class="modal" style="max-width:720px;width:96%"></div>'; document.body.appendChild(el); }
+  var chk=function(k,txt){ return '<label style="display:block;margin:4px 0"><input type="checkbox" class="paRegraCk" value="'+k+'" '+((marc?marc[k]!=null:k==='tipo'||!tipo)?'checked':'')+'> '+txt+'</label>'; };
   var crit='';
-  if(temNf) crit+='<label style="display:block;margin:4px 0"><input type="radio" name="paRegraCrit" value="nf" '+(existente&&existente.criterio==='nf'||!existente?'checked':'')+'> Toda vez que o cliente disser que <b>tem nota fiscal</b> ('+uso+')</label>';
-  if(tipo) crit+='<label style="display:block;margin:4px 0"><input type="radio" name="paRegraCrit" value="tipo" '+((existente&&existente.criterio==='tipo')||(!temNf&&!existente)?'checked':'')+'> Toda vez que o '+rot+' for <b>'+esc(tipo)+'</b></label>';
-  if(!crit){ toast('A resposta não tem nota fiscal nem '+rot+' para criar regra.','err'); return; }
+  if(r.nf==='sim'||r.nf==='nao') crit+=chk('nf','o lançamento for <b>'+(r.nf==='sim'?'COM':'SEM')+' nota fiscal</b>');
+  if(tipo) crit+=chk('tipo',rot+' for <b>'+esc(tipo)+'</b>');
+  if(nome) crit+=chk('nome','o '+(uso==='recebimento'?'cliente':'fornecedor')+' for <b>'+esc(nome)+'</b>');
+  if(!crit){ toast('A resposta não tem nota, nome nem tipo para criar regra.','err'); return; }
+  var rotulo=function(t){ return '<div style="margin:10px 0 4px;font-weight:600;font-size:13px">'+t+'</div>'; };
   el.firstChild.innerHTML='<div class="mt" style="display:flex;justify-content:space-between;align-items:center"><span>Regra de classificação — '+(uso==='recebimento'?'recebimento':'pagamento')+'</span><button onclick="closeModal(\'mPaRegra\')" style="background:none;border:none;font-size:18px;cursor:pointer;color:var(--slate)">✕</button></div>'
-    +'<div style="font-size:12.5px;color:var(--slate);margin-bottom:6px">Resposta: '+esc(paRespTxt(a))+'</div>'+crit
-    +'<div style="margin:10px 0 4px;font-weight:600;font-size:13px">Conta que vai receber este lançamento:</div>'
+    +'<div style="font-size:12.5px;color:var(--slate);margin-bottom:6px">Resposta: '+esc(paRespTxt(a))+'</div>'
+    +rotulo('Toda vez que (marque um ou mais):')+crit
+    +rotulo('Conta que vai receber este lançamento:')
     +'<input id="paRegraBusca" class="fi" placeholder="Digite parte do nome, código ou classificação…" oninput="paRegraFiltrar()" style="width:100%">'
     +'<div id="paRegraSel" style="font-size:12.5px;margin:6px 0;min-height:18px"></div>'
-    +'<div id="paRegraLista" style="max-height:260px;overflow:auto;border:1px solid var(--border);border-radius:6px"></div>'
+    +'<div id="paRegraLista" style="max-height:180px;overflow:auto;border:1px solid var(--border);border-radius:6px"></div>'
+    +rotulo('Histórico (pode escrever livre; {nome}, {tipo} e {nota} são preenchidos sozinhos):')
+    +'<input id="paRegraHist" class="fi" style="width:100%" value="'+esc((existente&&existente.hist)||_paHistPadrao(uso))+'" oninput="paRegraPrevia()">'
+    +'<div id="paRegraPrevia" style="font-size:12px;color:var(--slate);margin-top:4px"></div>'
+    +(banco?rotulo('Também criar regra nos Lançamentos Contábeis (opcional):')
+      +'<div style="font-size:12px;color:var(--slate);margin-bottom:4px">Histórico do banco: <b style="user-select:text">'+esc(banco)+'</b><br>Copie abaixo só o trecho que se repete. Deixe vazio para não criar.</div>'
+      +'<input id="paRegraGat" class="fi" style="width:100%" value="'+esc((existente&&existente.gatilho)||'')+'" placeholder="Ex.: o nome de quem aparece no histórico">':'')
     +'<div class="ma"><button class="btn bp" onclick="paSalvarRegra()">Salvar regra</button>'+(existente?'<button class="btn bd" onclick="paExcluirRegra()">Remover regra</button>':'')+'<button class="btn bo" onclick="closeModal(\'mPaRegra\')">Cancelar</button></div>';
-  openModal('mPaRegra'); paRegraFiltrar(); paRegraMostrarSel();
+  openModal('mPaRegra'); paRegraFiltrar(); paRegraMostrarSel(); paRegraPrevia();
 }
+function paRegraPrevia(){ var c=window.__paRegraCtx, d=document.getElementById('paRegraPrevia'); if(c&&d) d.textContent='Vai ficar assim: '+_paHistMontar(document.getElementById('paRegraHist').value,c.resp); }
 function paRegraMostrarSel(){ var c=window.__paRegraCtx, d=document.getElementById('paRegraSel'); if(!d||!c) return; d.innerHTML=c.conta?'✔ Escolhida: <b>'+esc(c.conta.classificacao)+'</b> — '+esc(c.conta.descricao)+' ('+esc(c.conta.numero)+')':'<span style="color:var(--slate)">Nenhuma conta escolhida ainda.</span>'; }
 function paRegraFiltrar(){
   var c=window.__paRegraCtx, q=_paNorm((document.getElementById('paRegraBusca')||{}).value).split(/\s+/).filter(Boolean), l=document.getElementById('paRegraLista'); if(!c||!l) return;
@@ -10991,13 +11013,30 @@ function paRegraFiltrar(){
   l.innerHTML=ach.map(function(p){ return '<div style="padding:6px 10px;cursor:pointer;border-bottom:1px solid var(--border);font-size:12.5px" onmouseover="this.style.background=\'var(--bg)\'" onmouseout="this.style.background=\'\'" onclick="paRegraEscolher(\''+esc(p.numero_conta)+'\')"><b>'+esc(p.classificacao)+'</b> — '+esc(p.descricao)+' <span style="color:var(--slate)">('+esc(p.numero_conta)+')</span></div>'; }).join('')||'<div style="padding:10px;color:var(--slate)">Nenhuma conta encontrada.</div>';
 }
 function paRegraEscolher(num){ var c=window.__paRegraCtx; var p=c.plano.find(function(x){return String(x.numero_conta)===String(num);}); if(!p) return; c.conta={numero:p.numero_conta,classificacao:p.classificacao,descricao:p.descricao}; paRegraMostrarSel(); }
-function paSalvarRegra(){
+async function paSalvarRegra(){
   var c=window.__paRegraCtx; if(!c.conta){ toast('Escolha a conta primeiro.','err'); return; }
-  var crit=(document.querySelector('input[name="paRegraCrit"]:checked')||{}).value; if(!crit){ toast('Escolha quando a regra vale.','err'); return; }
-  var regras=paRegras(c.eid).filter(function(x){return x.id!==c.existente;});
-  regras=regras.filter(function(x){ return !(x.uso===c.uso&&x.criterio===crit&&(crit==='nf'||_paNorm(x.tipo)===_paNorm(c.tipo))); });
-  regras.push({id:'r'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),uso:c.uso,criterio:crit,tipo:crit==='tipo'?c.tipo:'',conta:c.conta});
-  paSetRegras(c.eid,regras); closeModal('mPaRegra'); renderContasAlerta(); paAbrirAlertas(c.eid); toast('Regra salva ✓ — vale para as próximas respostas iguais.','ok');
+  var crit={}; [].forEach.call(document.querySelectorAll('#mPaRegra .paRegraCk:checked'),function(i){ crit[i.value]=String(c.resp[i.value]||'').trim(); });
+  if(!Object.keys(crit).length){ toast('Marque quando a regra vale.','err'); return; }
+  var hist=(document.getElementById('paRegraHist').value||'').trim();
+  var gat=((document.getElementById('paRegraGat')||{}).value||'').trim();
+  if(gat){
+    if(gat.length<4||_paNorm(c.banco).indexOf(_paNorm(gat))<0){ toast('O trecho precisa ter ao menos 4 letras e estar escrito igual ao histórico do banco.','err'); return; }
+    var pc=await _supaClient.from('plano_contas').select('id').eq('empresa_eid',String(c.eid)).eq('numero_conta',String(c.conta.numero)).limit(1);
+    if(pc.error||!(pc.data||[])[0]){ toast('Não achei a conta no plano de contas.','err'); return; }
+    var dc=c.uso==='recebimento'?'C':'D', histCt=_paHistMontar(hist,c.resp,true)||null;
+    var ja=await _supaClient.from('regras_matching').select('id').eq('empresa_eid',String(c.eid)).eq('ativo',true).eq('tipo_regra','historico').eq('dc',dc).eq('historico_gatilho',gat).limit(1);
+    if(ja.error){ toast('Erro ao conferir as regras: '+ja.error.message,'err'); return; }
+    var res;
+    if((ja.data||[])[0]){
+      if(!confirm('Já existe regra nos Lançamentos Contábeis para "'+gat+'". Trocar a conta e o histórico dela?')) return;
+      res=await _supaClient.from('regras_matching').update({conta_contabil_id:pc.data[0].id,historico_fixo:histCt}).eq('id',ja.data[0].id);
+    } else res=await _supaClient.from('regras_matching').insert({created_by:_lancctbCriadorRegra(),empresa_eid:String(c.eid),descricao:'['+gat+'] '+c.banco,historico_fixo:histCt,tipo_regra:'historico',historico_gatilho:gat,valor_gatilho:null,cnpj_cpf_gatilho:null,dc:dc,conta_contabil_id:pc.data[0].id,agencia_bancaria_id:null});
+    if(res.error){ toast('Erro ao criar a regra nos Lançamentos Contábeis: '+res.error.message,'err'); return; }
+  }
+  var chave=function(k){ return Object.keys(k).sort().map(function(n){ return n+'='+_paNorm(k[n]); }).join('|'); };
+  var regras=paRegras(c.eid).filter(function(x){ return x.id!==c.existente&&!(x.uso===c.uso&&chave(_paCrit(x))===chave(crit)); });
+  regras.push({id:'r'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),uso:c.uso,crit:crit,hist:hist,gatilho:gat,conta:c.conta});
+  paSetRegras(c.eid,regras); closeModal('mPaRegra'); renderContasAlerta(); paAbrirAlertas(c.eid); toast('Regra salva ✓'+(gat?' — também criada nos Lançamentos Contábeis.':''),'ok');
 }
 function paExcluirRegra(){
   var c=window.__paRegraCtx; if(!c||!c.existente) return;
@@ -11021,7 +11060,7 @@ async function paGerarTxt(eid){
     var rg=paContaDaLinha(eid,a); if(!rg){ semRegra++; return; }
     var red=String(a.codigo_reduzido||'').trim(); if(!red){ semConta++; return; }
     var p=_paParseAuto(a)||{}, rec=a.tipo==='recebimento';
-    linhas.push({data:a.data_br||p.data||'',debito:rec?red:String(rg.conta.numero),credito:rec?String(rg.conta.numero):red,valor:_paValorNum(a.valor_br||p.valor),historico:_paHistTxt(a)}); idxs.push(i);
+    linhas.push({data:a.data_br||p.data||'',debito:rec?red:String(rg.conta.numero),credito:rec?String(rg.conta.numero):red,valor:_paValorNum(a.valor_br||p.valor),historico:(rg.hist&&_paHistMontar(rg.hist,a.resp))||_paHistTxt(a)}); idxs.push(i);
   });
   if(!linhas.length){ toast('Nada pronto para o TXT: falta resposta do cliente ou regra de classificação.','err'); return; }
   if(!confirm('Gerar o TXT com '+linhas.length+' lançamento(s) de reclassificação?'+(semRegra?'\n\n'+semRegra+' linha(s) ainda sem regra ficam de fora.':'')+(semConta?'\n'+semConta+' linha(s) sem o código reduzido da conta em alerta ficam de fora.':''))) return;
