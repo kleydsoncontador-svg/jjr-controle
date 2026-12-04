@@ -37284,6 +37284,23 @@ async function _lancctbContaAdiantamentoCliente(eid){
   const { data } = await _supaClient.from('plano_contas').select('id,numero_conta,classificacao').eq('empresa_eid',eid).eq('numero_conta',LANCCTB_NF_ADIANTADA[String(eid)]);
   return (data||[])[0]||null;
 }
+// Soma dos recebimentos do mês = uma nota do mês seguinte (pedido do usuário 04/12/2026). Cada recebimento vai pro cliente cujo nome mais se parece
+// (as várias "Porto Seguro" se separam pelas outras palavras); só amarra se existir UMA única combinação de 2+ recebimentos que feche o valor.
+function _lancctbNomeParecido(nome,hist){
+  const pal=t=>[...new Set(String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().split(/[^A-Z]+/).filter(w=>w.length>=3&&!['LTDA','PIX','RECEBIDO','TRANSFERENCIA'].includes(w)))];
+  const n=pal(nome), h=pal(hist);
+  return n.length?n.filter(w=>h.includes(w)).length/n.length:0;
+}
+function _lancctbCombinacaoUnica(itens,alvos){
+  if(itens.length<2||itens.length>16) return null;
+  const achadas=[];
+  for(let m=1;m<(1<<itens.length);m++){
+    const sel=itens.filter((_,i)=>m&(1<<i)); if(sel.length<2) continue;
+    const soma=sel.reduce((s,l)=>s+Math.round(Number(l.valor_entrada)*100),0);
+    if(alvos.some(a=>Math.abs(soma-Math.round(a*100))<=1)){ achadas.push(sel); if(achadas.length>1) return null; }
+  }
+  return achadas[0]||null;
+}
 async function _lancctbPassadaNfMesSeguinte(eid,contaId,log,restringirPeriodo){
   const out={ conciliadas:0, ignoradas:[] };
   if(!LANCCTB_NF_ADIANTADA[String(eid)]) return out;
@@ -37323,6 +37340,24 @@ async function _lancctbPassadaNfMesSeguinte(eid,contaId,log,restringirPeriodo){
     pares.push({ l, p:cands[0].p }); uso.set(cands[0].p.id,(uso.get(cands[0].p.id)||0)+1);
   }
   const ok=pares.filter(x=>uso.get(x.p.id)===1);
+  // 2ª volta: soma dos recebimentos do mês
+  const usadosL=new Set(ok.map(x=>x.l.id)), usadosP=new Set(ok.map(x=>x.p.id)), donos=new Map();
+  for(const l of ents){
+    if(usadosL.has(l.id)) continue;
+    const alvo=mesSeguinte(l.data_pagamento);
+    const notas=parcs.filter(p=>String(p.notas_fiscais.data_emissao).slice(0,7)===alvo).map(p=>({ p, s:_lancctbNomeParecido(p.notas_fiscais.nome_destinatario,l.historico_bancario) })).filter(c=>c.s>=0.5);
+    const melhor=Math.max(0,...notas.map(c=>c.s));
+    const clientes=new Set(notas.filter(c=>c.s===melhor).map(c=>String(c.p.notas_fiscais.cnpj_destinatario||c.p.notas_fiscais.nome_destinatario)));
+    if(clientes.size!==1) continue;
+    notas.filter(c=>c.s===melhor&&!usadosP.has(c.p.id)).forEach(c=>{ const a=donos.get(c.p.id)||{ p:c.p, itens:[] }; a.itens.push(l); donos.set(c.p.id,a); });
+  }
+  for(const { p, itens } of donos.values()){
+    const bruto=Number(p.valor_parcela), iss=Number(p.notas_fiscais.iss_valor)||0;
+    const livres=itens.filter(l=>!usadosL.has(l.id));
+    const total=livres.reduce((s,l)=>s+Number(l.valor_entrada),0);
+    const sel=_lancctbCombinacaoUnica(livres,[bruto,Number(_lancctbNfValorParaMatching(p,total)),bruto-iss]);
+    if(sel) sel.forEach(l=>{ usadosL.add(l.id); ok.push({ l, p }); });
+  }
   if(!ok.length) return out;
   if(log) log('NF emitida no mês seguinte ('+ok.length+' recebimento(s))…');
   for(const { l, p } of ok){
