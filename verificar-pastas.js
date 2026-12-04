@@ -59,6 +59,9 @@
     // pasta cujo nome está dentro do nome do item (ex.: "Comprovante Bancário Detalhado de Pagamento - Banco Itaú")
     const parecida=doCliente.filter(f=>f.pastas.some(p=>{ const np=norm(p); return np.length>12&&(' '+n+' ').includes(' '+np+' '); })&&(!banco||norm(f.nome).includes(banco)));
     if(parecida.length) return {arquivos:parecida};
+    // arquivo cujo nome começa com o nome do item, em qualquer pasta do cliente (ex.: "Relatório de Investimentos XP C-C 123_2026-11.pdf")
+    const porArquivo=doCliente.filter(f=>(norm(f.nome)+' ').startsWith(n+' '));
+    if(porArquivo.length) return {arquivos:porArquivo};
     return {motivo:'não achei pasta/arquivo com este nome'};
   }
 
