@@ -53104,6 +53104,39 @@ async function _lancctbParsearExtratoBancoInter(pdf){
 // com "Saldo do dia" (NÃO é movimento, só usado como marcador do bloco); cada linha de transação
 // traz tipo, nome da contraparte (pode vir truncado com "…" no PDF) e documento (CNPJ/CPF) — nunca
 // confundir o CNPJ da Cora SCFI (instituição) com o CNPJ da empresa.
+// PagBank / PagSeguro "Extrato da conta" (Data | Descrição | Valor + linhas "Saldo do dia") — modelo real Evoé 11/2026 (05/12/2026)
+async function _lancctbParsearExtratoPagBankPdf(pdf){
+  const itens1=await _lancctbExtrairItensPagina(await pdf.getPage(1));
+  const t1=itens1.map(i=>i.str).join(' ');
+  if(!/Extrato da conta/i.test(t1)||!/PagSeguro Internet|PagBank/i.test(t1)||!/Per[ií]odo:/i.test(t1)) return null;
+  const r2=v=>Math.round(v*100)/100, lancamentos=[], saldos=[], semValor=[];
+  let movDia=0, saldoAnterior=null, saldoAtual=null;
+  for(let p=1;p<=pdf.numPages;p++){
+    const itens=p===1?itens1:await _lancctbExtrairItensPagina(await pdf.getPage(p));
+    for(const L of _lancctbAgruparLinhasPorY(itens,3)){
+      const t=L.itens.map(i=>i.str).join(' ').replace(/\s+/g,' ').trim();
+      if(!/^\d{2}\/\d{2}\/\d{4} /.test(t)) continue;
+      const m=t.match(/^(\d{2})\/(\d{2})\/(\d{4}) (.*?) (-)? ?R\$ ?(-)?([\d.]+,\d{2})$/);
+      if(!m){ semValor.push(t.slice(0,10)); continue; }
+      const v=(m[5]||m[6]?-1:1)*parseFloat(m[7].replace(/\./g,'').replace(',','.'));
+      // acentos que o PDF traz "soltos" (Produc¸o~es → Produções)
+      const desc=m[4].replace(/c\s?¸/g,'ç').replace(/a\s?~/g,'ã').replace(/o\s?~/g,'õ').trim();
+      if(/^Saldo do dia$/i.test(desc)){
+        if(saldoAtual===null){ saldoAnterior=r2(v-movDia); } else if(Math.abs(r2(saldoAtual+movDia)-v)>=0.01) saldos.push(m[1]+'/'+m[2]);
+        saldoAtual=v; movDia=0; continue;
+      }
+      movDia=r2(movDia+v);
+      lancamentos.push({ data:m[3]+'-'+m[2]+'-'+m[1], historico:desc, valor_entrada:v>0?v:0, valor_saida:v<0?-v:0, documento:null });
+    }
+  }
+  if(!lancamentos.length) return null;
+  const avisos=[];
+  if(semValor.length) avisos.push(semValor.length+' linha(s) sem valor lido ('+semValor.slice(0,3).join(', ')+') — confira o PDF');
+  if(saldos.length) avisos.push('saldo do dia não bate em '+saldos.join(', '));
+  return { lancamentos, saldoAnteriorDoc:saldoAnterior, saldoFinalDoc:saldoAtual===null?null:r2(saldoAtual+movDia), layout:'PagBank (PDF)',
+    observacao:avisos.length?'⚠ '+avisos.join('; ')+'.':'✓ saldos do dia conferem.' };
+}
+
 async function _lancctbParsearExtratoCoraPdf(pdf){
   const semAcento=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
   const paginas=[];
@@ -53632,7 +53665,7 @@ async function processarLancctbUploadExtrato(forcarIA){
         status.textContent='Tentando reconhecer o layout do PDF (sem IA)…';
         return (await _lancctbParsearExtratoC6MultiMes(pdf))||(await _lancctbParsearExtratoBancoInter(pdf))||(await _lancctbParsearExtratoMisterContador(pdf))||(await _lancctbParsearExtratoBBMensal(pdf))||(await _lancctbParsearExtratoBBContaCorrente(pdf))||(await _lancctbParsearExtratoItauMensal(pdf))||(await _lancctbParsearExtratoItauModelosNovos(pdf))
           ||(await _lancctbParsearExtratoSafraContaCorrente(pdf))||(await _lancctbParsearExtratoBradescoContaCorrente(pdf))||(await _lancctbParsearExtratoBradescoMensalLegado(pdf))||(await _lancctbParsearExtratoBTGPactualCC(pdf))||(await _lancctbParsearExtratoSicoobSisbr(pdf))
-          ||(await _lancctbParsearExtratoMercadoPagoPdf(pdf))||(await _lancctbParsearExtratoShopeePayPdf(pdf))||(await _lancctbParsearExtratoNubankMensal(pdf))||(await _lancctbParsearExtratoCoraPdf(pdf))||(await _lancctbParsearExtratoHotmartLaunchpad(pdf))||(await _lancctbParsearExtratoXpXperformanceCC(pdf))||(await _lancctbParsearExtratoGenerico(pdf))
+          ||(await _lancctbParsearExtratoMercadoPagoPdf(pdf))||(await _lancctbParsearExtratoShopeePayPdf(pdf))||(await _lancctbParsearExtratoNubankMensal(pdf))||(await _lancctbParsearExtratoCoraPdf(pdf))||(await _lancctbParsearExtratoPagBankPdf(pdf))||(await _lancctbParsearExtratoHotmartLaunchpad(pdf))||(await _lancctbParsearExtratoXpXperformanceCC(pdf))||(await _lancctbParsearExtratoGenerico(pdf))
           ||(await _lancctbParsearExtratoCaixaEconomica(pdf))||(await _lancctbParsearExtratoCaixaEconomicaIB(pdf))||(await _lancctbParsearExtratoItauBBAOcr(pdf));
       })();
       if(reconhecido&&reconhecido.meses){
