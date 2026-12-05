@@ -8,7 +8,7 @@
   const bancoDe=n=>{ const t=' '+String(n).replace(/infinite pay/g,'infinitepay').replace(/mercadopago/g,'mercado pago').replace(/shopeepay/g,'shopee pay')+' '; return BANCOS.find(b=>t.includes(' '+b+' '))||''; };
   const mesDe=nome=>{ const m=[...nome.matchAll(/(20\d\d)-(0[1-9]|1[0-2])(?!\d)/g)]; return m.length?m[0][1]+'-'+m[0][2]:''; };
   // sem mês no nome (ex.: weekly_report_20261102.pdf): vale a pasta do mês (…66-11)
-  const mesDoArquivo=a=>mesDe(a.nome)||mesDe([...(a.pastas||[])].reverse().find(p=>/^20dd-(0[1-9]|1[0-2])$/.test(p.trim()))||'');
+  const mesDoArquivo=a=>mesDe(a.nome)||mesDe([...(a.pastas||[])].reverse().find(p=>/^20\d\d-(0[1-9]|1[0-2])$/.test(p.trim()))||'');
   const contaDoArquivo=nome=>{ const m=nome.match(/C-C\s*([\d.\-]+)/i); return m?m[1].replace(/\D/g,'').replace(/^0+/,''):''; };
   const mesmaConta=(f,a)=>!!f&&!!a&&(f===a||f.slice(0,-1)===a||a.slice(0,-1)===f);
 
