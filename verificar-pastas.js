@@ -7,6 +7,8 @@
   const BANCOS=['itau','bradesco','brasil','c6','nubank','inter','sicoob','mercado pago','santander','cora','caixa','sicredi','safra','btg','stone','pagbank','asaas','infinitepay','banrisul','pagseguro','efi','unicred','cresol','banestes','banco do nordeste','original','neon','xp','sofisa','daycoval','pan','bmg','shopee pay'];
   const bancoDe=n=>{ const t=' '+String(n).replace(/infinite pay/g,'infinitepay').replace(/mercadopago/g,'mercado pago').replace(/shopeepay/g,'shopee pay')+' '; return BANCOS.find(b=>t.includes(' '+b+' '))||''; };
   const mesDe=nome=>{ const m=[...nome.matchAll(/(20\d\d)-(0[1-9]|1[0-2])(?!\d)/g)]; return m.length?m[0][1]+'-'+m[0][2]:''; };
+  // sem mês no nome (ex.: weekly_report_20261102.pdf): vale a pasta do mês (…66-11)
+  const mesDoArquivo=a=>mesDe(a.nome)||mesDe([...(a.pastas||[])].reverse().find(p=>/^20dd-(0[1-9]|1[0-2])$/.test(p.trim()))||'');
   const contaDoArquivo=nome=>{ const m=nome.match(/C-C\s*([\d.\-]+)/i); return m?m[1].replace(/\D/g,'').replace(/^0+/,''):''; };
   const mesmaConta=(f,a)=>!!f&&!!a&&(f===a||f.slice(0,-1)===a||a.slice(0,-1)===f);
 
@@ -100,7 +102,7 @@
         pend.forEach(it=>{
           const r=candidatos(it,emp,(contas||[]).filter(c=>String(c.empresa_eid)===String(emp.eid)),itens,doCliente,doMister);
           if(r.motivo){ faltas.push({emp,item:it.nome,motivo:r.motivo}); return; }
-          meses.forEach(m=>{ if((it.meses||{})[m]) return; const f=r.arquivos.find(a=>mesDe(a.nome)===m); if(f) achados.push({emp,item:it.nome,info:it.info||'',mes:m,arq:(f.onde?'[Mister] ':f.pastas.join(' / ')+' / ')+f.nome}); });
+          meses.forEach(m=>{ if((it.meses||{})[m]) return; const f=r.arquivos.find(a=>mesDoArquivo(a)===m); if(f) achados.push({emp,item:it.nome,info:it.info||'',mes:m,arq:(f.onde?'[Mister] ':f.pastas.join(' / ')+' / ')+f.nome}); });
         });
       }
       card.querySelector('[data-t]').textContent='📁 Verificação concluída ✓ ('+brm(fech)+')';
@@ -132,5 +134,5 @@
       ov.remove(); toast(n+' caixinha(s) marcada(s) ✓','ok'); refreshCurrentPage();
     };
   }
-  window.VerificarPastas={verificar,_candidatos:candidatos,_mesDe:mesDe};
+  window.VerificarPastas={verificar,_candidatos:candidatos,_mesDe:mesDe,_mesDoArquivo:mesDoArquivo};
 })();
