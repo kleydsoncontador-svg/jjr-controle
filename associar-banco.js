@@ -43,6 +43,8 @@
   function limpar(t){ sel[t].clear(); barra(t); t==='folha'?_lancctbFolhaPintar():_lancctbTribPintar(); }
 
   let ctx=null;
+  // Folha: banco pagou A MAIS → a diferença vai pra conta "Diferença de folha" das Contas padrão. Tributos e pagamento a menor: só valor exato.
+  const serve=x=>cent(x.valor_saida)===ctx.total||(ctx.t==='folha'&&cent(x.valor_saida)>ctx.total);
   async function abrir(t){
     const linhas=marcadas(t); if(!linhas.length) return;
     const eid=eidAtual(), total=linhas.reduce((s,r)=>s+cent(r.valor),0);
@@ -69,10 +71,10 @@
     const el=document.getElementById('assocLista'); if(!el||!ctx) return;
     const nq=norm(q), data=d=>d.split('-').reverse().join('/');
     const vis=ctx.lista.filter(x=>!nq||norm(x.historico_bancario+' '+data(x.data_pagamento)+' '+_fmt(Number(x.valor_saida))).includes(nq)).slice(0,100);
-    el.innerHTML=vis.map(x=>{ const ig=cent(x.valor_saida)===ctx.total, ag=ctx.ags.find(a=>a.id===x.conta_bancaria_id)||{};
-      return '<label style="display:flex;gap:8px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--border);font-size:12px;cursor:'+(ig?'pointer':'default')+';opacity:'+(ig?1:.55)+'"><input type="radio" name="assocExt" value="'+x.id+'" '+(ig?'':'disabled')+'><span style="white-space:nowrap">'+data(x.data_pagamento)+'</span><span style="flex:1">'+esc(x.historico_bancario)+' <span style="color:var(--slate)">'+esc(ag.banco_nome||'')+'</span>'+(ctx.sug(x)?' <b style="color:var(--teal)">💡 como no mês anterior</b>':'')+'</span><b style="white-space:nowrap">R$ '+_fmt(Number(x.valor_saida))+'</b></label>'; }).join('')
+    el.innerHTML=vis.map(x=>{ const ig=serve(x), dif=cent(x.valor_saida)-ctx.total, ag=ctx.ags.find(a=>a.id===x.conta_bancaria_id)||{};
+      return '<label style="display:flex;gap:8px;align-items:center;padding:6px 10px;border-bottom:1px solid var(--border);font-size:12px;cursor:'+(ig?'pointer':'default')+';opacity:'+(ig?1:.55)+'"><input type="radio" name="assocExt" value="'+x.id+'" '+(ig?'':'disabled')+'><span style="white-space:nowrap">'+data(x.data_pagamento)+'</span><span style="flex:1">'+esc(x.historico_bancario)+' <span style="color:var(--slate)">'+esc(ag.banco_nome||'')+'</span>'+(ctx.sug(x)?' <b style="color:var(--teal)">💡 como no mês anterior</b>':'')+'</span><b style="white-space:nowrap">R$ '+_fmt(Number(x.valor_saida))+(ig&&dif>0?'<br><span style="color:#d97706;font-weight:400">diferença R$ '+_fmt(dif/100)+'</span>':'')+'</b></label>'; }).join('')
       ||'<div style="padding:10px;color:var(--slate)">Nenhum pagamento pendente no banco.</div>';
-    if(vis.length&&!vis.some(x=>cent(x.valor_saida)===ctx.total)) el.innerHTML='<div style="padding:8px 10px;color:#d97706;font-size:12px">Nenhum pagamento com o valor exato do total marcado. Ajuste as linhas marcadas.</div>'+el.innerHTML;
+    if(vis.length&&!vis.some(serve)) el.innerHTML='<div style="padding:8px 10px;color:#d97706;font-size:12px">Nenhum pagamento que sirva para o total marcado. Ajuste as linhas marcadas.</div>'+el.innerHTML;
   }
   async function gravar(){
     const c=ctx, id=Number((document.querySelector('input[name="assocExt"]:checked')||{}).value); if(!id){ toast('Escolha o pagamento do banco.','err'); return; }
@@ -84,6 +86,13 @@
     if(ePc){ toast('Erro no plano de contas: '+ePc.message,'err'); return; }
     const contas=nums.map(n=>(pc||[]).find(p=>String(p.numero_conta)===n)), falta=nums.find((n,i)=>!contas[i]);
     if(falta){ toast('A conta '+falta+' não existe no plano desta empresa.','err'); return; }
+    const dif=(cent(x.valor_saida)-c.total)/100; let cd=null;
+    if(dif>0){
+      const num=String(_lancctbContasPadraoGet(c.eid).dif_folha||'');
+      if(num){ const { data: d }=await _supaClient.from('plano_contas').select('id,numero_conta,classificacao').eq('empresa_eid',c.eid).eq('numero_conta',num).limit(1); cd=(d||[])[0]||null; }
+      if(!cd){ toast('Sobram R$ '+_fmt(dif)+' e não há conta "Diferença de folha" nas Contas padrão desta empresa.','err'); return; }
+      if(!confirm('O banco pagou R$ '+_fmt(dif)+' a mais.\n\nLançar essa diferença na conta '+num+' (Diferença de folha)?')) return;
+    }
     const btn=document.getElementById('assocOk'); btn.disabled=true;
     try{
       const { data: ainda }=await _supaClient.from('lancamentos_extrato').select('status_conciliacao').eq('id',id).single();
@@ -93,6 +102,7 @@
       const dados=r=>c.t==='folha'?{ cliente_fornecedor_nome:r.nome, cnpj_cpf:String(r.cpf||'').replace(/\D/g,'')||null }:{ cliente_fornecedor_nome:null, cnpj_cpf:null };
       const linhas=[Object.assign({},base,um?dados(c.linhas[0]):{cliente_fornecedor_nome:null,cnpj_cpf:null},{ classificacao:ag.plano_contas.classificacao, conta_contabil_id:ag.conta_contabil_id, tipo:'C', valor:Number(x.valor_saida), historico:new Set(hists).size===1?hists[0]:'Pagamentos Diversos' })]
         .concat(c.linhas.map((r,i)=>Object.assign({},base,dados(r),{ classificacao:contas[i].classificacao, conta_contabil_id:contas[i].id, tipo:'D', valor:Number(r.valor), historico:hists[i] })));
+      if(cd) linhas.push(Object.assign({},base,um?dados(c.linhas[0]):{cliente_fornecedor_nome:null,cnpj_cpf:null},{ classificacao:cd.classificacao, conta_contabil_id:cd.id, tipo:'D', valor:dif, historico:'Diferença folha '+mmaaaa(c.linhas[0].competencia)+(um?' - '+c.linhas[0].nome:'') }));
       const { error }=await _supaClient.rpc('criar_lancamento_partida_dobrada',{ linhas });
       if(error){ toast('Não consegui associar: '+error.message,'err'); return; }
       await _supaClient.from('lancamentos_extrato').update({ status_conciliacao:'conciliado' }).eq('id',id);
