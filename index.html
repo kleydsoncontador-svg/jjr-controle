@@ -18445,9 +18445,12 @@ function _parsearFaturaCartaoSicoobPdf(paginas){
   // — ACCI/Ibirité, fatura 10/2026 (pedido 07/12/2026). No compacto, valor negativo (pagamento/estorno) entra como crédito.
   const compacto=!paginas.some(p=>(p.itens||[]).some(i=>i.x>=700));
   const X=compacto?{desc:50,val:450,gastos:[15,45],total:[50,70]}:{desc:100,val:760,gastos:[48,60],total:[90,115]};
-  const numRe=compacto?/^-?[\d.]+,\d{2}$/:/^[\d.]+,\d{2}$/;
+  const descEm77=!compacto&&paginas.some(p=>(p.itens||[]).some(i=>i.x>=60&&i.x<95&&/^(IOF|ANUIDADE|PAGAMENTO)/i.test(i.text||''))); // 3º tamanho (ACCI 11/2026)
+  const numRe=(compacto||descEm77)?/^-?[\d.]+,\d{2}$/:/^[\d.]+,\d{2}$/;
 
+  let dentroMov=false, fimMov=false; // a página 2 em diante não repete o título "Movimentos" (ACCI 11/2026)
   for(const pagina of paginas){
+    if(fimMov) break;
     // agrupar itens por linha (tolerância 2px)
     const byY=new Map();
     for(const it of (pagina.itens||[])){
@@ -18460,7 +18463,6 @@ function _parsearFaturaCartaoSicoobPdf(paginas){
     }
     const ys=[...byY.keys()].sort((a,b)=>b-a); // top → bottom
 
-    let dentroMov=false;
     let semValor=null; // compra cuja linha só tem a data e a descrição: o valor vem na linha de câmbio logo abaixo (ex.: FACEBK, 15/10/2026: R$ 89,53 ficava de fora)
 
     for(const y of ys){
@@ -18473,8 +18475,8 @@ function _parsearFaturaCartaoSicoobPdf(paginas){
       if(!dentroMov) continue;
 
       // Stop: página de encargos ou resumo
-      if(/^-{5,}/.test(textos[0])&&/ENCARGOS|OUTROS|TARIFAS/i.test(full)) break;
-      if(/^ENCARGOS$|^Demostrativo|^Limites|^Resumo$/i.test(textos[0])) break;
+      if(/^-{5,}/.test(textos[0])&&/ENCARGOS|OUTROS|TARIFAS/i.test(full)){ fimMov=true; break; }
+      if(/^ENCARGOS$|^Demostrativo|^Limites|^Resumo$/i.test(textos[0])){ fimMov=true; break; }
 
       // Pular cabeçalho da tabela
       if(/^Dia$|^Lote$|^Documento$|^Hist/i.test(textos[0])) continue;
@@ -18511,7 +18513,9 @@ function _parsearFaturaCartaoSicoobPdf(paginas){
         .filter(i=>i.x>=X.desc&&i.x<X.val)
         .map(i=>(i.text||'').trim())
         .filter(s=>s&&!/^\d{2}\/\d{2}$/.test(s));
-      const descricao=descParts.join(' ').replace(/\s+/g,' ').trim();
+      // 3º tamanho (paisagem com descrição em x≈77 e cidade em x≈140-200 — ACCI fatura 11/2026): o nome do estabelecimento é o item em x≈77; a cidade fica de fora
+      const itNome=descEm77&&linha.find(i=>i.x>=60&&i.x<X.desc&&/[A-Za-z]/.test(i.text||''));
+      const descricao=(itNome?(itNome.text||''):descParts.join(' ')).replace(/\s+/g,' ').trim();
       // Marcador de parcela "01/04" no meio da linha (mesma regra do Itaú: 1ª parcela vale pelo total; as demais não entram de novo)
       let parcelaAtual=null, parcelaTotal=null;
       const mk=linha.filter(i=>i.x>=X.desc&&i.x<X.val).map(i=>(i.text||'').trim()).find(t=>/^\d{2}\/\d{2}$/.test(t));
