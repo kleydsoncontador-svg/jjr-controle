@@ -26535,6 +26535,13 @@ function _lancctbCnpjsDoTexto(txt){
   (t.replace(/\D+/g,' ').match(/\b\d{14}\b/g)||[]).forEach(c=>achados.add(c));
   return [...achados];
 }
+// CNPJs de TERCEIROS no histórico: tira o CNPJ (raiz) da própria empresa — o Pix do Sicoob traz o CNPJ de quem paga ("ASSOCIACAO … 09.370.429 0001-45"),
+// e isso fazia o Fluxo do fornecedor (JMW, CNPJ 47.975.894) ser recusado por "CNPJ diferente" (ACCI, 07/12/2026).
+function _lancctbCnpjsTerceiros(txt){
+  const ds=_lancctbCnpjsDoTexto(txt);
+  try{ const e=(S.emps()||[]).find(x=>String(x.eid)===String(_lancctbEidAtual)); const raiz=String((e&&e.cnpj)||'').replace(/\D/g,'').slice(0,8); if(raiz.length===8) return ds.filter(d=>d.slice(0,8)!==raiz); }catch(x){}
+  return ds;
+}
 // CNPJ da mesma EMPRESA: igual, ou mesma RAIZ (8 primeiros dígitos) — matriz × filial (achado 29/10/2026, Super Troca: comprovante/Fluxo da matriz 06.352.893/0001-10 × NF 326052 da filial 06.352.893/0030-55, mesmo valor e parcela).
 function _lancctbCnpjMesmaRaiz(a,b){
   const x=String(a||'').replace(/\D/g,''), y=String(b||'').replace(/\D/g,'');
@@ -37916,7 +37923,7 @@ async function _lancctbRodarMatchingInterno(eid,contaId,statusCb,modo='completo'
     // 03/10/2026 (ACCI, PIX "...05.919.350 0001-70 NF 12031" × Fluxo "AMIGO DO CARRO - ... - 05919350000170", NF 12031): o histórico
     // do banco só traz o CNPJ (sem nome) e o teste de nome barrava a linha do Fluxo que indicava a NF certa. Vale se o CNPJ do histórico
     // é o mesmo do Fluxo, ou se o Fluxo já está associado a ESTE extrato (o usuário já confirmou a ligação).
-    const cnpjsHist=_lancctbCnpjsDoTexto(l.historico_bancario);
+    const cnpjsHist=_lancctbCnpjsTerceiros(l.historico_bancario);
     const nomeOk=f=>ehPonteL||!temNome||f.lancamento_extrato_id===l.id||(_lancctbEhBancoNubank(agenciaInfoNf)&&!_lancctbFluxoEhPf(f))||_lancctbCnpjsDoTexto((f.cnpj_cpf||'')+' '+(f.cliente_fornecedor_nome||'')).some(c=>cnpjsHist.includes(c))||_lancctbNomeCompativel([l.historico_bancario],f.cliente_fornecedor_nome||f.descricao||'');
     const tabComp=ehSaida?'comprovantes_bancarios':'comprovantes_recebimento';
     const comprovantesUsadosL=ehSaida?comprovantesUsadosPag:comprovantesUsadosReceb;
@@ -42180,7 +42187,7 @@ function _lancctbFluxoIdentidade(hist,f,aliases){
   if(_lancctbHistoricoEhTributo(hist)||_lancctbHistoricoEhFolha(hist)) return 'neutro';
   if(_lancctbEhIntermediadora(hist)) return 'neutro'; // intermediadora: o fornecedor real está no Fluxo/NF — o nome do banco não decide
   const docF=String((f&&f.cnpj_cpf)||'').replace(/\D/g,'');
-  const docsH=_lancctbCnpjsDoTexto(hist);
+  const docsH=_lancctbCnpjsTerceiros(hist);
   if(docF.length===14&&docsH.length){ return docsH.some(d=>d.slice(0,8)===docF.slice(0,8))?'ok':'rejeita'; }
   const cpfsH=(String(hist||'').match(/(?<!\d)\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?!\d)/g)||[]).map(x=>x.replace(/\D/g,'')).filter(x=>x.length===11);
   if(docF.length===11&&cpfsH.length){ return cpfsH.includes(docF)?'ok':'rejeita'; }
@@ -43218,7 +43225,7 @@ async function renderLancctbRegistroContabil(){
         &&(()=>{
           const nf=p.notas_fiscais, cnpjNf=ehSaida?nf.cnpj_emitente:nf.cnpj_destinatario, nomeNf=(ehSaida?nf.nome_emitente:nf.nome_destinatario)||'';
           const doc=_lancctbExtrairDocDoHistorico(r.historico_bancario);
-          if(doc&&cnpjNf&&cnpjNf.length===doc.doc.length) return cnpjNf===doc.doc;
+          if(doc&&cnpjNf&&cnpjNf.length===doc.doc.length&&!(doc.doc.length===14&&!_lancctbCnpjsTerceiros(doc.doc).length)) return cnpjNf===doc.doc; // CNPJ da própria empresa no histórico não decide
           return String(nomeNf).trim()&&_lancctbTokensNome(r.historico_bancario).length>0&&_lancctbNomeCompativel([r.historico_bancario],nomeNf);
         })();
       const _nfCand=nfProx.filter(_nfOk); // mesmo critério de antes; entre várias, prefere a do mês aprendido pelos cliques em "Usar esta" (senão a primeira, como antes)
@@ -43249,7 +43256,7 @@ async function renderLancctbRegistroContabil(){
         if(!candidatosFluxo.length&&valor>0){
           const vR=Math.round(valor*100);
           const alt=_idxRng(_idxFL,r.data_pagamento,0).filter(f=>{ const vF=ehSaida?f.valor_saida:f.valor_entrada; return vF&&Math.round(vF*100)===vR&&f.data===r.data_pagamento&&!fluxoUsadoSugestao.has(f.id)&&_lancctbFluxoDaConta(f,r.conta_bancaria_id); });
-          const _docConflita=f=>{ const dF=String(f.cnpj_cpf||'').replace(/\D/g,''); if(dF.length!==14) return false; const ds=_lancctbCnpjsDoTexto(r.historico_bancario); return ds.length>0&&!ds.some(d=>d.slice(0,8)===dF.slice(0,8)); };
+          const _docConflita=f=>{ const dF=String(f.cnpj_cpf||'').replace(/\D/g,''); if(dF.length!==14) return false; const ds=_lancctbCnpjsTerceiros(r.historico_bancario); return ds.length>0&&!ds.some(d=>d.slice(0,8)===dF.slice(0,8)); };
           const nPend=pendentes.filter(it=>it.extrato.data_pagamento===r.data_pagamento&&Math.round(((ehSaida?it.extrato.valor_saida:it.extrato.valor_entrada)||0)*100)===vR).length;
           if(alt.length===1&&nPend===1&&!_docConflita(alt[0])){ candidatosFluxo=alt; _fluxoSemTexto=true; item.fluxoSugeridoMotivo='nome'; }
         }
@@ -43294,7 +43301,7 @@ async function renderLancctbRegistroContabil(){
             const pos=poolC.filter(f=>Math.abs((ehSaida?f.valor_saida:f.valor_entrada)-valor)<=0.005&&_lancctbDiffDias(f.data,r.data_pagamento)<=1&&!fluxoUsadoSugestao.has(f.id)&&_lancctbFluxoParamOk(r.historico_bancario,f,_lancctbFluxoParamLista)&&_lancctbFluxoIdentidade(r.historico_bancario,f,_lancctbFluxoAliasLista)==='rejeita'
               &&!hp&&!_lancctbHistoricoEhTributo(r.historico_bancario)&&!_lancctbHistoricoEhFolha(r.historico_bancario)&&_lancctbIdentTokens(r.historico_bancario).length
               &&Math.abs((ehSaida?f.valor_saida:f.valor_entrada)-valor)<=0.005&&_lancctbDiffDias(f.data,r.data_pagamento)<=1
-              &&!(String(f.cnpj_cpf||'').replace(/\D/g,'').length===14&&_lancctbCnpjsDoTexto(r.historico_bancario).length));
+              &&!(String(f.cnpj_cpf||'').replace(/\D/g,'').length===14&&_lancctbCnpjsTerceiros(r.historico_bancario).length));
             if(pos.length===1){ item.fluxoPossivel={f:pos[0],tipo:/SECURITIZ|FIDC|FACTOR|GATEWAY|COBRANCA|PAGAMENTOS|FUNDO/.test(_fpNorm(r.historico_bancario))?'intermediario':'alias'}; }
           }
         }
