@@ -130,8 +130,20 @@
     return 'Feriado';
   }
   // {min, ini, fim (minutos do dia), folga: 'Feriado — X' | 'Final de semana' | null}
+  // Férias individuais (comunicado de 14/10/2026 — férias coletivas). Período = dias fora; o retorno é o dia seguinte ao fim.
+  const FERIAS = [
+    { nomes: ['maciel', 'matheus'], ini: '2026-12-21', fim: '2027-01-05' },
+    { nomes: ['lucas', 'felipe', 'isabel', 'vivian'], ini: '2026-12-21', fim: '2027-01-03' },
+    { nomes: ['mariana'], ini: '2026-12-18', fim: '2027-01-03' },
+  ];
+  const semAc = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  function emFerias(pessoa, s) {
+    const n = semAc(pessoa).split(/\s+/)[0]; if (!n) return false;
+    return FERIAS.some(f => f.nomes.includes(n) && s >= f.ini && s <= f.fim);
+  }
   function jornadaDia(dt) {
     const wd = dt.getDay(), fer = feriadoNome(dt);
+    if (emFerias(ST.pessoa, ymd(dt))) return { min: 0, folga: 'Férias' };
     if (fer) return { min: 0, folga: fer === 'Feriado' ? 'Feriado' : 'Feriado — ' + fer };
     if (wd === 0 || wd === 6) return { min: 0, folga: 'Final de semana' };
     const s = ymd(dt), lista = JOR || JOR_PADRAO; let v = null;
@@ -210,7 +222,7 @@
     for (let d = 1; d <= dias; d++) {
       const dt = new Date(y, m - 1, d), doDia = ep.filter(e => mesmoDia(e.criado_em, dt)), R = resumoDia(doDia, dt);
       tot.esp += R.esp; tot.uso += R.uso; tot.semJust += R.semJust;
-      const folga = R.J.folga ? '<span style="display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600;' + (R.J.folga === 'Final de semana' ? 'background:#e2e8f0;color:#475569' : 'background:#fde68a;color:#92400e') + '">' + E(R.J.folga) + '</span>' : '';
+      const folga = R.J.folga ? '<span style="display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600;' + (R.J.folga === 'Final de semana' ? 'background:#e2e8f0;color:#475569' : R.J.folga === 'Férias' ? 'background:#bbf7d0;color:#166534' : 'background:#fde68a;color:#92400e') + '">' + E(R.J.folga) + '</span>' : '';
       const chaves = [...new Set(doDia.map(e => e.empresa_eid + '|' + e.fechamento))];
       const nomes = chaves.map(k => { const e = doDia.find(x => x.empresa_eid + '|' + x.fechamento === k); return E(e.empresa_nome || ('#' + e.empresa_eid)); });
       const aberto = !!ST.abertos[d] && chaves.length;
