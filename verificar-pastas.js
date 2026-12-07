@@ -53,7 +53,8 @@
     }
     // pasta com o mesmo nome do item
     // "CT-e" = "CTe"; "Controle do Saldo Contas a Pagar" = pasta "Relação de Contas a Pagar" (Rufato, 07/12/2026)
-    const sem=s=>norm(s).replace(/^(controle do saldo|relacao de) /,'').replace(/ /g,''), ns=sem(n);
+    // também ignora o mês no fim da pasta ("…Receitas Recebidas_2026-11") e as palavras de/da/do/banco ("Fatura de Cartão de Crédito Sicoob" = "Fatura Cartão de Crédito Banco Sicoob") — Ibirité, 07/12/2026
+    const sem=s=>norm(s).replace(/ 20\d\d \d\d$/,'').replace(/^(controle do saldo|relacao de) /,'').split(' ').filter(t=>!['de','da','das','do','dos','banco'].includes(t)).join(''), ns=sem(n);
     const mesma=doCliente.filter(f=>f.pastas.some(p=>sem(p)===ns||String(p).split(/\s+-\s+/).some(q=>sem(q)===ns))); // pasta com 2 itens no nome ("Arquivo de Juros Recebidos - Arquivo de Multas Recebidas")
     if(mesma.length) return {arquivos:mesma};
     if(/^aplic /.test(n)){
