@@ -45704,7 +45704,7 @@ function _itauDataEm(s){
 }
 // Data de confirmação: "Operação/Transferência/transação/Pagamento efetuad[ao] em DD/MM/AAAA".
 function _itauDataConfirmacao(texto){
-  var m=texto.match(/efetuad[ao]\s+em\s+(\d{2}[.\/]\d{2}[.\/]\d{4})/i);
+  var m=texto.match(/(?:efetuad[ao]|realizad[ao])\s+em\s+(\d{2}[.\/]\d{2}[.\/]\d{4})/i);
   return m?_itauParseDataBR(m[1]):null;
 }
 function _itauCtrlEm(texto){
@@ -45831,7 +45831,7 @@ function _itauParsearBoletoNovo(linhas, texto){
 // ── 2. TRANSFERÊNCIA CONTA CORRENTE → CONTA CORRENTE ────────────────────
 function _itauParsearTransferenciaConta(linhas, texto){
   var r=_itauRegistroVazio();
-  var idxCred=linhas.findIndex(function(l){ return /dados da conta creditada/i.test(l); });
+  var idxCred=linhas.findIndex(function(l){ return /dados da conta (?:a ser )?creditada/i.test(l); });
   if(idxCred>=0){
     for(var i=idxCred+1;i<Math.min(idxCred+5,linhas.length);i++){
       var mn=linhas[i].match(/^Nome\s*:\s*(.+)$/i);
@@ -46197,9 +46197,104 @@ function _itauParsearPaginaComprovante(linhas, texto, numeroPagina, sispag){
 }
 // Processa o PDF inteiro, garantindo 1 registro por página (nunca menos).
 // Chama onProgresso(paginaAtual, totalPaginas) pra alimentar a UI.
+// Sicoob SISBR (relatório "Comprovantes" com vários comprovantes por página,
+// cada um começando em "SICOOB - SISTEMA DE COOPERATIVAS..."). Pedido 07/12/2026 (ACCI).
+function _sicoobParsearBloco(b, numeroPagina){
+  var r={warnings:[]}, w=r.warnings, m;
+  var t=String(b).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'');
+  var um=function(re){ var x=t.match(re); return x?x[1].replace(/\s+/g,' ').trim():null; };
+  var dt=function(s){ return s?_itauParseDataBR(s):null; };
+  var vl=function(s){ return s?_itauParseValorBR(s):null; };
+  var titulo=t.split('\n').slice(0,6).join(' ').toUpperCase(); // pdf.js às vezes quebra o título em 2 linhas com a data no meio
+  var ok=false;
+  if(/PIX/.test(titulo)){
+    r._tipo='PIX_TRANSFERENCIA';
+    var dest=t.split(/Destinat[áa]rio/i)[1]||'';
+    m=dest.match(/Nome\s*:?\s*([^\n]+)/i); r.cliente_fornecedor_nome=m?m[1].trim():null;
+    m=dest.match(/CPF\/CNPJ\s*:?\s*([^\n]+)/i); r.cnpj_cpf=m?m[1].trim():null;
+    r.data_pagamento=dt(um(/Data do Pagamento\s*:?\s*(\d{2}\/\d{2}\/\d{4})/i));
+    r.valor_pago=vl(um(/\bValor\s*:?\s*R\$\s*([\d.]+,\d{2})/i));
+    r.payment_reference=um(/Descri[çc][ãa]o\s*:?\s*([^\n]+)/i);
+    r.transaction_id=um(/ID Transa[çc][ãa]o\s*:?\s*(\S+)/i);
+    r.documento_numero=r.payment_reference||r.transaction_id;
+    ok=/Finalizado com sucesso/i.test(t);
+  } else if(/BOLETO|REJEITADO/.test(titulo)){
+    r._tipo='BOLETO_NOVO';
+    var ben=t.split(/Benefici[áa]rio\s*:/i)[1]||'';
+    m=ben.match(/Nome\/Raz[ãa]o Social\s*:\s*([^\n]+)/i); r.cliente_fornecedor_nome=m?m[1].trim():null;
+    m=ben.match(/CPF\/CNPJ\s*:\s*([\d.\/-]+)/i); r.cnpj_cpf=m?m[1]:null; r.beneficiary_document=r.cnpj_cpf;
+    r.beneficiary_name=r.cliente_fornecedor_nome;
+    r.data_pagamento=dt(um(/\bPagamento\s*:\s*(\d{2}\/\d{2}\/\d{4})/i));
+    r.data_vencimento=dt(um(/Vencimento\s*:\s*(\d{2}\/\d{2}\/\d{4})/i));
+    r.valor_pago=vl(um(/\bPago\s*:\s*R\$\s*([\d.]+,\d{2})/i))||vl(um(/Documento\s*:\s*R\$\s*([\d.]+,\d{2})/i));
+    r.barcode=um(/Linha digit[áa]vel\s*:\s*([\d.\s]+?)\s*\n/i); r.barcode_normalized=r.barcode?r.barcode.replace(/\D/g,''):null;
+    var nd=um(/N[úu]mero do documento\s*:\s*([^\n]+)/i); r.documento_numero=(nd&&nd!=='--')?nd:r.barcode_normalized;
+    ok=/Situa[çc][ãa]o\s*:\s*Efetivado/i.test(t);
+    if(/Rejeitado/i.test(titulo)||/Situa[çc][ãa]o\s*:\s*Rejeitado/i.test(t)) w.push('PAGAMENTO_REJEITADO');
+  } else if(/TRANSFER/.test(titulo)){
+    r._tipo='TRANSFERENCIA_CONTA';
+    var cred=t.split(/Cr[ée]dito\s*:/i)[1]||'';
+    m=cred.match(/Conta\s*:\s*[\d.\-]+\s*\/\s*([^\n]+)/i); r.cliente_fornecedor_nome=m?m[1].trim():null;
+    r.data_pagamento=dt(um(/Data do lan[çc]amento\s*:\s*(\d{2}\/\d{2}\/\d{4})/i)||um(/Data do agendamento\s*:\s*(\d{2}\/\d{2}\/\d{4})/i));
+    r.valor_pago=vl(um(/\bValor\s*:\s*R\$\s*([\d.]+,\d{2})/i));
+    r.documento_numero=um(/N[úu]mero do agendamento\s*:\s*(\d+)/i);
+    ok=!!um(/Autentica[çc][ãa]o\s*:\s*(\S+)/i);
+  } else if(/DARF/.test(titulo)){
+    r._tipo='DARF'; r.cliente_fornecedor_nome='DARF';
+    r.data_pagamento=dt(um(/DATA DE PAGAMENTO\s*:\s*(\d{2}\/\d{2}\/\d{4})/i));
+    r.valor_pago=vl(um(/VALOR TOTAL\s*:\s*R\$\s*([\d.]+,\d{2})/i));
+    r.barcode=um(/C[ÓO]DIGO DE BARRAS\s*:\s*([\d\s]+?)\s*\n/i); r.barcode_normalized=r.barcode?r.barcode.replace(/\D/g,''):null;
+    r.documento_numero=um(/N[ÚU]MERO DO DOCUMENTO\s*:\s*(\d+)/i)||r.barcode_normalized;
+    ok=!!um(/AUTENTICA[ÇC][ÃA]O\s*:\s*(\S+)/i);
+  } else if(/CONV[ÊE]NIO/.test(titulo)){
+    r._tipo='CONCESSIONARIA';
+    r.cliente_fornecedor_nome=um(/Conv[êe]nio\s*:\s*([^\n]+)/i);
+    r.data_pagamento=dt(um(/Data do pagamento\s*:\s*(\d{2}\/\d{2}\/\d{4})/i));
+    r.valor_pago=vl(um(/Valor total\s*:\s*R\$\s*([\d.]+,\d{2})/i))||vl(um(/Valor do documento\s*:\s*R\$\s*([\d.]+,\d{2})/i));
+    r.barcode=um(/C[óo]digo de barras\s*:\s*([\d\s]+?)\s*\n/i); r.barcode_normalized=r.barcode?r.barcode.replace(/\D/g,''):null;
+    r.documento_numero=r.barcode_normalized;
+    ok=!!um(/Autentica[çc][ãa]o\s*:\s*(\S+)/i);
+  } else { r._tipo='SICOOB_NAO_RECONHECIDO'; w.push('TIPO_NAO_RECONHECIDO'); }
+  if(r.cliente_fornecedor_nome) r.cliente_fornecedor_nome=r.cliente_fornecedor_nome.replace(/\s+v\d+(\.\d+)+$/,'').trim();
+  if(!r.cliente_fornecedor_nome) w.push('CLIENTE_FORNECEDOR_NOT_FOUND');
+  if(!r.valor_pago) w.push('VALUE_NOT_FOUND');
+  if(!r.data_pagamento) w.push('PAYMENT_DATE_NOT_FOUND');
+  var status=(ok&&r.valor_pago>0&&w.indexOf('PAGAMENTO_REJEITADO')<0)?'PAGO':'VERIFICAR';
+  if(status==='VERIFICAR'&&w.indexOf('STATUS_NAO_CONFIRMADO')<0) w.push('STATUS_NAO_CONFIRMADO');
+  return {
+    data_pagamento:r.data_pagamento||null, cliente_fornecedor_nome:r.cliente_fornecedor_nome||null, cnpj_cpf:r.cnpj_cpf||null,
+    documento_numero:r.documento_numero||null, data_vencimento:r.data_vencimento||null, valor_pago:r.valor_pago||null,
+    observacao:'SICOOB_'+r._tipo, status:status, page_number:numeroPagina, parser_type:'SICOOB_'+r._tipo, warnings:w, raw_text:t,
+    transaction_id:r.transaction_id||null, ctrl:null, barcode:r.barcode||null, barcode_normalized:r.barcode_normalized||null,
+    payment_reference:r.payment_reference||null, beneficiary_name:r.beneficiary_name||r.cliente_fornecedor_nome||null,
+    beneficiary_document:r.beneficiary_document||null, final_beneficiary_name:null, final_beneficiary_document:null,
+    qr_code_identifier:null, expiration_at:null, hash_dedup:_itauHashComprovante('SICOOB_'+r._tipo, r)
+  };
+}
+async function _sicoobProcessarPdfSisbr(pdf, onProgresso){
+  var partes=[];
+  for(var p=1;p<=pdf.numPages;p++){
+    if(onProgresso) onProgresso(p,pdf.numPages);
+    var ex=await _itauExtrairLinhasPagina(await pdf.getPage(p));
+    partes.push({p:p,texto:(ex.linhas&&ex.linhas.length?ex.linhas.join('\n'):ex.texto)});
+  }
+  var regs=[], atual=null;
+  partes.forEach(function(pt){
+    pt.texto.split(/(?=SICOOB\s*-\s*SISTEMA DE COOPERATIVAS)/i).forEach(function(seg){
+      if(/^SICOOB\s*-\s*SISTEMA DE COOPERATIVAS/i.test(seg)){ if(atual) regs.push(atual); atual={p:pt.p,t:seg}; }
+      else if(atual) atual.t+='\n'+seg;
+    });
+  });
+  if(atual) regs.push(atual);
+  return regs.map(function(x){ return _sicoobParsearBloco(x.t,x.p); });
+}
 async function _itauProcessarPdfDeterministico(pdf, onProgresso){
   var registros=[];
   var paginasJuntadas=0;
+  try{
+    var amostraSic=(await (await pdf.getPage(1)).getTextContent()).items.map(function(it){return it.str;}).join(' ');
+    if(/SISBR\s*-\s*SISTEMA DE INFORM/i.test(amostraSic)&&/SICOOB\s*-\s*SISTEMA DE COOPERATIVAS/i.test(amostraSic)) return await _sicoobProcessarPdfSisbr(pdf,onProgresso);
+  }catch(eS){ if(eS&&eS.message&&/Sicoob/.test(eS.message)) throw eS; }
   for(var p=1;p<=pdf.numPages;p++){
     if(onProgresso) onProgresso(p,pdf.numPages);
     var page=await pdf.getPage(p);
