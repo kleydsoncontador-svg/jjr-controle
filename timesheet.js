@@ -224,7 +224,7 @@
       if (aberto) {
         const sub = 'padding:8px 12px;font-size:13px;vertical-align:top;border-bottom:1px solid var(--border)';
         const sth = t => '<th style="padding:7px 12px;text-align:left;font-size:12px;color:var(--slate);border-bottom:1px solid var(--border)">' + t + '</th>';
-        h += '<tr><td></td><td colspan="5" style="padding:4px 0 14px"><table style="width:100%;border-collapse:collapse;background:var(--bg);border-radius:8px"><thead><tr>' + sth('Empresa') + sth('Início') + sth('Pausa') + sth('Volta') + sth('Término') + '</tr></thead><tbody>'
+        h += '<tr><td></td><td colspan="5" style="padding:4px 0 14px"><table style="width:100%;border-collapse:collapse;background:var(--bg);border-radius:8px"><thead><tr>' + sth('Empresa') + sth('Início') + sth('Pausa') + sth('Volta') + sth('Término') + (admin ? sth('') : '') + '</tr></thead><tbody>'
           + chaves.map(k => {
             // resumo da empresa até o fim deste dia (o início pode ter sido em outro dia ou no mês anterior)
             const fimDia = new Date(y, m - 1, d + 1), ee = tp.filter(e => e.empresa_eid + '|' + e.fechamento === k && new Date(e.criado_em) < fimDia), e0 = ee[0];
@@ -233,7 +233,8 @@
               + '<td style="' + sub + '">' + lista(ee.filter(e => e.tipo === 'inicio'), COR.inicio) + '</td>'
               + '<td style="' + sub + '">' + lista(ee.filter(e => e.tipo === 'pausa'), COR.pausa) + '</td>'
               + '<td style="' + sub + '">' + lista(ee.filter(e => e.tipo === 'volta'), COR.volta) + '</td>'
-              + '<td style="' + sub + '">' + lista(ee.filter(e => e.tipo === 'termino'), COR.termino) + '</td></tr>';
+              + '<td style="' + sub + '">' + lista(ee.filter(e => e.tipo === 'termino'), COR.termino) + '</td>'
+              + (admin ? '<td style="' + sub + ';text-align:right"><button class="btn bo bsm" style="color:#dc2626;font-size:11px;padding:2px 8px" title="Apagar todas as marcações desta empresa (administrador)" onclick="event.stopPropagation();Timesheet.apagarLinha(\'' + E(e0.empresa_eid) + '\',\'' + E(f) + '\')">🗑 Apagar linha</button></td>' : '') + '</tr>';
           }).join('') + '</tbody></table></td></tr>';
       }
     }
@@ -316,6 +317,19 @@
     toast(ROT[e.tipo] + ' apagado(a) ✓', 'ok');
     Object.keys(cache).forEach(k => delete cache[k]); carregar(e.fechamento); desenhar();
   }
+  // apaga a linha inteira: todas as marcações desta pessoa nesta empresa/fechamento
+  async function apagarLinha(eid, fech) {
+    if (typeof _ehKleydson !== 'function' || !_ehKleydson(currentUser)) { toast('Só o administrador pode apagar marcações.', 'err'); return; }
+    const ids = ((ST.dados && ST.dados.todos) || []).filter(x => String(x.empresa_eid) === String(eid) && x.fechamento === fech && x.usuario === ST.pessoa).map(x => x.id);
+    if (!ids.length) return;
+    const e0 = ST.dados.todos.find(x => x.id === ids[0]);
+    if (!confirm('Apagar a linha inteira?\n\n' + (e0.empresa_nome || ('#' + eid)) + ' (fechamento ' + fech.slice(5) + '/' + fech.slice(0, 4) + ') — ' + ids.length + ' marcação(ões) de ' + ST.pessoa + '.\nNão dá para desfazer.')) return;
+    const { data: apagados, error } = await _supaClient.from('timesheet_eventos').delete().in('id', ids).select('id');
+    if (error) { toast('Erro: ' + error.message, 'err'); return; }
+    if (!apagados || !apagados.length) { toast('O banco não permitiu apagar (só o administrador pode).', 'err'); return; }
+    toast('Linha apagada ✓ (' + apagados.length + ')', 'ok');
+    Object.keys(cache).forEach(k => delete cache[k]); carregar(fech); desenhar();
+  }
   // ── ⚙ Jornada: lista as vigências e permite incluir uma nova (as antigas não são alteradas, para não mudar o cálculo dos meses anteriores) ──
   async function jornada() {
     await carregarJornada();
@@ -359,5 +373,5 @@
     if (error) { toast('Não consegui gravar: ' + error.message, 'err'); return; }
     toast('Nova escala salva ✓', 'ok'); JOR = null; await carregarJornada(); jornada(); desenhar();
   }
-  root.Timesheet = { cel, jornada, jornadaSalvar, marcar, abrir, mes: mudarMes, pessoa: p => { ST.pessoa = p; ST.abertos = {}; desenhar(); }, dia: d => { ST.abertos[d] = !ST.abertos[d]; desenhar(); }, filtrar, apagar, excel, pdf, tudo: v => { const D = ST.dados; ST.abertos = {}; if (v && D) for (let d = 1; d <= 31; d++) ST.abertos[d] = true; desenhar(); }, _tempo: tempo };
+  root.Timesheet = { cel, jornada, jornadaSalvar, marcar, abrir, mes: mudarMes, pessoa: p => { ST.pessoa = p; ST.abertos = {}; desenhar(); }, dia: d => { ST.abertos[d] = !ST.abertos[d]; desenhar(); }, filtrar, apagar, apagarLinha, excel, pdf, tudo: v => { const D = ST.dados; ST.abertos = {}; if (v && D) for (let d = 1; d <= 31; d++) ST.abertos[d] = true; desenhar(); }, _tempo: tempo };
 })(window);
