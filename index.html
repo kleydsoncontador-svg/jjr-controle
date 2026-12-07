@@ -26471,6 +26471,7 @@ function _lancctbFluxoDescConfirmaNome(hist,f){
     return D.every(d=>H.some(h=>_lancctbIdentCasa(h,d))); }catch(e){ return false; }
 }
 function _lancctbFluxoOutraPessoaFisica(l,f,ag,qualquerBanco){
+  if(_lancctbReembolso(l&&l.historico_bancario)) return false;
   if(!qualquerBanco&&!_lancctbEhBancoNubank(ag)) return false;
   if(_lancctbFluxoDescConfirmaNome(l.historico_bancario,f)) return false;
   if(!_lancctbTokensNome(l.historico_bancario).length) return false;
@@ -34083,7 +34084,8 @@ function _lancctbHistoricoSugeridoDoFluxo(fluxoRow,extratoRow){
   const numero=String(fluxoRow.documento_numero||fluxoRow.numero||'').trim();
   const ehEntrada=extratoRow?!((extratoRow.valor_saida||0)>0):!((fluxoRow.valor_saida||0)>0);
   const parcTxt=_lancctbParcelaTxtFluxo(fluxoRow);
-  return (ehEntrada?'Recebimento de ':'Pagamento a ')+nome+(numero?' - Documento '+numero:'')+(parcTxt?' - parcela '+parcTxt:'');
+  const rb=extratoRow&&_lancctbReembolso(extratoRow.historico_bancario);
+  return (ehEntrada?'Recebimento de ':'Pagamento a ')+nome+(numero?' - Documento '+numero:'')+(parcTxt?' - parcela '+parcTxt:'')+(rb?' (Reembolso a '+rb.nome+' - CPF '+rb.cpf+')':'');
 }
 // A regra guarda o histórico como MODELO ("Pagamento a {FLUXO_CLIENTE} - Documento {FLUXO_NUMERO}") quando o usuário aceitou o texto automático,
 // pra que nos meses seguintes cada lançamento saia com o fornecedor/documento do SEU Fluxo (e não repita o do primeiro mês).
@@ -42180,7 +42182,12 @@ function _lancctbFluxoBloqueioSemantico(hist,f,bancoConta){
 function _lancctbFluxoAliasGet(eid){ try{ return S.g('lancctb_fluxo_alias_'+eid)||[]; }catch(e){ return []; } }
 let _lancctbFluxoAliasLista=[];
 // 'ok' (identidade confirmada) | 'neutro' (histórico/Fluxo sem como julgar) | 'rejeita'
+// Reembolso a pessoa (pedido do usuário 07/12/2026, ACCI): Pix para o CPF do Joanes/Leandro paga, na verdade, um FORNECEDOR do Fluxo (ele adiantou e foi reembolsado).
+// O nome do banco não decide: vale o valor/data do Fluxo, e o histórico ganha "(Reembolso a NOME - CPF …)".
+const LANCCTB_REEMBOLSO={'154':[{trecho:'019.786',nome:'Joanes Damaso Peixoto',cpf:'***.019.786-**'},{trecho:'702.996',nome:'Leandro dos Santos e Silva',cpf:'***.702.996-**'}]};
+function _lancctbReembolso(hist){ const L=LANCCTB_REEMBOLSO[String(_lancctbEidAtual)]; if(!L) return null; const h=String(hist||''); return L.find(x=>h.includes(x.trecho))||null; }
 function _lancctbFluxoIdentidade(hist,f,aliases){
+  if(_lancctbReembolso(hist)) return 'ok';
   if(_lancctbFluxoBloqueioSemantico(hist,f)) return 'rejeita'; // semântica antes de identidade/valor
   // Contrato de câmbio ("302Contr Imp 6984691", pedido do usuário 31/10/2026): o número do contrato muda sempre e o nome do fornecedor estrangeiro no Fluxo varia — o histórico NUNCA repete, então a identidade vale pelo VALOR (e data) do Fluxo.
   if(/^\s*\d{3}\s*Contr\s+(?:Imp|Exp)/i.test(String(hist||''))) return 'ok';
@@ -43238,7 +43245,7 @@ async function renderLancctbRegistroContabil(){
       // valor+data, desempata por semelhança de texto com o histórico
       // bancário — nunca escolhe uma descrição completamente diferente
       // se existir uma parecida também dentro da tolerância.
-      if(!item.fluxoConfirmado&&ehSaida&&(/^\s*\[(PESSOA IDENTIFICADA|SÓCIO\/CONTRIBUINTE IDENTIFICADO|SISPAG ABERTO|DIFEREN)/i.test(String(r.historico_bancario||''))||(String(eid)!=='89'&&_pessoasFolhaReg.length&&_lancctbHistEhTransfNome(r.historico_bancario)&&_pessoasFolhaReg.some(pp=>_lancctbPessoaNoTexto(pp,r.historico_bancario))))){ item.rotaFopag=true; }
+      if(!item.fluxoConfirmado&&ehSaida&&!_lancctbReembolso(r.historico_bancario)&&(/^\s*\[(PESSOA IDENTIFICADA|SÓCIO\/CONTRIBUINTE IDENTIFICADO|SISPAG ABERTO|DIFEREN)/i.test(String(r.historico_bancario||''))||(String(eid)!=='89'&&_pessoasFolhaReg.length&&_lancctbHistEhTransfNome(r.historico_bancario)&&_pessoasFolhaReg.some(pp=>_lancctbPessoaNoTexto(pp,r.historico_bancario))))){ item.rotaFopag=true; }
       else if(!item.fluxoConfirmado&&!_lancctbContaSemFluxo(_agPorId.get(Number(r.conta_bancaria_id))||contaAtual)){
         const _filtroFluxoSug=(semTextoTributo)=>_idxRng(_idxFL,r.data_pagamento,LANCCTB_MATCH_TOLERANCIA_DIAS)
           .filter(f=>{ const vF=ehSaida?f.valor_saida:f.valor_entrada; if(!semTextoTributo&&ehTribHist&&!_lancctbTextoParecidoTributo((f.cliente_fornecedor_nome||'')+' '+(f.descricao||'')+' '+(f.descricao_conta_origem||''))) return false; if(semTextoTributo&&(!vF||Math.abs(vF-valor)>0.005||_lancctbDiffDias(f.data,r.data_pagamento)>1)) return false; return vF&&(Math.abs(vF-valor)<=(ehTribHist?0.005:LANCCTB_MATCH_TOLERANCIA_VALOR_FLUXO)||_lancctbFluxoDifAprendida(f,valor,ehSaida)); })
@@ -48421,7 +48428,7 @@ async function _cpfpConfirmar(){
   // o Fluxo ficava com o dobro do valor, o que fabricava combinações falsas no matching). Linha sem Nº de NF nunca é tratada como duplicada.
   const nomeCh=t=>String(t||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Z0-9]+/g,' ').trim();
   const nfCh=t=>String(t||'').replace(/\D/g,'').replace(/^0+/,'');
-  const chaveNf=r=>{ const nf=nfCh(r.documento_numero||r.numero); if(!nf) return null; return nf+'|'+(r.parcela==null||Number.isNaN(r.parcela)?'':String(r.parcela))+'|'+nomeCh(r.cliente_fornecedor_nome); };
+  const chaveNf=r=>{ const nf=nfCh(r.documento_numero||r.numero); if(!nf) return null; return String(r.data||'')+'|'+nf+'|'+(r.parcela==null||Number.isNaN(r.parcela)?'':String(r.parcela))+'|'+nomeCh(r.cliente_fornecedor_nome); };
   const jaNf=new Set((existentes||[]).map(chaveNf).filter(Boolean));
   let repetidasNoArquivo=0;
   const novos=selecionados.filter(r=>!jaExiste.has(chave(r))).filter(r=>{ const k=chaveNf(r); if(!k) return true; if(jaNf.has(k)){ repetidasNoArquivo++; return false; } jaNf.add(k); return true; }).map(r=>{
@@ -49367,14 +49374,15 @@ async function confirmarLancctbFluxoImport(){
   }
   if(!registros.length){ toast('Nenhuma linha válida encontrada'+(foraDoMes?` (${foraDoMes} linha(s) ignorada(s) por serem de outro mês)`:' (confira as colunas de Data e Valor)')+'.','err'); return; }
   if(!(await _lancctbFluxoColunasJuros())) registros.forEach(r=>{ delete r.valor_juros; delete r.valor_desconto; delete r.valor_multa; });
+  // 07/12/2026 (ACCI): a DATA também entra na chave — pagamento mensal com o mesmo Nº (NF 3354 do Rafael, '2026/Aluguel', Vivo…) era descartado como duplicado do mês anterior (≈40 saídas de 10/2026 ficaram fora).
   // Pedido do usuário 21/10/2026: DUPLICIDADE no Fluxo = mesmo Nº de NF + mesma PARCELA + mesmo NOME de fornecedor (na base da empresa ou repetida no próprio arquivo). Linha sem Nº de NF nunca é tratada como duplicada.
   let duplicadas=0;
   {
     const nomeCh=t=>String(t||'').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^A-Z0-9]+/g,' ').trim();
     const nfCh=t=>String(t||'').replace(/\D/g,'').replace(/^0+/,'');
     // Achado 01/11/2026 (Fast Lube, PI 6155/26): UMA NF/processo com várias linhas de contas diferentes (IMPOSTOS, SDA, HONORÁRIOS, AFRMM, SISCOMEX — mesmo Nº, parcela e fornecedor, valores e contas distintos) só deixava a 1ª entrar. A duplicidade passa a exigir também a MESMA conta e os MESMOS valores.
-    const chaveDup=r=>{ const nf=nfCh(r.documento_numero||r.numero); if(!nf) return null; return nf+'|'+(r.parcela==null||Number.isNaN(r.parcela)?'':String(r.parcela))+'|'+nomeCh(r.cliente_fornecedor_nome)+'|'+nomeCh(r.descricao_conta_origem)+'|'+Math.round((Number(r.valor_saida)||0)*100)+'|'+Math.round((Number(r.valor_entrada)||0)*100); };
-    const { data: jaNoFluxo } = await _lancctbFetchTudo(()=>_supaClient.from('fluxo_caixa_lancamentos').select('documento_numero,numero,parcela,cliente_fornecedor_nome,descricao_conta_origem,valor_saida,valor_entrada').eq('empresa_eid',_lancctbEidAtual).or('documento_numero.not.is.null,numero.not.is.null'));
+    const chaveDup=r=>{ const nf=nfCh(r.documento_numero||r.numero); if(!nf) return null; return String(r.data||'')+'|'+nf+'|'+(r.parcela==null||Number.isNaN(r.parcela)?'':String(r.parcela))+'|'+nomeCh(r.cliente_fornecedor_nome)+'|'+nomeCh(r.descricao_conta_origem)+'|'+Math.round((Number(r.valor_saida)||0)*100)+'|'+Math.round((Number(r.valor_entrada)||0)*100); };
+    const { data: jaNoFluxo } = await _lancctbFetchTudo(()=>_supaClient.from('fluxo_caixa_lancamentos').select('data,documento_numero,numero,parcela,cliente_fornecedor_nome,descricao_conta_origem,valor_saida,valor_entrada').eq('empresa_eid',_lancctbEidAtual).or('documento_numero.not.is.null,numero.not.is.null'));
     const vistas=new Set((jaNoFluxo||[]).map(chaveDup).filter(Boolean));
     const manter=registros.filter(r=>{ const k=chaveDup(r); if(!k) return true; if(vistas.has(k)){ duplicadas++; return false; } vistas.add(k); return true; });
     registros.length=0; manter.forEach(r=>registros.push(r));
