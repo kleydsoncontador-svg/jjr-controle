@@ -1538,6 +1538,67 @@ const V_SEC = 'Conferida em 20/10/2026 em sites especializados (fonte SECUNDÁRI
       avisos.push(AV_IMP);
       return { ok: true, resultado: { metodo, preco, custo, lucro, margem, markupCusto: custo > 0 ? (preco / custo - 1) * 100 : null, precoMinimo: minimo }, memoria: mem.L, parametros: [], bases: [], avisos };
     }
+    // Markup sobre o custo LÍQUIDO (compra − créditos de ICMS e, opcional, PIS/COFINS) + impostos "por dentro" na venda.
+    // Pedido 07/12/2026 (resposta à cliente Luciana): 100 compra, ICMS 12%/17%, markup 70% → 180,24.
+    if (metodo === 'markup_icms') {
+      const compra = cents(inp.custo); if (!(compra > 0)) return ERR('Informe o valor da compra (R$).');
+      if (vazio('markupPct')) return ERR('Informe o markup sobre o custo (%).');
+      const mk = P('markupPct'), icE = P('icmsEntradaPct'), icS = P('icmsSaidaPct');
+      const comPc = String(inp.pisCofins || 'nao') === 'sim';
+      const pcE = comPc ? (vazio('pisCofinsEntradaPct') ? pct('9,25') : P('pisCofinsEntradaPct')) : Q(0);
+      const pcS = comPc ? (vazio('pisCofinsSaidaPct') ? pct('9,25') : P('pisCofinsSaidaPct')) : Q(0);
+      const icmsEnt = qRound(qMul(Q(compra), icE));
+      const pcEnt = comPc ? qRound(qMul(Q(compra - icmsEnt), pcE)) : 0;
+      const custo = compra - icmsEnt - pcEnt;
+      const base = qRound(qMul(Q(custo), qAdd(Q(1), mk)));
+      const pcEf = qMul(pcS, qSub(Q(1), icS));
+      const divisor = qSub(qSub(Q(1), icS), pcEf);
+      if (divisor.n <= 0n) return ERR('Os impostos da venda chegam a 100% ou mais.');
+      const preco = qRound(qDiv(Q(base), divisor));
+      const icmsSai = qRound(qMul(Q(preco), icS));
+      const pcSai = comPc ? qRound(qMul(Q(preco - icmsSai), pcS)) : 0;
+      const lucro = preco - icmsSai - pcSai - custo;
+      const icmsRec = icmsSai - icmsEnt, pcRec = pcSai - pcEnt;
+      const vari = P('variaveisPct'), fix = P('fixasPct');
+      const desp = qRound(qMul(Q(preco), qAdd(vari, fix)));
+      const n6 = q => nb(qNum(q), 6), Rs = c => 'R$ ' + brl(c);
+      mem.t('1) Custo líquido (sem os impostos que viram crédito)');
+      mem.l('Compra', compra);
+      mem.l('(−) ICMS da compra (' + pTxt(icE) + ')', icmsEnt, '−');
+      if (comPc) mem.l('(−) PIS/COFINS da compra (' + pTxt(pcE) + ' sobre ' + Rs(compra - icmsEnt) + ', sem o ICMS)', pcEnt, '−');
+      mem.tot('CUSTO LÍQUIDO', custo);
+      mem.t('2) Markup sobre o custo');
+      mem.l('Custo × (1 + ' + pTxt(mk) + ')', base, '=');
+      mem.t('3) Preço de venda (impostos "por dentro")');
+      mem.txt('ICMS da venda', pTxt(icS));
+      if (comPc) mem.txt('PIS/COFINS efetivo sobre o preço (' + pTxt(pcS) + ' × (1 − ' + pTxt(icS) + '))', pTxt(pcEf));
+      mem.txt('Divisor (1 − impostos)', n6(divisor));
+      mem.tot('PREÇO DE VENDA (' + brl(base) + ' ÷ ' + n6(divisor) + ')', preco);
+      mem.t('Resultado (conferência)');
+      mem.l('Venda', preco);
+      mem.l('(−) ICMS da venda', icmsSai, '−');
+      if (comPc) mem.l('(−) PIS/COFINS da venda', pcSai, '−');
+      mem.l('(−) Custo líquido', custo, '−');
+      mem.tot('LUCRO BRUTO', lucro);
+      if (desp > 0) mem.l('(−) Despesas variáveis/fixas informadas (' + pTxt(qAdd(vari, fix)) + ' do preço) → sobra', lucro - desp, '=');
+      mem.t('Impostos a recolher');
+      mem.l('ICMS: débito ' + brl(icmsSai) + ' − crédito ' + brl(icmsEnt), icmsRec, '=');
+      if (comPc) mem.l('PIS/COFINS: débito ' + brl(pcSai) + ' − crédito ' + brl(pcEnt), pcRec, '=');
+      mem.t('Explicação');
+      mem.n('O crédito da compra já reduziu o custo (de ' + Rs(compra) + ' para ' + Rs(custo) + '). Ele aparece de novo só no imposto a recolher (débito − crédito). Abatê-lo outra vez no resultado contaria o mesmo crédito duas vezes.');
+      mem.n('Markup de ' + pTxt(mk) + ' é sobre o CUSTO; a margem bruta sobre o preço ficou em ' + nb(lucro * 100 / preco) + '%.');
+      if (comPc) mem.n('PIS/COFINS sem o ICMS na base: no débito (STF, Tema 69) e no crédito da compra (Leis 10.637/02 e 10.833/03, art. 3º, § 2º, III, incluído pela Lei 14.592/23). Vale até 31/12/2026; a partir de 2027 o PIS/COFINS é substituído pela CBS.');
+      const w = ['*Formação de preço' + (comPc ? ': ICMS e PIS/COFINS' : ': somente ICMS') + '*', 'Compra de ' + Rs(compra) + ' | Markup de ' + pTxt(mk), '',
+        '1) Custo líquido: ' + brl(compra) + ' - ' + brl(icmsEnt) + ' (ICMS ' + pTxt(icE) + ')' + (comPc ? ' - ' + brl(pcEnt) + ' (PIS/COFINS)' : '') + ' = *' + Rs(custo) + '*',
+        '2) Markup: ' + brl(custo) + ' x ' + (1 + qNum(mk)).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 }) + ' = *' + Rs(base) + '*',
+        '3) Preço (impostos por dentro): ' + brl(base) + ' ÷ ' + n6(divisor) + ' = *' + Rs(preco) + '*', '',
+        '*Resultado*', 'Venda: ' + Rs(preco), '(-) ICMS s/ venda: ' + Rs(icmsSai)].concat(comPc ? ['(-) PIS/COFINS s/ venda: ' + Rs(pcSai)] : []).concat(['(-) Custo: ' + Rs(custo), '(=) Lucro bruto: *' + Rs(lucro) + '*', '',
+        '*ICMS a recolher*', 'Débito ' + brl(icmsSai) + ' - Crédito ' + brl(icmsEnt) + ' = *' + Rs(icmsRec) + '*'])
+        .concat(comPc ? ['*PIS/COFINS a recolher*', 'Débito ' + brl(pcSai) + ' - Crédito ' + brl(pcEnt) + ' = *' + Rs(pcRec) + '*'] : [])
+        .concat(['', '_Simulação' + (comPc ? '' : ' sem PIS/COFINS') + '. Se houver ICMS-ST ou produto monofásico, o cálculo muda._', 'Base legal: LC 87/96, arts. 13, §1º, I, 19 e 20; CPC 16 (R1), item 11' + (comPc ? '; STF Tema 69; Lei 14.592/23' : '') + '.']);
+      avisos.push('Confira a alíquota de ICMS da venda (interna ou interestadual, UF) e se o produto tem ICMS-ST ou PIS/COFINS monofásico: nesses casos o cálculo muda.');
+      return { ok: true, resultado: { metodo, preco, custo, compra, base, lucro, icmsEnt, icmsSai, icmsRec, pcEnt, pcSai, pcRec, comPc, margem: lucro * 100 / preco, whatsapp: w.join('\n') }, memoria: mem.L, parametros: [], bases: [], avisos };
+    }
     return ERR('Método de precificação desconhecido.');
   }
 
