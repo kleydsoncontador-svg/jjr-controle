@@ -56,48 +56,120 @@
   }
 
   // ── módulo Timesheet (só Kleydson) ──
-  const ST = { pessoa: '', ym: '' };
+  const ST = { pessoa: '', ym: '', abertos: {}, fR: '', fD: '' };
   function abrir() {
     if (typeof _ehKleydson !== 'function' || !_ehKleydson(currentUser)) { toast('O Timesheet é de acesso restrito.', 'err'); return; }
     if (!ST.ym) { const d = new Date(); ST.ym = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
     let ov = document.getElementById('tsModal');
     if (!ov) { ov = document.createElement('div'); ov.id = 'tsModal'; ov.style.cssText = 'position:fixed;inset:0;background:var(--white);color:var(--ink);z-index:9000;overflow:auto'; document.body.appendChild(ov); }
-    ov.innerHTML = '<div style="padding:16px 22px" id="tsBox"><div style="padding:30px;color:var(--slate)">⏳ Carregando…</div></div>';
+    ov.innerHTML = '<div style="padding:22px 48px" id="tsBox"><div style="padding:30px;color:var(--slate)">⏳ Carregando…</div></div>';
     desenhar();
   }
-  function mudarMes(n) { let [y, m] = ST.ym.split('-').map(Number); m += n; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } ST.ym = y + '-' + String(m).padStart(2, '0'); desenhar(); }
-  // tempo trabalhado: de início/volta até pausa/término, por empresa, dentro do mesmo dia
+  function mudarMes(n) { let [y, m] = ST.ym.split('-').map(Number); m += n; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } ST.ym = y + '-' + String(m).padStart(2, '0'); ST.abertos = {}; desenhar(); }
+  // tempo trabalhado: de início/volta até pausa/término, por empresa
   function tempo(ev) {
     let ms = 0; const ab = {};
-    ev.forEach(e => { const k = e.empresa_eid, t = new Date(e.criado_em).getTime(); if (e.tipo === 'inicio' || e.tipo === 'volta') ab[k] = t; else if (ab[k] != null) { ms += t - ab[k]; ab[k] = null; } });
+    ev.forEach(e => { const k = e.empresa_eid + '|' + e.fechamento, t = new Date(e.criado_em).getTime(); if (e.tipo === 'inicio' || e.tipo === 'volta') ab[k] = t; else if (ab[k] != null) { ms += t - ab[k]; ab[k] = null; } });
     const min = Math.round(ms / 60000); return Math.floor(min / 60) + 'h' + String(min % 60).padStart(2, '0');
+  }
+  const mesmoDia = (a, d) => { const x = new Date(a); return x.getFullYear() === d.getFullYear() && x.getMonth() === d.getMonth() && x.getDate() === d.getDate(); };
+  function filtrar() {
+    const r = (document.getElementById('tsFR') || {}).value || '', d = (document.getElementById('tsFD') || {}).value || '';
+    ST.fR = r; ST.fD = d; const rn = r.toLowerCase();
+    document.querySelectorAll('#tsLista tr[data-p]').forEach(tr => {
+      const ok = (!rn || tr.dataset.p.toLowerCase().includes(rn)) && (!d || (d === 'com' ? +tr.dataset.d > 0 : +tr.dataset.d === 0));
+      tr.style.display = ok ? '' : 'none';
+    });
   }
   async function desenhar() {
     const box = document.getElementById('tsBox'); if (!box) return;
-    const [y, m] = ST.ym.split('-').map(Number), ini = new Date(y, m - 1, 1), fim = new Date(y, m, 1);
-    const { data, error } = await _lancctbFetchTudo(() => _supaClient.from('timesheet_eventos').select('*').gte('criado_em', ini.toISOString()).lt('criado_em', fim.toISOString()).order('criado_em').order('id'));
+    const [y, m] = ST.ym.split('-').map(Number), ini = new Date(y, m - 1, 1), fim = new Date(y, m, 1), ant = new Date(y, m - 3, 1);
+    // busca 2 meses antes também, para mostrar quando começou uma empresa terminada neste mês
+    const { data, error } = await _lancctbFetchTudo(() => _supaClient.from('timesheet_eventos').select('*').gte('criado_em', ant.toISOString()).lt('criado_em', fim.toISOString()).order('criado_em').order('id'));
     if (error) { box.innerHTML = '<div style="color:#dc2626">Erro: ' + E(error.message) + '</div>'; return; }
-    const ev = data || [], pessoas = [...new Set([...(typeof getResps === 'function' ? getResps() : []), ...ev.map(e => e.usuario).filter(Boolean)])];
-    let h = '<div style="display:flex;gap:10px;align-items:center;margin-bottom:12px"><b style="font-size:16px">⏱ Timesheet</b>'
-      + '<button class="btn bo bsm" onclick="Timesheet.mes(-1)">‹</button><b style="min-width:130px;text-align:center">' + MESES[m - 1] + ' de ' + y + '</b><button class="btn bo bsm" onclick="Timesheet.mes(1)">›</button>'
-      + (ST.pessoa ? '<button class="btn bo bsm" onclick="Timesheet.pessoa(\'\')">← Todos</button><b>' + E(ST.pessoa) + '</b>' : '')
-      + '<span style="margin-left:auto"><button class="btn bo bsm" onclick="document.getElementById(\'tsModal\').remove()">✕ Fechar</button></span></div>';
-    const th = t => '<th style="padding:6px 10px;text-align:left;background:var(--ink2);color:#fff;font-size:12px;position:sticky;top:0">' + t + '</th>';
+    const todos = data || [], ev = todos.filter(e => new Date(e.criado_em) >= ini);
+    ST.dados = { todos, ev, y, m };
+    const pessoas = [...new Set([...(typeof getResps === 'function' ? getResps() : []), ...ev.map(e => e.usuario).filter(Boolean)])];
+    let h = '<div style="display:flex;gap:12px;align-items:center;margin-bottom:16px"><b style="font-size:20px">⏱ Timesheet</b>'
+      + '<button class="btn bo" onclick="Timesheet.mes(-1)">‹</button><b style="min-width:160px;text-align:center;font-size:15px">' + MESES[m - 1] + ' de ' + y + '</b><button class="btn bo" onclick="Timesheet.mes(1)">›</button>'
+      + (ST.pessoa ? '<button class="btn bo" onclick="Timesheet.pessoa(\'\')">← Todos</button><b style="font-size:15px">' + E(ST.pessoa) + '</b>' : '')
+      + (ST.pessoa ? '<button class="btn bo" onclick="Timesheet.tudo(1)">Expandir tudo</button><button class="btn bo" onclick="Timesheet.tudo(0)">Recolher tudo</button>' : '')
+      + '<span style="margin-left:auto;display:flex;gap:8px"><button class="btn bo" onclick="Timesheet.excel()">Excel</button><button class="btn bo" onclick="Timesheet.pdf()">PDF</button><button class="btn bo" onclick="document.getElementById(\'tsModal\').remove()">✕ Fechar</button></span></div>';
+    const th = (t, x) => '<th style="padding:10px 14px;text-align:left;background:var(--ink2);color:#fff;font-size:13px;position:sticky;top:0' + (x || '') + '">' + t + '</th>';
+    const td = 'padding:11px 14px;font-size:14px';
     if (!ST.pessoa) {
-      h += '<table style="width:100%;max-width:900px;border-collapse:collapse;font-size:13px"><thead><tr>' + th('Responsável') + th('Dias com registro') + th('Empresas') + th('Tempo trabalhado no mês') + '</tr></thead><tbody>'
-        + pessoas.map(p => { const ep = ev.filter(e => e.usuario === p); return '<tr style="border-bottom:1px solid var(--border);cursor:pointer" onclick="Timesheet.pessoa(' + JSON.stringify(p).replace(/"/g, '&quot;') + ')"><td style="padding:8px 10px;font-weight:600">' + E(p) + '</td><td style="padding:8px 10px">' + new Set(ep.map(e => e.criado_em.slice(0, 10))).size + '</td><td style="padding:8px 10px">' + new Set(ep.map(e => e.empresa_eid)).size + '</td><td style="padding:8px 10px">' + (ep.length ? tempo(ep) : '—') + '</td></tr>'; }).join('')
+      const inp = 'width:100%;padding:5px 8px;font-size:13px;border:1px solid var(--border);border-radius:6px;background:var(--white);color:var(--ink)';
+      h += '<table id="tsLista" style="width:100%;max-width:1200px;border-collapse:collapse"><thead><tr>' + th('Responsável') + th('Dias com registro') + th('Tempo trabalhado no mês') + '</tr>'
+        + '<tr><th style="padding:6px 14px"><input id="tsFR" placeholder="🔎 Responsável" value="' + E(ST.fR) + '" oninput="Timesheet.filtrar()" style="' + inp + '"></th>'
+        + '<th style="padding:6px 14px"><select id="tsFD" onchange="Timesheet.filtrar()" style="' + inp + '"><option value="">Todos</option><option value="com"' + (ST.fD === 'com' ? ' selected' : '') + '>Com registro</option><option value="sem"' + (ST.fD === 'sem' ? ' selected' : '') + '>Sem registro</option></select></th><th></th></tr></thead><tbody>'
+        + pessoas.map(p => { const ep = ev.filter(e => e.usuario === p), nd = new Set(ep.map(e => new Date(e.criado_em).getDate())).size; return '<tr data-p="' + E(p) + '" data-d="' + nd + '" style="border-bottom:1px solid var(--border);cursor:pointer" onclick="Timesheet.pessoa(' + JSON.stringify(p).replace(/"/g, '&quot;') + ')"><td style="' + td + ';font-weight:700">' + E(p) + '</td><td style="' + td + '">' + nd + '</td><td style="' + td + '">' + (ep.length ? tempo(ep) : '—') + '</td></tr>'; }).join('')
         + '</tbody></table>';
-      box.innerHTML = h; return;
+      box.innerHTML = h; filtrar(); return;
     }
-    const ep = ev.filter(e => e.usuario === ST.pessoa), dias = new Date(y, m, 0).getDate(), sem = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
-    h += '<table style="width:100%;border-collapse:collapse;font-size:12.5px"><thead><tr>' + th('Dia') + th('O que fez') + th('Tempo') + '</tr></thead><tbody>';
+    const tp = todos.filter(e => e.usuario === ST.pessoa), ep = ev.filter(e => e.usuario === ST.pessoa), dias = new Date(y, m, 0).getDate(), sem = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+    const marca = (e, cor) => '<span style="white-space:nowrap"><b style="color:' + cor + '">' + dhm(e.criado_em) + '</b>' + (e.motivo ? ' <i style="color:var(--slate)">' + E(e.motivo) + '</i>' : '') + ' <button title="Apagar este registro" onclick="event.stopPropagation();Timesheet.apagar(' + e.id + ')" style="background:none;border:none;cursor:pointer;color:var(--slate);font-size:11px">🗑</button></span>';
+    const lista = (arr, cor) => arr.length ? arr.map(e => marca(e, cor)).join('<br>') : '<span style="color:var(--slate)">—</span>';
+    h += '<table style="width:100%;border-collapse:collapse"><thead><tr>' + th('Dia', ';width:120px') + th('Empresa') + th('Tempo', ';width:120px') + '</tr></thead><tbody>';
     for (let d = 1; d <= dias; d++) {
-      const dt = new Date(y, m - 1, d), doDia = ep.filter(e => { const x = new Date(e.criado_em); return x.getDate() === d; });
-      h += '<tr style="border-bottom:1px solid var(--border);' + (dt.getDay() % 6 === 0 ? 'background:var(--bg)' : '') + '"><td style="padding:6px 10px;white-space:nowrap;vertical-align:top;font-weight:600">' + String(d).padStart(2, '0') + ' <span style="color:var(--slate);font-weight:400">' + sem[dt.getDay()] + '</span></td><td style="padding:6px 10px">'
-        + (doDia.map(e => '<div><b style="color:' + COR[e.tipo] + '">' + hm(e.criado_em) + ' ' + ROT[e.tipo] + '</b> — #' + E(e.empresa_eid) + ' ' + E(e.empresa_nome || '') + ' <span style="color:var(--slate)">(fechamento ' + E(e.fechamento.slice(5) + '/' + e.fechamento.slice(0, 4)) + ')</span>' + (e.motivo ? ' · <i>' + E(e.motivo) + '</i>' : '') + ' <button title="Apagar este registro" onclick="Timesheet.apagar(' + e.id + ')" style="background:none;border:none;cursor:pointer;color:var(--slate)">🗑</button></div>').join('') || '<span style="color:var(--slate)">—</span>')
-        + '</td><td style="padding:6px 10px;vertical-align:top;white-space:nowrap">' + (doDia.length ? tempo(doDia) : '') + '</td></tr>';
+      const dt = new Date(y, m - 1, d), doDia = ep.filter(e => mesmoDia(e.criado_em, dt));
+      const chaves = [...new Set(doDia.map(e => e.empresa_eid + '|' + e.fechamento))];
+      const nomes = chaves.map(k => { const e = doDia.find(x => x.empresa_eid + '|' + x.fechamento === k); return E(e.empresa_nome || ('#' + e.empresa_eid)); });
+      const aberto = !!ST.abertos[d] && chaves.length;
+      h += '<tr style="border-bottom:1px solid var(--border);' + (chaves.length ? 'cursor:pointer;' : '') + (dt.getDay() % 6 === 0 ? 'background:var(--bg)' : '') + '"' + (chaves.length ? ' onclick="Timesheet.dia(' + d + ')"' : '') + '>'
+        + '<td style="' + td + ';white-space:nowrap;font-weight:700">' + (chaves.length ? (aberto ? '▾ ' : '▸ ') : '&nbsp;&nbsp; ') + String(d).padStart(2, '0') + ' <span style="color:var(--slate);font-weight:400">' + sem[dt.getDay()] + '</span></td>'
+        + '<td style="' + td + '">' + (chaves.length ? chaves.length + (chaves.length > 1 ? ' empresas' : ' empresa') + ' <span style="color:var(--slate)">— ' + nomes.join(', ') + '</span>' : '<span style="color:var(--slate)">—</span>') + '</td>'
+        + '<td style="' + td + ';white-space:nowrap">' + (doDia.length ? tempo(doDia) : '') + '</td></tr>';
+      if (aberto) {
+        const sub = 'padding:8px 12px;font-size:13px;vertical-align:top;border-bottom:1px solid var(--border)';
+        const sth = t => '<th style="padding:7px 12px;text-align:left;font-size:12px;color:var(--slate);border-bottom:1px solid var(--border)">' + t + '</th>';
+        h += '<tr><td></td><td colspan="2" style="padding:4px 0 14px"><table style="width:100%;border-collapse:collapse;background:var(--bg);border-radius:8px"><thead><tr>' + sth('Empresa') + sth('Início') + sth('Pausa') + sth('Volta') + sth('Término') + '</tr></thead><tbody>'
+          + chaves.map(k => {
+            // resumo da empresa até o fim deste dia (o início pode ter sido em outro dia ou no mês anterior)
+            const fimDia = new Date(y, m - 1, d + 1), ee = tp.filter(e => e.empresa_eid + '|' + e.fechamento === k && new Date(e.criado_em) < fimDia), e0 = ee[0];
+            const f = e0.fechamento;
+            return '<tr><td style="' + sub + ';font-weight:600">' + E(e0.empresa_nome || ('#' + e0.empresa_eid)) + ' <span style="color:var(--slate);font-weight:400;font-size:11.5px">(fechamento ' + E(f.slice(5) + '/' + f.slice(0, 4)) + ')</span></td>'
+              + '<td style="' + sub + '">' + lista(ee.filter(e => e.tipo === 'inicio'), COR.inicio) + '</td>'
+              + '<td style="' + sub + '">' + lista(ee.filter(e => e.tipo === 'pausa'), COR.pausa) + '</td>'
+              + '<td style="' + sub + '">' + lista(ee.filter(e => e.tipo === 'volta'), COR.volta) + '</td>'
+              + '<td style="' + sub + '">' + lista(ee.filter(e => e.tipo === 'termino'), COR.termino) + '</td></tr>';
+          }).join('') + '</tbody></table></td></tr>';
+      }
     }
     box.innerHTML = h + '</tbody></table>';
+  }
+  // linhas para Excel/PDF (o que está na tela: lista de responsáveis ou o mês de uma pessoa, dia × empresa)
+  function linhasExport() {
+    const D = ST.dados; if (!D) return null;
+    const { todos, ev, y, m } = D, txt = arr => arr.map(e => dhm(e.criado_em) + (e.motivo ? ' (' + e.motivo + ')' : '')).join(' | ');
+    if (!ST.pessoa) {
+      const pes = [...new Set([...(typeof getResps === 'function' ? getResps() : []), ...ev.map(e => e.usuario).filter(Boolean)])].filter(p => (!ST.fR || p.toLowerCase().includes(ST.fR.toLowerCase())));
+      const rows = pes.map(p => { const ep = ev.filter(e => e.usuario === p), nd = new Set(ep.map(e => new Date(e.criado_em).getDate())).size; return [p, nd, ep.length ? tempo(ep) : '']; })
+        .filter(r => !ST.fD || (ST.fD === 'com' ? r[1] > 0 : r[1] === 0));
+      return { tit: 'Timesheet - ' + MESES[m - 1] + ' de ' + y, cab: ['Responsável', 'Dias com registro', 'Tempo trabalhado no mês'], rows };
+    }
+    const tp = todos.filter(e => e.usuario === ST.pessoa), ep = ev.filter(e => e.usuario === ST.pessoa), rows = [], dias = new Date(y, m, 0).getDate();
+    for (let d = 1; d <= dias; d++) {
+      const dt = new Date(y, m - 1, d), doDia = ep.filter(e => mesmoDia(e.criado_em, dt)), fimDia = new Date(y, m - 1, d + 1);
+      [...new Set(doDia.map(e => e.empresa_eid + '|' + e.fechamento))].forEach((k, i) => {
+        const ee = tp.filter(e => e.empresa_eid + '|' + e.fechamento === k && new Date(e.criado_em) < fimDia), e0 = ee[0];
+        rows.push([String(d).padStart(2, '0') + '/' + String(m).padStart(2, '0') + '/' + y, e0.empresa_nome || ('#' + e0.empresa_eid), e0.fechamento.slice(5) + '/' + e0.fechamento.slice(0, 4),
+          txt(ee.filter(e => e.tipo === 'inicio')), txt(ee.filter(e => e.tipo === 'pausa')), txt(ee.filter(e => e.tipo === 'volta')), txt(ee.filter(e => e.tipo === 'termino')), i === 0 ? tempo(doDia) : '']);
+      });
+    }
+    return { tit: 'Timesheet - ' + ST.pessoa + ' - ' + MESES[m - 1] + ' de ' + y, cab: ['Dia', 'Empresa', 'Fechamento', 'Início', 'Pausa', 'Volta', 'Término', 'Tempo do dia'], rows };
+  }
+  function excel() {
+    const L = linhasExport(); if (!L) return; if (typeof XLSX === 'undefined') { toast('Biblioteca do Excel não carregada.', 'err'); return; }
+    const wb = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet([[L.tit], [], L.cab, ...L.rows]);
+    ws['!cols'] = L.cab.map((c, i) => ({ wch: i === 1 && ST.pessoa ? 45 : (i >= 3 ? 28 : 18) }));
+    XLSX.utils.book_append_sheet(wb, ws, 'Timesheet'); XLSX.writeFile(wb, L.tit.replace(/[\/:*?"<>|]/g, '') + '.xlsx');
+  }
+  function pdf() {
+    const L = linhasExport(); if (!L) return; if (!window.jspdf) { toast('Biblioteca do PDF não carregada.', 'err'); return; }
+    const doc = new window.jspdf.jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    doc.setFontSize(13); doc.text(L.tit, 10, 11);
+    doc.autoTable({ head: [L.cab], body: L.rows.length ? L.rows : [[ 'Sem registros neste mês' ]], startY: 16, margin: { left: 8, right: 8 }, styles: { fontSize: 8, cellPadding: 1.5 }, headStyles: { fillColor: [30, 53, 88] } });
+    doc.save(L.tit.replace(/[\/:*?"<>|]/g, '') + '.pdf');
   }
   async function apagar(id) {
     if (!confirm('Apagar este registro do timesheet? Não dá para desfazer.')) return;
@@ -105,5 +177,5 @@
     if (error) { toast('Erro: ' + error.message, 'err'); return; }
     Object.keys(cache).forEach(k => delete cache[k]); desenhar();
   }
-  root.Timesheet = { cel, marcar, abrir, mes: mudarMes, pessoa: p => { ST.pessoa = p; desenhar(); }, apagar, _tempo: tempo };
+  root.Timesheet = { cel, marcar, abrir, mes: mudarMes, pessoa: p => { ST.pessoa = p; ST.abertos = {}; desenhar(); }, dia: d => { ST.abertos[d] = !ST.abertos[d]; desenhar(); }, filtrar, apagar, excel, pdf, tudo: v => { const D = ST.dados; ST.abertos = {}; if (v && D) for (let d = 1; d <= 31; d++) ST.abertos[d] = true; desenhar(); }, _tempo: tempo };
 })(window);
