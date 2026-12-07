@@ -106,11 +106,12 @@
       + 'O valor considerado é o que saiu do banco: se já houve retenção, o aluguel bruto é maior. IPTU, condomínio e taxa de administração pagos pelo locador podem ser deduzidos da base.</div>';
     if (!linhas.length) { box.innerHTML = h + '<div style="padding:20px;border:1px dashed var(--border);border-radius:8px;color:var(--slate)">Nenhum pagamento de aluguel em ' + (ST.mes ? MESES[ST.mes - 1] + '/' : '') + ST.ano + '.</div>'; return; }
     const th = (t, al) => '<th style="padding:6px 8px;text-align:' + (al || 'left') + ';background:var(--ink2);color:#fff;font-size:11.5px;white-space:nowrap;position:sticky;top:0">' + t + '</th>';
-    h += '<div style="overflow:auto;max-height:calc(100vh - 190px);border:1px solid var(--border);border-radius:6px"><table style="width:100%;border-collapse:collapse;font-size:12.5px"><thead><tr>' + th('<input type="checkbox" title="Marcar todos" onchange="Alugueis.todos(this.checked)">', 'center') + th('Data') + th('Banco') + th('Valor pago', 'right') + th('Locador') + th('Histórico') + th('Locador é', 'center') + th('Total do locador no mês', 'right') + th('IR pela tabela (PF)', 'right') + th('Situação') + '</tr></thead><tbody>';
+    h += '<div style="overflow:auto;max-height:calc(100vh - 190px);border:1px solid var(--border);border-radius:6px"><table style="width:100%;border-collapse:collapse;font-size:12.5px"><thead><tr>' + th('<input type="checkbox" title="Marcar todos" onchange="Alugueis.todos(this.checked)">', 'center') + th('Data') + th('Banco') + th('Valor pago', 'right') + th('Locador') + th('Histórico') + th('Locador é', 'center') + th('Total do locador no mês', 'right') + th('IR pela tabela (PF)', 'right') + th('Situação') + th('Tem recibo?', 'center') + th('Tem contrato?', 'center') + '</tr></thead><tbody>';
+    const docs = docsGet(ST.eid);
     const meses = [...new Set(linhas.map(l => l.ym))].sort();
     meses.forEach(ym => {
       const ls = linhas.filter(l => l.ym === ym), tot = R2(ls.reduce((s, l) => s + l.valor, 0));
-      h += '<tr><td colspan="10" style="padding:6px 8px;background:var(--bg);font-weight:700">' + MESES[+ym.slice(5) - 1] + '/' + ym.slice(0, 4) + ' — ' + ls.length + ' pagamento(s), total R$ ' + F(tot) + '</td></tr>';
+      h += '<tr><td colspan="12" style="padding:6px 8px;background:var(--bg);font-weight:700">' + MESES[+ym.slice(5) - 1] + '/' + ym.slice(0, 4) + ' — ' + ls.length + ' pagamento(s), total R$ ' + F(tot) + '</td></tr>';
       const visto = new Set();
       ls.forEach(l => {
         const g = G[ym + '|' + l.locador], [txt, cor, bg] = situacao(g), prim = !visto.has(l.locador); visto.add(l.locador);
@@ -119,10 +120,19 @@
           + '<td style="padding:5px 8px;text-align:center">' + (prim ? '<select class="si" style="font-size:11.5px" onchange="Alugueis.tipo(' + JSON.stringify(l.locador).replace(/"/g, '&quot;') + ',this.value)"><option value=""' + (g.tipo === '?' || g.tipo === 'pj?' ? ' selected' : '') + '>' + (g.tipo === 'pj?' ? 'Provável PJ' : 'Não sei') + '</option><option value="pf"' + (g.tipo === 'pf' ? ' selected' : '') + '>Pessoa física</option><option value="pj"' + (g.tipo === 'pj' ? ' selected' : '') + '>Pessoa jurídica</option></select>' : '') + '</td>'
           + '<td style="padding:5px 8px;text-align:right;font-variant-numeric:tabular-nums">' + (prim ? 'R$ ' + F(g.total) + (g.mudou ? '<div style="font-size:10.5px;color:#b45309" title="Valor diferente do mês anterior">antes: R$ ' + F(g.anterior) + '</div>' : '') : '') + '</td>'
           + '<td style="padding:5px 8px;text-align:right;font-weight:700;color:' + (g.ir > 0 ? '#991b1b' : 'inherit') + '">' + (prim && g.ir != null ? 'R$ ' + F(g.ir) : '') + '</td>'
-          + '<td style="padding:5px 8px">' + (prim ? '<span style="background:' + bg + ';color:' + cor + ';font-weight:700;font-size:11px;padding:2px 7px;border-radius:4px;white-space:nowrap">' + E(txt) + '</span>' : '') + '</td></tr>';
+          + '<td style="padding:5px 8px">' + (prim ? '<span style="background:' + bg + ';color:' + cor + ';font-weight:700;font-size:11px;padding:2px 7px;border-radius:4px;white-space:nowrap">' + E(txt) + '</span>' : '') + '</td>'
+          + '<td style="padding:5px 8px;text-align:center"><input type="checkbox" title="Temos o recibo deste pagamento"' + (docs.rec[l.id] ? ' checked' : '') + ' onchange="Alugueis.doc(&quot;rec&quot;,' + l.id + ',this.checked)"></td>'
+          + '<td style="padding:5px 8px;text-align:center"><input type="checkbox" class="alugCtr" data-loc="' + E(l.locador) + '" title="Temos o contrato deste locador (vale para todos os pagamentos dele)"' + (docs.ctr[l.locador] ? ' checked' : '') + ' onchange="Alugueis.doc(&quot;ctr&quot;,this.dataset.loc,this.checked)"></td></tr>';
       });
     });
     box.innerHTML = h + '</tbody></table></div>';
+  }
+  // 07/12/2026: recibo (por pagamento) e contrato (por locador) — salvos em dados_app alug_docs_<eid>
+  function docsGet(eid) { let v = null; try { v = S.g('alug_docs_' + eid); } catch (e) { } v = (v && typeof v === 'object') ? v : {}; return { rec: v.rec || {}, ctr: v.ctr || {} }; }
+  function doc(tipo, chave, on) {
+    const d = docsGet(ST.eid); if (on) d[tipo][chave] = new Date().toISOString().slice(0, 10); else delete d[tipo][chave];
+    try { S.s('alug_docs_' + ST.eid, d); } catch (e) { toast('Não consegui salvar.', 'err'); return; }
+    if (tipo === 'ctr') document.querySelectorAll('#alugBox .alugCtr').forEach(c => { if (c.dataset.loc === chave) c.checked = on; });
   }
   function marcar(id, on) { on ? SEL.add(id) : SEL.delete(id); const n = document.getElementById('alugNSel'); if (n) n.textContent = SEL.size; }
   function todos(on) { document.querySelectorAll('#alugBox .alugSel').forEach(c => { c.checked = on; marcar(+c.dataset.id, on); }); }
@@ -151,11 +161,11 @@
     const D = ST.dados || { linhas: [] }, G = analisar(ST.eid, D.linhas), emp = (S.emps() || []).find(e => String(e.eid) === ST.eid) || {};
     const ls = D.linhas.filter(l => l.ym.startsWith(String(ST.ano)) && (!ST.mes || +l.ym.slice(5) === ST.mes));
     const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Aluguéis pagos ' + ST.ano);
-    ws.columns = [{ width: 12 }, { width: 30 }, { width: 14 }, { width: 36 }, { width: 50 }, { width: 14 }, { width: 16 }, { width: 14 }, { width: 30 }];
+    ws.columns = [{ width: 12 }, { width: 30 }, { width: 14 }, { width: 36 }, { width: 50 }, { width: 14 }, { width: 16 }, { width: 14 }, { width: 30 }, { width: 12 }, { width: 12 }];
     ws.mergeCells('A1:I1'); ws.getCell('A1').value = 'JJR CONSULTORIA CONTÁBIL SS'; ws.getCell('A1').font = { bold: true, size: 14, color: { argb: 'FFFFFFFF' } }; ws.getCell('A1').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F7B6C' } };
     ws.mergeCells('A2:I2'); ws.getCell('A2').value = 'Aluguéis pagos — ' + (emp.nome || ST.eid) + ' — ' + (ST.mes ? MESES[ST.mes - 1] + '/' : '') + ST.ano + ' (IR pela tabela progressiva mensal da pessoa física)'; ws.getCell('A2').font = { bold: true };
-    const hr = ws.getRow(4); ['Data', 'Banco', 'Valor pago', 'Locador', 'Histórico', 'Locador é', 'Total do locador no mês', 'IR pela tabela (PF)', 'Situação'].forEach((t, i) => { const c = hr.getCell(i + 1); c.value = t; c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } }; });
-    let r = 5; ls.forEach(l => { const g = G[l.ym + '|' + l.locador]; const row = ws.getRow(r++); [new Date(l.data + 'T12:00:00'), l.banco, l.valor, l.locador, l.historico, g.tipo === 'pf' ? 'Pessoa física' : g.tipo === 'pj' ? 'Pessoa jurídica' : g.tipo === 'pj?' ? 'Provável PJ' : 'Não informado', g.total, g.ir, situacao(g)[0]].forEach((v, i) => { row.getCell(i + 1).value = v; }); row.getCell(1).numFmt = 'dd/mm/yyyy'; [3, 7, 8].forEach(c => row.getCell(c).numFmt = '#,##0.00'); });
+    const hr = ws.getRow(4); ['Data', 'Banco', 'Valor pago', 'Locador', 'Histórico', 'Locador é', 'Total do locador no mês', 'IR pela tabela (PF)', 'Situação', 'Tem recibo?', 'Tem contrato?'].forEach((t, i) => { const c = hr.getCell(i + 1); c.value = t; c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } }; });
+    const dc = docsGet(ST.eid); let r = 5; ls.forEach(l => { const g = G[l.ym + '|' + l.locador]; const row = ws.getRow(r++); [new Date(l.data + 'T12:00:00'), l.banco, l.valor, l.locador, l.historico, g.tipo === 'pf' ? 'Pessoa física' : g.tipo === 'pj' ? 'Pessoa jurídica' : g.tipo === 'pj?' ? 'Provável PJ' : 'Não informado', g.total, g.ir, situacao(g)[0], dc.rec[l.id] ? 'Sim' : 'Não', dc.ctr[l.locador] ? 'Sim' : 'Não'].forEach((v, i) => { row.getCell(i + 1).value = v; }); row.getCell(1).numFmt = 'dd/mm/yyyy'; [3, 7, 8].forEach(c => row.getCell(c).numFmt = '#,##0.00'); });
     const blob = new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'Alugueis_pagos_' + ST.eid + '_' + ST.ano + '.xlsx'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
   }
@@ -190,5 +200,5 @@
     const ks = Object.keys(c); if (ks.length > 400) ks.sort((x, y) => c[x] < c[y] ? -1 : 1).slice(0, ks.length - 400).forEach(k => delete c[k]);
     try { S.s('alug_ciente_' + eid, c); } catch (e) { } el.remove();
   }
-  root.Alugueis = { marcar, todos, email, abrir, abrirEmp: abrir, verificar, ciente, tipo, excel, ano: a => { ST.ano = +a; recarregar(); }, mes: m => { ST.mes = +m; desenhar(); }, _locador: locadorDe, _analisar: analisar, _carregar: carregar };
+  root.Alugueis = { doc, marcar, todos, email, abrir, abrirEmp: abrir, verificar, ciente, tipo, excel, ano: a => { ST.ano = +a; recarregar(); }, mes: m => { ST.mes = +m; desenhar(); }, _locador: locadorDe, _analisar: analisar, _carregar: carregar };
 })(window);
