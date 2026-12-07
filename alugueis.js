@@ -18,6 +18,7 @@
   const ehContaAluguel = d => { const n = nrm(d); return /ALUGU/.test(n) && !/RECEITA|RECEBER|RECEBID|A RECEB|IRRF|IMPOSTO|RECOLHER|SOFTWARE|LICENCA|MAQUINAS DE CARTAO/.test(n); };
   const contaPF = d => /(^|[^A-Z])(PF|PESSOA FISICA)([^A-Z]|$)/.test(nrm(d)); // conta "ALUGUEL - PF" do plano = locador pessoa física
   const PJ_PROVAVEL = /\b(LTDA|S\.?\/?A|EIRELI|EPP|ME|MEI|COMERCIO|COM|LOCACAO|LOCACOES|LOCADORA|RENTAL|INDUSTRIA|SERVICOS|DISTRIBUIDORA|EQUIPAMENTOS|TRANSPORTES|ENGENHARIA|SOLUCOES|MOVIMENTACAO|CONSTRUCOES|CONSTRUTORA|EMPREENDIMENTOS|PARTICIPACOES|TECNICA|LOGISTICA|MAQUINAS|GUINDASTES|CIA|GRUPO|TECNOLOGIA)\b/;
+  const SEL = new Set();
   const ST = { eid: '', ano: new Date().getFullYear(), mes: 0, dados: null, cache: {} };
 
   function locadorDe(l) {
@@ -83,8 +84,8 @@
   async function abrir(eid) {
     ST.eid = String(eid || (typeof _lancctbEidAtual !== 'undefined' ? _lancctbEidAtual : '')); if (!ST.eid) { toast('Abra uma empresa primeiro.', 'err'); return; }
     try { const f = String(S.fechAtual() || ''); if (/^\d{4}-\d{2}/.test(f)) { ST.ano = +f.slice(0, 4); } } catch (e) { }
-    let ov = document.getElementById('alugModal'); if (!ov) { ov = document.createElement('div'); ov.id = 'alugModal'; ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9000;display:flex;align-items:flex-start;justify-content:center;padding:24px 16px;overflow:auto'; document.body.appendChild(ov); }
-    ov.innerHTML = '<div id="alugBox" style="background:var(--white);color:var(--ink);border-radius:10px;width:100%;max-width:1400px;padding:16px 18px"><div style="padding:30px;text-align:center;color:var(--slate)">⏳ Buscando os pagamentos de aluguel…</div></div>';
+    let ov = document.getElementById('alugModal'); if (!ov) { ov = document.createElement('div'); ov.id = 'alugModal'; ov.style.cssText = 'position:fixed;inset:0;background:var(--white);z-index:9000;overflow:auto'; document.body.appendChild(ov); }
+    ov.innerHTML = '<div id="alugBox" style="background:var(--white);color:var(--ink);min-height:100vh;padding:16px 22px"><div style="padding:30px;text-align:center;color:var(--slate)">⏳ Buscando os pagamentos de aluguel…</div></div>';
     await recarregar();
   }
   async function recarregar() {
@@ -99,21 +100,21 @@
     let h = '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><b style="font-size:16px"><img src=\"assets/aluguel-casa.svg\" alt=\"\" style=\"height:16px;width:16px;vertical-align:-3px\"> Aluguéis pagos</b><span style="color:var(--slate);font-size:13px">#' + E(ST.eid) + ' ' + E(emp.nome || '') + '</span>'
       + '<select class="si" onchange="Alugueis.ano(this.value)">' + [ST.ano - 1, ST.ano, ST.ano + 1].map(a => '<option' + (a === ST.ano ? ' selected' : '') + '>' + a + '</option>').join('') + '</select>'
       + '<select class="si" onchange="Alugueis.mes(this.value)"><option value="0">Todos os meses</option>' + MESES.map((m, i) => '<option value="' + (i + 1) + '"' + (ST.mes === i + 1 ? ' selected' : '') + '>' + m + '</option>').join('') + '</select>'
-      + '<span style="margin-left:auto;display:flex;gap:6px"><button class="action-btn action-btn-excel" onclick="Alugueis.excel()">📊 Gerar Excel</button><button class="btn bo bsm" onclick="document.getElementById(\'alugModal\').remove()">✕ Fechar</button></span></div>';
+      + '<span style="margin-left:auto;display:flex;gap:6px"><button class="btn bp bsm" onclick="Alugueis.email()" title="Envia ao cliente os pagamentos marcados, pedindo os contratos de locação e os recibos mensais">📧 Enviar por e-mail (<span id="alugNSel">' + SEL.size + '</span>)</button><button class="action-btn action-btn-excel" onclick="Alugueis.excel()">📊 Gerar Excel</button><button class="btn bo bsm" onclick="document.getElementById(\'alugModal\').remove()">✕ Fechar</button></span></div>';
     h += '<div style="font-size:12px;color:var(--slate);margin-bottom:10px;line-height:1.5">Entram os <b>pagamentos</b> (saída do banco) lançados nas contas de aluguel: ' + (D.contas.length ? D.contas.map(c => E((c.numero_conta || '') + ' ' + c.descricao)).join(' · ') : '<b style="color:#dc2626">nenhuma conta com "aluguel" no plano de contas desta empresa</b>') + '. '
       + 'O IR é o da <b>tabela progressiva mensal da pessoa física</b> (mesma das Calculadoras), sobre a soma do mês por locador. Só há retenção se o <b>locador for pessoa física</b> — marque PF ou PJ na coluna "Locador é" (fica salvo). '
       + 'O valor considerado é o que saiu do banco: se já houve retenção, o aluguel bruto é maior. IPTU, condomínio e taxa de administração pagos pelo locador podem ser deduzidos da base.</div>';
     if (!linhas.length) { box.innerHTML = h + '<div style="padding:20px;border:1px dashed var(--border);border-radius:8px;color:var(--slate)">Nenhum pagamento de aluguel em ' + (ST.mes ? MESES[ST.mes - 1] + '/' : '') + ST.ano + '.</div>'; return; }
     const th = (t, al) => '<th style="padding:6px 8px;text-align:' + (al || 'left') + ';background:var(--ink2);color:#fff;font-size:11.5px;white-space:nowrap;position:sticky;top:0">' + t + '</th>';
-    h += '<div style="overflow:auto;max-height:calc(100vh - 230px);border:1px solid var(--border);border-radius:6px"><table style="width:100%;border-collapse:collapse;font-size:12.5px"><thead><tr>' + th('Data') + th('Banco') + th('Valor pago', 'right') + th('Locador') + th('Histórico') + th('Locador é', 'center') + th('Total do locador no mês', 'right') + th('IR pela tabela (PF)', 'right') + th('Situação') + '</tr></thead><tbody>';
+    h += '<div style="overflow:auto;max-height:calc(100vh - 190px);border:1px solid var(--border);border-radius:6px"><table style="width:100%;border-collapse:collapse;font-size:12.5px"><thead><tr>' + th('<input type="checkbox" title="Marcar todos" onchange="Alugueis.todos(this.checked)">', 'center') + th('Data') + th('Banco') + th('Valor pago', 'right') + th('Locador') + th('Histórico') + th('Locador é', 'center') + th('Total do locador no mês', 'right') + th('IR pela tabela (PF)', 'right') + th('Situação') + '</tr></thead><tbody>';
     const meses = [...new Set(linhas.map(l => l.ym))].sort();
     meses.forEach(ym => {
       const ls = linhas.filter(l => l.ym === ym), tot = R2(ls.reduce((s, l) => s + l.valor, 0));
-      h += '<tr><td colspan="9" style="padding:6px 8px;background:var(--bg);font-weight:700">' + MESES[+ym.slice(5) - 1] + '/' + ym.slice(0, 4) + ' — ' + ls.length + ' pagamento(s), total R$ ' + F(tot) + '</td></tr>';
+      h += '<tr><td colspan="10" style="padding:6px 8px;background:var(--bg);font-weight:700">' + MESES[+ym.slice(5) - 1] + '/' + ym.slice(0, 4) + ' — ' + ls.length + ' pagamento(s), total R$ ' + F(tot) + '</td></tr>';
       const visto = new Set();
       ls.forEach(l => {
         const g = G[ym + '|' + l.locador], [txt, cor, bg] = situacao(g), prim = !visto.has(l.locador); visto.add(l.locador);
-        h += '<tr style="border-bottom:1px solid var(--border)"><td style="padding:5px 8px;white-space:nowrap">' + String(l.data).split('-').reverse().join('/') + '</td><td style="padding:5px 8px;font-size:11.5px">' + E(l.banco) + '</td><td style="padding:5px 8px;text-align:right;font-variant-numeric:tabular-nums">R$ ' + F(l.valor) + '</td>'
+        h += '<tr style="border-bottom:1px solid var(--border)"><td style="padding:5px 8px;text-align:center"><input type="checkbox" class="alugSel" data-id="' + l.id + '"' + (SEL.has(l.id) ? ' checked' : '') + ' onchange="Alugueis.marcar(' + l.id + ',this.checked)"></td><td style="padding:5px 8px;white-space:nowrap">' + String(l.data).split('-').reverse().join('/') + '</td><td style="padding:5px 8px;font-size:11.5px">' + E(l.banco) + '</td><td style="padding:5px 8px;text-align:right;font-variant-numeric:tabular-nums">R$ ' + F(l.valor) + '</td>'
           + '<td style="padding:5px 8px;font-weight:600">' + E(l.locador) + (l.doc ? '<div style="font-size:10.5px;color:var(--slate)">' + E(l.doc) + '</div>' : '') + '</td><td style="padding:5px 8px;font-size:11.5px;color:var(--slate)">' + E(l.historico) + '<div style="font-size:10.5px">' + E(l.conta) + '</div></td>'
           + '<td style="padding:5px 8px;text-align:center">' + (prim ? '<select class="si" style="font-size:11.5px" onchange="Alugueis.tipo(' + JSON.stringify(l.locador).replace(/"/g, '&quot;') + ',this.value)"><option value=""' + (g.tipo === '?' || g.tipo === 'pj?' ? ' selected' : '') + '>' + (g.tipo === 'pj?' ? 'Provável PJ' : 'Não sei') + '</option><option value="pf"' + (g.tipo === 'pf' ? ' selected' : '') + '>Pessoa física</option><option value="pj"' + (g.tipo === 'pj' ? ' selected' : '') + '>Pessoa jurídica</option></select>' : '') + '</td>'
           + '<td style="padding:5px 8px;text-align:right;font-variant-numeric:tabular-nums">' + (prim ? 'R$ ' + F(g.total) + (g.mudou ? '<div style="font-size:10.5px;color:#b45309" title="Valor diferente do mês anterior">antes: R$ ' + F(g.anterior) + '</div>' : '') : '') + '</td>'
@@ -122,6 +123,23 @@
       });
     });
     box.innerHTML = h + '</tbody></table></div>';
+  }
+  function marcar(id, on) { on ? SEL.add(id) : SEL.delete(id); const n = document.getElementById('alugNSel'); if (n) n.textContent = SEL.size; }
+  function todos(on) { document.querySelectorAll('#alugBox .alugSel').forEach(c => { c.checked = on; marcar(+c.dataset.id, on); }); }
+  // 07/12/2026: pede ao cliente os contratos de locação vigentes e o recibo/demonstrativo mensal de cada aluguel pago, anexado todo mês na NIBO
+  function email() {
+    const ls = ((ST.dados || {}).linhas || []).filter(l => SEL.has(l.id)).sort((a, b) => a.data.localeCompare(b.data));
+    if (!ls.length) { toast('Marque ao menos um pagamento.', 'err'); return; }
+    const emp = (S.emps() || []).find(e => String(e.eid) === ST.eid); if (!emp) return;
+    const dest = _destinatariosEmpresa(emp);
+    if (!dest.para.length) { toast(dest.excluidos ? 'Todos os e-mails desta empresa estão marcados como "Não enviar".' : 'Nenhum e-mail cadastrado para esta empresa.', 'err'); return; }
+    const itens = ls.map(l => '» ' + String(l.data).split('-').reverse().join('/') + ' — ' + l.locador + ' — R$ ' + F(l.valor)).join('\n');
+    const corpo = dest.saudacao + '\n\n' + dest.bemEstar + '\n\n'
+      + 'Para análise do nosso departamento fiscal, identificamos os pagamentos de aluguel abaixo, efetuados pela ' + emp.nome + ':\n\n' + itens + '\n\n'
+      + 'Poderiam, por gentileza, nos encaminhar os contratos de locação vigentes referentes a esses aluguéis?\n\n'
+      + 'Gostaríamos também de saber se a empresa recebe do locador um recibo demonstrativo mensal de cada pagamento efetuado. Em caso positivo, pedimos a gentileza de anexar esse recibo mensalmente na NIBO, junto ao respectivo pagamento.\n\n'
+      + 'Essas informações são importantes para a correta análise fiscal dos aluguéis pagos.\n\nAgradecemos desde já e ficamos à disposição para qualquer dúvida.';
+    window.open('mailto:' + dest.para.join(';') + '?cc=' + encodeURIComponent([...dest.cc, 'atendimento@jjrcontabil.com.br'].join(';')) + '&subject=' + encodeURIComponent('JJR Controle Contábil - Contratos de locação e recibos de aluguel - ' + emp.nome) + '&body=' + encodeURIComponent(corpo.replace(/\r?\n/g, '\r\n')), '_self');
   }
   function tipo(loc, v) {
     const eid = ST.eid, t = tiposGet(eid); if (v) t[loc] = v; else delete t[loc];
@@ -172,5 +190,5 @@
     const ks = Object.keys(c); if (ks.length > 400) ks.sort((x, y) => c[x] < c[y] ? -1 : 1).slice(0, ks.length - 400).forEach(k => delete c[k]);
     try { S.s('alug_ciente_' + eid, c); } catch (e) { } el.remove();
   }
-  root.Alugueis = { abrir, abrirEmp: abrir, verificar, ciente, tipo, excel, ano: a => { ST.ano = +a; recarregar(); }, mes: m => { ST.mes = +m; desenhar(); }, _locador: locadorDe, _analisar: analisar, _carregar: carregar };
+  root.Alugueis = { marcar, todos, email, abrir, abrirEmp: abrir, verificar, ciente, tipo, excel, ano: a => { ST.ano = +a; recarregar(); }, mes: m => { ST.mes = +m; desenhar(); }, _locador: locadorDe, _analisar: analisar, _carregar: carregar };
 })(window);
