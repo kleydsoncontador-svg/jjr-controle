@@ -30,7 +30,8 @@
       resumo: r => [['IRRF a reter', r.irrf, 1], ['Base de cálculo', r.base], ['Dedução adotada', r.modo_deducao === 'simplificado' ? 'Desconto simplificado' : 'Deduções legais']] },
     salario_liquido: { titulo: 'Salário líquido', desc: 'Bruto → INSS progressivo → IRRF (mesmo motor da calculadora de IRRF) → demais descontos.', campos: [
       { k: 'competencia', l: 'Competência', t: 'month', def: mesAtual },
-      { k: 'salario', l: 'Salário (R$)', t: 'money' }, { k: 'horasExtras', l: 'Horas extras (R$)', t: 'money' }, { k: 'comissoes', l: 'Comissões (R$)', t: 'money' }, { k: 'adicionais', l: 'Adicionais (R$)', t: 'money' }, { k: 'outrosProventos', l: 'Outros proventos (R$)', t: 'money' },
+      { k: 'salario', l: 'Salário (R$)', t: 'money' },
+      { k: 'ehLiquido', l: 'O SALÁRIO informado é LÍQUIDO (achar o bruto)', t: 'bool', def: false }, { k: 'horasExtras', l: 'Horas extras (R$)', t: 'money' }, { k: 'comissoes', l: 'Comissões (R$)', t: 'money' }, { k: 'adicionais', l: 'Adicionais (R$)', t: 'money' }, { k: 'outrosProventos', l: 'Outros proventos (R$)', t: 'money' },
       { k: 'dependentes', l: 'Nº de dependentes', t: 'int', def: 0 }, { k: 'pensao', l: 'Pensão alimentícia (R$)', t: 'money' },
       { k: 'vt', l: 'Vale-transporte (R$)', t: 'money' }, { k: 'vr', l: 'Vale-refeição (R$)', t: 'money' }, { k: 'planoSaude', l: 'Plano de saúde (R$)', t: 'money' }, { k: 'adiantamento', l: 'Adiantamento (R$)', t: 'money' }, { k: 'outrosDescontos', l: 'Outros descontos (R$)', t: 'money' },
       { k: 'maisVantajosa', l: 'Usar automaticamente a dedução mais vantajosa no IRRF', t: 'bool', def: true }],
@@ -46,14 +47,16 @@
       resumo: r => [['Líquido', r.liquido, 1], ['Pró-labore', r.bruto], ['INSS', r.inss], ['IRRF', r.irrf]] },
     ferias: { titulo: 'Férias', desc: 'Férias + 1/3, abono pecuniário e descontos de INSS e IRRF (abono e seu 1/3 não sofrem desconto).', campos: [
       { k: 'competencia', l: 'Competência do pagamento', t: 'month', def: mesAtual },
-      { k: 'remuneracao', l: 'Remuneração mensal (R$)', t: 'money' }, { k: 'medias', l: 'Médias de variáveis (R$)', t: 'money' },
+      { k: 'remuneracao', l: 'Remuneração mensal (R$)', t: 'money' },
+      { k: 'ehLiquido', l: 'O valor informado é o LÍQUIDO DAS FÉRIAS (achar a remuneração bruta)', t: 'bool', def: false }, { k: 'medias', l: 'Médias de variáveis (R$)', t: 'money' },
       { k: 'diasFerias', l: 'Dias de férias (5 a 30)', t: 'int', def: 30 }, { k: 'diasAbono', l: 'Dias de abono pecuniário (0 a 10)', t: 'int', def: 0 },
       { k: 'dependentes', l: 'Nº de dependentes', t: 'int', def: 0 }, { k: 'pensao', l: 'Pensão alimentícia (R$)', t: 'money' }, { k: 'outrosDescontos', l: 'Outros descontos (R$)', t: 'money' },
       { k: 'maisVantajosa', l: 'Usar automaticamente a dedução mais vantajosa no IRRF', t: 'bool', def: true }],
       resumo: r => [['Líquido das férias', r.liquido, 1], ['Férias', r.ferias], ['1/3 constitucional', r.terco], ['Abono + 1/3', r.abono + r.tercoAbono], ['INSS', r.inss], ['IRRF', r.irrf]] },
     decimo_terceiro: { titulo: '13º salário', desc: 'Avos (mês com 15 dias ou mais conta), 1ª parcela e 2ª parcela com INSS e IRRF tratados separados da folha.', campos: [
       { k: 'competencia', l: 'Competência da 2ª parcela', t: 'month', def: () => mesAtual().slice(0, 4) + '-12' },
-      { k: 'remuneracao', l: 'Remuneração mensal (R$)', t: 'money' }, { k: 'medias', l: 'Médias de variáveis (R$)', t: 'money' },
+      { k: 'remuneracao', l: 'Remuneração mensal (R$)', t: 'money' },
+      { k: 'ehLiquido', l: 'O valor informado é o 13º LÍQUIDO total (achar a remuneração bruta)', t: 'bool', def: false }, { k: 'medias', l: 'Médias de variáveis (R$)', t: 'money' },
       { k: 'dataAdmissao', l: 'Data de admissão (se no ano)', t: 'date' }, { k: 'avos', l: 'Avos (deixe vazio para calcular pela admissão)', t: 'int', def: '' },
       { k: 'primeiraParcela', l: '1ª parcela já paga (R$) — vazio = 50% do bruto', t: 'money' },
       { k: 'dependentes', l: 'Nº de dependentes', t: 'int', def: 0 }, { k: 'pensao', l: 'Pensão alimentícia (R$)', t: 'money' },
@@ -589,18 +592,19 @@ html.dark-mode .calc-item.cmp{background:#fff;color:#111;border-color:#fff}
     if (est.key === 'rescisao') { /* avisoModo 'padrao' = conforme o tipo */ if (v.avisoModo === 'padrao') v.avisoModo = ''; }
     // 25/11/2026: valor informado é LÍQUIDO → acha o bruto (busca binária: o líquido cresce com o bruto)
     let notaLiq = '';
-    if ((est.key === 'irrf_pf' || est.key === 'pro_labore') && v.ehLiquido) {
-      const campo = est.key === 'irrf_pf' ? 'rendimentos' : 'proLabore';
+    const CAMPO_LIQ = { irrf_pf: 'rendimentos', pro_labore: 'proLabore', salario_liquido: 'salario', ferias: 'remuneracao', decimo_terceiro: 'remuneracao' }; // 07/12/2026: + salário, férias e 13º
+    if (CAMPO_LIQ[est.key] && v.ehLiquido) {
+      const campo = CAMPO_LIQ[est.key];
       const num = s => { s = String(s || '').replace(/[^\d,.-]/g, ''); return parseFloat(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s) || 0; };
       const fmt = n => n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       const alvo = num(v[campo]);
-      const liq = b => { const t = Object.assign({}, v); t[campo] = fmt(b); const rr = C.calcular(est.key, t); const o = (rr && rr.resultado) || {}; return est.key === 'irrf_pf' ? b - (Number(o.irrf) || 0) / 100 : (Number(o.liquido) || 0) / 100; }; /* o motor devolve em centavos */
+      const liq = b => { const t = Object.assign({}, v); t[campo] = fmt(b); const rr = C.calcular(est.key, t); const o = (rr && rr.resultado) || {}; return est.key === 'irrf_pf' ? b - (Number(o.irrf) || 0) / 100 : est.key === 'decimo_terceiro' ? ((Number(o.primeira) || 0) + (Number(o.segunda) || 0)) / 100 : (Number(o.liquido) || 0) / 100; }; /* o motor devolve em centavos */
       if (alvo > 0) {
-        let lo = alvo, hi = alvo * 2 + 10000; let it = 0; while (liq(hi) < alvo && it++ < 20) hi *= 2;
+        let lo = 0, hi = alvo * 2 + 10000; let it = 0; while (liq(hi) < alvo && it++ < 20) hi *= 2;
         for (let k = 0; k < 80; k++) { const m = (lo + hi) / 2; if (liq(m) < alvo) lo = m; else hi = m; }
-        let b = Math.round(hi * 100) / 100; while (liq(b - 0.01) >= alvo - 0.004 && b > alvo) b = Math.round((b - 0.01) * 100) / 100;
+        let b = Math.round(hi * 100) / 100; while (liq(b - 0.01) >= alvo - 0.004 && b > 0.01) b = Math.round((b - 0.01) * 100) / 100;
         v[campo] = fmt(b); const el = document.getElementById('cf_' + campo);
-        notaLiq = 'Valor informado como LÍQUIDO: R$ ' + fmt(alvo) + ' → bruto encontrado R$ ' + fmt(b) + (est.key === 'irrf_pf' ? ' (bruto − IRRF = líquido).' : ' (bruto − INSS − IRRF − descontos = líquido).');
+        notaLiq = 'Valor informado como LÍQUIDO: R$ ' + fmt(alvo) + ' → bruto encontrado R$ ' + fmt(b) + (est.key === 'irrf_pf' ? ' (bruto − IRRF = líquido).' : est.key === 'decimo_terceiro' ? ' (remuneração que dá esse 13º líquido: 1ª + 2ª parcela).' : est.key === 'ferias' ? ' (remuneração mensal que dá esse líquido de férias).' : ' (bruto − INSS − IRRF − descontos = líquido).');
         if (el) el.title = notaLiq;
       }
     }
