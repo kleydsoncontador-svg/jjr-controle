@@ -238,7 +238,7 @@
         if (r.metodo === 'hora') return [['Custo da hora', r.custoHora], ['PREÇO DA HORA', r.precoHora, 1], ['Custo mensal total', r.custoMes], ['Horas produtivas/mês', String(r.horas)]].concat(r.precoProjeto != null ? [['PREÇO DO PROJETO', r.precoProjeto, 1]] : []);
         return [['Lucro por unidade', r.lucro, 1], ['Margem sobre o preço', pc(r.margem)], ['Markup sobre o custo', pc(r.markupCusto)], ['Preço mínimo (lucro zero)', r.precoMinimo == null ? '—' : r.precoMinimo]];
       },
-      extra: r => r && r.whatsapp ? '<div style="margin-top:12px"><div style="font-weight:700;margin-bottom:6px">Texto pronto para WhatsApp</div><textarea id="calcWhats" readonly style="width:100%;min-height:330px;font:13px/1.45 monospace;padding:8px;border-radius:8px;border:1px solid var(--border,#ccc);background:transparent;color:inherit">' + E(r.whatsapp) + '</textarea><button class="btn bp" style="margin-top:6px" onclick="(function(b){var t=document.getElementById(&quot;calcWhats&quot;);navigator.clipboard.writeText(t.value).then(function(){b.textContent=&quot;✓ Copiado&quot;;setTimeout(function(){b.textContent=&quot;Copiar texto&quot;},1500)})})(this)">Copiar texto</button></div>' : ''  },
+      extra: (r, imp) => r && r.whatsapp && imp ? '<pre style="white-space:pre-wrap;font:12px/1.45 monospace;margin:10px 0;padding:8px;border:1px solid #ccc;border-radius:6px">' + E(r.whatsapp) + '</pre>' : r && r.whatsapp ? '<div style="margin-top:12px"><div style="font-weight:700;margin-bottom:6px">Texto pronto para WhatsApp</div><textarea id="calcWhats" readonly style="width:100%;min-height:330px;font:13px/1.45 monospace;padding:8px;border-radius:8px;border:1px solid var(--border,#ccc);background:transparent;color:inherit">' + E(r.whatsapp) + '</textarea><button class="btn bp" style="margin-top:6px" onclick="(function(b){var t=document.getElementById(&quot;calcWhats&quot;);navigator.clipboard.writeText(t.value).then(function(){b.textContent=&quot;✓ Copiado&quot;;setTimeout(function(){b.textContent=&quot;Copiar texto&quot;},1500)})})(this)">Copiar texto</button></div>' : ''  },
     pensao: { titulo: 'Pensão alimentícia', desc: 'Percentual sobre a base escolhida, ou valor fixo.', campos: [
       { k: 'modo', l: 'Base da pensão', t: 'select', def: 'bruto', opts: [['bruto', 'Rendimento bruto'], ['bruto_menos_inss', 'Bruto menos INSS'], ['liquido', 'Líquido (bruto − INSS − IRRF − outros)'], ['personalizada', 'Base personalizada (decisão judicial)'], ['fixo', 'Valor fixo']] },
       { k: 'rendimento', l: 'Rendimento bruto (R$)', t: 'money', quando: v => ['bruto', 'bruto_menos_inss', 'liquido'].includes(v.modo) },
@@ -674,7 +674,7 @@ html.dark-mode .calc-item.cmp{background:#fff;color:#111;border-color:#fff}
   };
   function resumoHtml(f, r) {
     if (!f || !r.resultado) return '';
-    return '<table class="calc-tbl"><tbody>' + f.resumo(r.resultado).map(([l, v]) => `<tr><td>${E(l)}</td><td class="v"><b>${fmtV(v)}</b></td></tr>`).join('') + '</tbody></table>' + (f.extra ? f.extra(r.resultado) : '');
+    return '<table class="calc-tbl"><tbody>' + f.resumo(r.resultado).map(([l, v]) => `<tr><td>${E(l)}</td><td class="v"><b>${fmtV(v)}</b></td></tr>`).join('') + '</tbody></table>' + (f.extra ? f.extra(r.resultado, true) : '');
   }
   function empresaTxt(o) { return o ? ((o.eid ? '#' + o.eid + ' - ' : '') + o.nome) : ''; }
   function htmlImpressao(titulo, r, entrada, quando, f, empresa, socio) {
