@@ -18441,6 +18441,11 @@ function _parsearFaturaCartaoSicoobPdf(paginas){
   if(!/sicoob/i.test(txt1)) return null;
 
   const transacoes=[];
+  // Dois tamanhos do mesmo extrato SISBR: o antigo (paisagem, valor em x≥760) e o compacto (retrato, valor em x≈550-580, descrição em x≈58)
+  // — ACCI/Ibirité, fatura 10/2026 (pedido 07/12/2026). No compacto, valor negativo (pagamento/estorno) entra como crédito.
+  const compacto=!paginas.some(p=>(p.itens||[]).some(i=>i.x>=700));
+  const X=compacto?{desc:50,val:450,gastos:[15,45],total:[50,70]}:{desc:100,val:760,gastos:[48,60],total:[90,115]};
+  const numRe=compacto?/^-?[\d.]+,\d{2}$/:/^[\d.]+,\d{2}$/;
 
   for(const pagina of paginas){
     // agrupar itens por linha (tolerância 2px)
@@ -18474,15 +18479,15 @@ function _parsearFaturaCartaoSicoobPdf(paginas){
       // Pular cabeçalho da tabela
       if(/^Dia$|^Lote$|^Documento$|^Hist/i.test(textos[0])) continue;
       // Pular GASTOS DE (titular do cartão): x≈51
-      if(linha[0].x>=48&&linha[0].x<=60&&/^GASTOS DE /i.test(full)) continue;
+      if(linha[0].x>=X.gastos[0]&&linha[0].x<=X.gastos[1]&&/^GASTOS DE /i.test(full)) continue;
       // Pular TOTAL por titular
-      if(textos[0]==='TOTAL'&&linha[0].x>=90&&linha[0].x<=115) continue;
+      if(textos[0]==='TOTAL'&&linha[0].x>=X.total[0]&&linha[0].x<=X.total[1]) continue;
       // Pular SALDO ANTERIOR
       if(textos.some(t=>/SALDO ANTERIOR/i.test(t))) continue;
       // Linha de câmbio: "US$ X,XX" ou "V.DOL X,XXXX" — completa a compra que ficou sem valor; senão, adiciona à última
       if(/^US\$|^U\$|^V\.DOL/i.test(textos[0])){
         if(semValor){
-          const vi=[...linha].reverse().find(i=>i.x>=760&&/^[\d.]+,\d{2}$/.test((i.text||'').trim()));
+          const vi=[...linha].reverse().find(i=>i.x>=X.val&&numRe.test((i.text||'').trim()));
           if(vi){ const v=parseFloat((vi.text||'').trim().replace(/\./g,'').replace(',','.')); if(!isNaN(v)) transacoes.push({...semValor,valor:v,usdInfo:full}); }
           semValor=null;
           continue;
@@ -18503,17 +18508,17 @@ function _parsearFaturaCartaoSicoobPdf(paginas){
       semValor=null; // nova compra: descarta qualquer "compra sem valor" pendente de antes
       // Descrição: itens entre x=100 e x=759, excluindo marcadores de parcela (dd/mm)
       const descParts=linha
-        .filter(i=>i.x>=100&&i.x<760)
+        .filter(i=>i.x>=X.desc&&i.x<X.val)
         .map(i=>(i.text||'').trim())
         .filter(s=>s&&!/^\d{2}\/\d{2}$/.test(s));
       const descricao=descParts.join(' ').replace(/\s+/g,' ').trim();
       // Marcador de parcela "01/04" no meio da linha (mesma regra do Itaú: 1ª parcela vale pelo total; as demais não entram de novo)
       let parcelaAtual=null, parcelaTotal=null;
-      const mk=linha.filter(i=>i.x>=100&&i.x<760).map(i=>(i.text||'').trim()).find(t=>/^\d{2}\/\d{2}$/.test(t));
+      const mk=linha.filter(i=>i.x>=X.desc&&i.x<X.val).map(i=>(i.text||'').trim()).find(t=>/^\d{2}\/\d{2}$/.test(t));
       if(mk){ const a=parseInt(mk.slice(0,2),10), t=parseInt(mk.slice(3,5),10); if(t>=2&&a>=1&&a<=t){ parcelaAtual=a; parcelaTotal=t; } }
 
       // Valor: item mais à direita com x>=760 no formato numérico
-      const valueItem=[...linha].reverse().find(i=>i.x>=760&&/^[\d.]+,\d{2}$/.test((i.text||'').trim()));
+      const valueItem=[...linha].reverse().find(i=>i.x>=X.val&&numRe.test((i.text||'').trim()));
       if(!valueItem){ semValor=descricao?{dataStr,descricao,parcelaAtual,parcelaTotal}:null; continue; }
       const valor=parseFloat((valueItem.text||'').trim().replace(/\./g,'').replace(',','.'));
 
