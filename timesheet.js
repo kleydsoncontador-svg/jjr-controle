@@ -98,10 +98,73 @@
   }
   function mudarMes(n) { let [y, m] = ST.ym.split('-').map(Number); m += n; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } ST.ym = y + '-' + String(m).padStart(2, '0'); ST.abertos = {}; desenhar(); }
   // tempo trabalhado: de início/volta até pausa/término, por empresa
-  function tempo(ev) {
+  function tempoMin(ev) {
     let ms = 0; const ab = {};
     ev.forEach(e => { const k = e.empresa_eid + '|' + e.fechamento, t = new Date(e.criado_em).getTime(); if (e.tipo === 'inicio' || e.tipo === 'volta') ab[k] = t; else if (ab[k] != null) { ms += t - ab[k]; ab[k] = null; } });
-    const min = Math.round(ms / 60000); return Math.floor(min / 60) + 'h' + String(min % 60).padStart(2, '0');
+    return Math.round(ms / 60000);
+  }
+  const fmtH = (min, sinal) => { const a = Math.abs(Math.round(min)); return (sinal ? (min < 0 ? '−' : min > 0 ? '+' : '') : (min < 0 ? '−' : '')) + Math.floor(a / 60) + 'h' + String(a % 60).padStart(2, '0'); };
+  const tempo = ev => fmtH(tempoMin(ev));
+
+  // ── jornada esperada (07/12/2026): tabela timesheet_jornada, uma linha por vigência (vale de vigencia_inicio até a próxima) ──
+  // fim de semana e feriado (mesma fonte do calendário dos Lembretes: _calFeriados) = 0h
+  const SEMANA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+  const JOR_PADRAO = [{ vigencia_inicio: '2000-01-01', horarios: { 0: null, 1: ['08:00', '18:00'], 2: ['08:00', '18:00'], 3: ['08:00', '18:00'], 4: ['08:00', '18:00'], 5: ['08:00', '17:00'], 6: null }, almoco_min: 0 }];
+  let JOR = null;
+  async function carregarJornada() {
+    try { const { data, error } = await _supaClient.from('timesheet_jornada').select('*').order('vigencia_inicio'); if (error) throw error; JOR = data && data.length ? data : JOR_PADRAO; }
+    catch (e) { console.warn('Timesheet jornada:', e); JOR = JOR_PADRAO; }
+  }
+  const ymd = dt => dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+  const hm2min = s => { const [h, mi] = String(s).split(':').map(Number); return h * 60 + (mi || 0); };
+  function feriadoNome(dt) {
+    const s = ymd(dt), a = dt.getFullYear();
+    if (typeof _calFeriados !== 'function' || !_calFeriados(a).has(s)) return null;
+    const fixos = { '01-01': 'Confraternização Universal', '04-21': 'Tiradentes', '05-01': 'Dia do Trabalho', '09-07': 'Independência', '10-12': 'N. Sra. Aparecida', '11-02': 'Finados', '11-15': 'Proclamação da República', '11-20': 'Consciência Negra', '12-25': 'Natal' };
+    if (fixos[s.slice(5)]) return fixos[s.slice(5)];
+    if (typeof _calPascoa === 'function') {
+      const p = _calPascoa(a), d = n => { const x = new Date(p); x.setDate(x.getDate() + n); return ymd(x); };
+      const mv = { [d(-48)]: 'Carnaval', [d(-47)]: 'Carnaval', [d(-2)]: 'Sexta-feira Santa', [d(60)]: 'Corpus Christi' };
+      if (mv[s]) return mv[s];
+    }
+    return 'Feriado';
+  }
+  // {min, ini, fim (minutos do dia), folga: 'Feriado — X' | 'Final de semana' | null}
+  function jornadaDia(dt) {
+    const wd = dt.getDay(), fer = feriadoNome(dt);
+    if (fer) return { min: 0, folga: fer === 'Feriado' ? 'Feriado' : 'Feriado — ' + fer };
+    if (wd === 0 || wd === 6) return { min: 0, folga: 'Final de semana' };
+    const s = ymd(dt), lista = JOR || JOR_PADRAO; let v = null;
+    lista.forEach(j => { if (String(j.vigencia_inicio).slice(0, 10) <= s) v = j; });
+    const hr = v && v.horarios && v.horarios[wd];
+    if (!hr) return { min: 0, folga: null };
+    const ini = hm2min(hr[0]), fim = hm2min(hr[1]);
+    return { min: Math.max(0, fim - ini - (Number(v.almoco_min) || 0)), ini, fim, almoco: Number(v.almoco_min) || 0, folga: null };
+  }
+  // pausas COM motivo dentro do expediente do dia (da pausa até a volta/término/início seguinte da mesma empresa; sem retorno no dia = até o fim do expediente)
+  function pausaJustMin(doDia, dt, J) {
+    if (!J.min) return 0;
+    const base = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()).getTime(), jI = base + J.ini * 60000, jF = base + J.fim * 60000;
+    let ms = 0;
+    doDia.forEach((e, i) => {
+      if (e.tipo !== 'pausa' || !e.motivo) return;
+      const k = e.empresa_eid + '|' + e.fechamento, prox = doDia.slice(i + 1).find(x => x.empresa_eid + '|' + x.fechamento === k && x.tipo !== 'pausa');
+      const a = Math.max(new Date(e.criado_em).getTime(), jI), b = Math.min(prox ? new Date(prox.criado_em).getTime() : jF, jF);
+      if (b > a) ms += b - a;
+    });
+    return Math.round(ms / 60000);
+  }
+  // esperado até agora (hoje conta só até a hora atual; dias futuros não entram no "sem justificativa")
+  function esperadoAteAgora(dt, J) {
+    const hoje = new Date(), d0 = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
+    if (d0 > hoje) return 0;
+    if (!mesmoDia(hoje, dt) || !J.min) return J.min;
+    const agora = hoje.getHours() * 60 + hoje.getMinutes(), dec = Math.max(0, Math.min(agora, J.fim) - J.ini);
+    return Math.max(0, Math.min(J.min, dec - (agora >= J.fim ? J.almoco : 0)));
+  }
+  function resumoDia(doDia, dt) {
+    const J = jornadaDia(dt), uso = tempoMin(doDia), just = pausaJustMin(doDia, dt, J);
+    return { J, esp: J.min, uso, saldo: J.min - uso, semJust: Math.max(0, esperadoAteAgora(dt, J) - uso - just) };
   }
   const mesmoDia = (a, d) => { const x = new Date(a); return x.getFullYear() === d.getFullYear() && x.getMonth() === d.getMonth() && x.getDate() === d.getDate(); };
   function filtrar() {
@@ -118,14 +181,15 @@
     // busca 2 meses antes também, para mostrar quando começou uma empresa terminada neste mês
     const { data, error } = await _lancctbFetchTudo(() => _supaClient.from('timesheet_eventos').select('*').gte('criado_em', ant.toISOString()).lt('criado_em', fim.toISOString()).order('criado_em').order('id'));
     if (error) { box.innerHTML = '<div style="color:#dc2626">Erro: ' + E(error.message) + '</div>'; return; }
+    if (!JOR) await carregarJornada();
     const todos = data || [], ev = todos.filter(e => new Date(e.criado_em) >= ini);
     ST.dados = { todos, ev, y, m };
     const pessoas = [...new Set([...(typeof getResps === 'function' ? getResps() : []), ...ev.map(e => e.usuario).filter(Boolean)])];
-    let h = '<div style="display:flex;gap:12px;align-items:center;margin-bottom:16px"><b style="font-size:20px">⏱ Timesheet</b>'
+    let h = '<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:16px"><b style="font-size:20px;white-space:nowrap">⏱ Timesheet</b>'
       + '<button class="btn bo" onclick="Timesheet.mes(-1)">‹</button><b style="min-width:160px;text-align:center;font-size:15px">' + MESES[m - 1] + ' de ' + y + '</b><button class="btn bo" onclick="Timesheet.mes(1)">›</button>'
       + (ST.pessoa ? '<button class="btn bo" onclick="Timesheet.pessoa(\'\')">← Todos</button><b style="font-size:15px">' + E(ST.pessoa) + '</b>' : '')
-      + (ST.pessoa ? '<button class="btn bo" onclick="Timesheet.tudo(1)">Expandir tudo</button><button class="btn bo" onclick="Timesheet.tudo(0)">Recolher tudo</button>' : '')
-      + '<span style="margin-left:auto;display:flex;gap:8px"><button class="btn bo" onclick="Timesheet.excel()">Excel</button><button class="btn bo" onclick="Timesheet.pdf()">PDF</button><button class="btn bo" onclick="document.getElementById(\'tsModal\').remove()">✕ Fechar</button></span></div>';
+      + (ST.pessoa ? '<button class="btn bo" onclick="Timesheet.tudo(1)">Expandir tudo</button><button class="btn bo" onclick="Timesheet.tudo(0)">Recolher tudo</button><span id="tsResumo" style="display:flex;gap:8px;white-space:nowrap"></span>' : '')
+      + '<span style="margin-left:auto;display:flex;gap:8px"><button class="btn bo" onclick="Timesheet.jornada()" title="Horário esperado por dia da semana, com data de início de vigência">⚙ Jornada</button><button class="btn bo" onclick="Timesheet.excel()">Excel</button><button class="btn bo" onclick="Timesheet.pdf()">PDF</button><button class="btn bo" onclick="document.getElementById(\'tsModal\').remove()">✕ Fechar</button></span></div>';
     const th = (t, x) => '<th style="padding:10px 14px;text-align:left;background:var(--ink2);color:#fff;font-size:13px;position:sticky;top:0' + (x || '') + '">' + t + '</th>';
     const td = 'padding:11px 14px;font-size:14px';
     if (!ST.pessoa) {
@@ -140,20 +204,26 @@
     const tp = todos.filter(e => e.usuario === ST.pessoa), ep = ev.filter(e => e.usuario === ST.pessoa), dias = new Date(y, m, 0).getDate(), sem = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
     const marca = (e, cor) => '<span style="white-space:nowrap"><b style="color:' + cor + '">' + dhm(e.criado_em) + '</b>' + (e.motivo ? ' <i style="color:var(--slate)">' + E(e.motivo) + '</i>' : '') + ' <button title="Apagar este registro" onclick="event.stopPropagation();Timesheet.apagar(' + e.id + ')" style="background:none;border:none;cursor:pointer;color:var(--slate);font-size:11px">🗑</button></span>';
     const lista = (arr, cor) => arr.length ? arr.map(e => marca(e, cor)).join('<br>') : '<span style="color:var(--slate)">—</span>';
-    h += '<table style="width:100%;border-collapse:collapse"><thead><tr>' + th('Dia', ';width:120px') + th('Empresa') + th('Tempo', ';width:120px') + '</tr></thead><tbody>';
+    h += '<table style="width:100%;border-collapse:collapse"><thead><tr>' + th('Dia', ';width:120px') + th('Empresa') + th('Tempo', ';width:100px') + th('Horas do dia', ';width:110px') + th('Horas utilizadas', ';width:130px') + th('Saldo', ';width:100px') + '</tr></thead><tbody>';
+    const tot = { esp: 0, uso: 0, semJust: 0 };
     for (let d = 1; d <= dias; d++) {
-      const dt = new Date(y, m - 1, d), doDia = ep.filter(e => mesmoDia(e.criado_em, dt));
+      const dt = new Date(y, m - 1, d), doDia = ep.filter(e => mesmoDia(e.criado_em, dt)), R = resumoDia(doDia, dt);
+      tot.esp += R.esp; tot.uso += R.uso; tot.semJust += R.semJust;
+      const folga = R.J.folga ? '<span style="display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600;' + (R.J.folga === 'Final de semana' ? 'background:#e2e8f0;color:#475569' : 'background:#fde68a;color:#92400e') + '">' + E(R.J.folga) + '</span>' : '';
       const chaves = [...new Set(doDia.map(e => e.empresa_eid + '|' + e.fechamento))];
       const nomes = chaves.map(k => { const e = doDia.find(x => x.empresa_eid + '|' + x.fechamento === k); return E(e.empresa_nome || ('#' + e.empresa_eid)); });
       const aberto = !!ST.abertos[d] && chaves.length;
-      h += '<tr style="border-bottom:1px solid var(--border);' + (chaves.length ? 'cursor:pointer;' : '') + (dt.getDay() % 6 === 0 ? 'background:var(--bg)' : '') + '"' + (chaves.length ? ' onclick="Timesheet.dia(' + d + ')"' : '') + '>'
+      h += '<tr style="border-bottom:1px solid var(--border);' + (chaves.length ? 'cursor:pointer;' : '') + (R.J.folga ? 'background:var(--bg)' : '') + '"' + (chaves.length ? ' onclick="Timesheet.dia(' + d + ')"' : '') + '>'
         + '<td style="' + td + ';white-space:nowrap;font-weight:700">' + (chaves.length ? (aberto ? '▾ ' : '▸ ') : '&nbsp;&nbsp; ') + String(d).padStart(2, '0') + ' <span style="color:var(--slate);font-weight:400">' + sem[dt.getDay()] + '</span></td>'
-        + '<td style="' + td + '">' + (chaves.length ? chaves.length + (chaves.length > 1 ? ' empresas' : ' empresa') + ' <span style="color:var(--slate)">— ' + nomes.join(', ') + '</span>' : '<span style="color:var(--slate)">—</span>') + '</td>'
-        + '<td style="' + td + ';white-space:nowrap">' + (doDia.length ? tempo(doDia) : '') + '</td></tr>';
+        + '<td style="' + td + '">' + (chaves.length ? (folga ? folga + ' ' : '') + chaves.length + (chaves.length > 1 ? ' empresas' : ' empresa') + ' <span style="color:var(--slate)">— ' + nomes.join(', ') + '</span>' : (folga || '<span style="color:var(--slate)">—</span>')) + '</td>'
+        + '<td style="' + td + ';white-space:nowrap">' + (doDia.length ? tempo(doDia) : '') + '</td>'
+        + '<td style="' + td + ';white-space:nowrap">' + (R.esp ? fmtH(R.esp) : '<span style="color:var(--slate)">0h00</span>') + '</td>'
+        + '<td style="' + td + ';white-space:nowrap">' + (R.uso ? fmtH(R.uso) : '<span style="color:var(--slate)">0h00</span>') + '</td>'
+        + '<td style="' + td + ';white-space:nowrap;font-weight:600;color:' + (R.saldo < 0 ? '#dc2626' : R.saldo > 0 ? '#0f766e' : 'var(--slate)') + '">' + (R.esp || R.uso ? fmtH(R.saldo, 1) : '') + '</td></tr>';
       if (aberto) {
         const sub = 'padding:8px 12px;font-size:13px;vertical-align:top;border-bottom:1px solid var(--border)';
         const sth = t => '<th style="padding:7px 12px;text-align:left;font-size:12px;color:var(--slate);border-bottom:1px solid var(--border)">' + t + '</th>';
-        h += '<tr><td></td><td colspan="2" style="padding:4px 0 14px"><table style="width:100%;border-collapse:collapse;background:var(--bg);border-radius:8px"><thead><tr>' + sth('Empresa') + sth('Início') + sth('Pausa') + sth('Volta') + sth('Término') + '</tr></thead><tbody>'
+        h += '<tr><td></td><td colspan="5" style="padding:4px 0 14px"><table style="width:100%;border-collapse:collapse;background:var(--bg);border-radius:8px"><thead><tr>' + sth('Empresa') + sth('Início') + sth('Pausa') + sth('Volta') + sth('Término') + '</tr></thead><tbody>'
           + chaves.map(k => {
             // resumo da empresa até o fim deste dia (o início pode ter sido em outro dia ou no mês anterior)
             const fimDia = new Date(y, m - 1, d + 1), ee = tp.filter(e => e.empresa_eid + '|' + e.fechamento === k && new Date(e.criado_em) < fimDia), e0 = ee[0];
@@ -167,6 +237,12 @@
       }
     }
     box.innerHTML = h + '</tbody></table>';
+    ST.tot = tot;
+    const chip = (rot, v, cor, tit) => '<span title="' + tit + '" style="display:inline-block;white-space:nowrap;padding:5px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border);font-size:13px">' + rot + ' <b style="color:' + cor + '">' + fmtH(v) + '</b></span>';
+    const rs = document.getElementById('tsResumo');
+    if (rs) rs.innerHTML = chip('Horas do mês:', tot.esp, 'var(--ink)', 'Jornada esperada no mês (fim de semana e feriado = 0h)')
+      + chip('Utilizadas:', tot.uso, '#2563eb', 'Tempo registrado nas empresas (início/volta até pausa/término)')
+      + chip('Sem justificativa:', tot.semJust, tot.semJust ? '#dc2626' : '#0f766e', 'Horas esperadas até agora sem registro de empresa nem pausa com motivo');
   }
   // linhas para Excel/PDF (o que está na tela: lista de responsáveis ou o mês de uma pessoa, dia × empresa)
   function linhasExport() {
@@ -180,19 +256,24 @@
     }
     const tp = todos.filter(e => e.usuario === ST.pessoa), ep = ev.filter(e => e.usuario === ST.pessoa), rows = [], dias = new Date(y, m, 0).getDate();
     for (let d = 1; d <= dias; d++) {
-      const dt = new Date(y, m - 1, d), doDia = ep.filter(e => mesmoDia(e.criado_em, dt)), fimDia = new Date(y, m - 1, d + 1);
-      [...new Set(doDia.map(e => e.empresa_eid + '|' + e.fechamento))].forEach((k, i) => {
+      const dt = new Date(y, m - 1, d), doDia = ep.filter(e => mesmoDia(e.criado_em, dt)), fimDia = new Date(y, m - 1, d + 1), R = resumoDia(doDia, dt);
+      const dia = String(d).padStart(2, '0') + '/' + String(m).padStart(2, '0') + '/' + y, horas = [fmtH(R.esp), fmtH(R.uso), R.esp || R.uso ? fmtH(R.saldo, 1) : ''];
+      const chs = [...new Set(doDia.map(e => e.empresa_eid + '|' + e.fechamento))];
+      if (!chs.length) { rows.push([dia, R.J.folga || '—', '', '', '', '', '', '', ...horas]); continue; }
+      chs.forEach((k, i) => {
         const ee = tp.filter(e => e.empresa_eid + '|' + e.fechamento === k && new Date(e.criado_em) < fimDia), e0 = ee[0];
-        rows.push([String(d).padStart(2, '0') + '/' + String(m).padStart(2, '0') + '/' + y, e0.empresa_nome || ('#' + e0.empresa_eid), e0.fechamento.slice(5) + '/' + e0.fechamento.slice(0, 4),
-          txt(ee.filter(e => e.tipo === 'inicio')), txt(ee.filter(e => e.tipo === 'pausa')), txt(ee.filter(e => e.tipo === 'volta')), txt(ee.filter(e => e.tipo === 'termino')), i === 0 ? tempo(doDia) : '']);
+        rows.push([dia, (i === 0 && R.J.folga ? '[' + R.J.folga + '] ' : '') + (e0.empresa_nome || ('#' + e0.empresa_eid)), e0.fechamento.slice(5) + '/' + e0.fechamento.slice(0, 4),
+          txt(ee.filter(e => e.tipo === 'inicio')), txt(ee.filter(e => e.tipo === 'pausa')), txt(ee.filter(e => e.tipo === 'volta')), txt(ee.filter(e => e.tipo === 'termino')), i === 0 ? tempo(doDia) : '', ...(i === 0 ? horas : ['', '', ''])]);
       });
     }
-    return { tit: 'Timesheet - ' + ST.pessoa + ' - ' + MESES[m - 1] + ' de ' + y, cab: ['Dia', 'Empresa', 'Fechamento', 'Início', 'Pausa', 'Volta', 'Término', 'Tempo do dia'], rows };
+    const T = ST.tot || { esp: 0, uso: 0, semJust: 0 };
+    rows.push(['TOTAL', 'Horas do mês ' + fmtH(T.esp) + ' · Utilizadas ' + fmtH(T.uso) + ' · Sem justificativa ' + fmtH(T.semJust), '', '', '', '', '', '', fmtH(T.esp), fmtH(T.uso), fmtH(T.esp - T.uso, 1)]);
+    return { tit: 'Timesheet - ' + ST.pessoa + ' - ' + MESES[m - 1] + ' de ' + y, cab: ['Dia', 'Empresa', 'Fechamento', 'Início', 'Pausa', 'Volta', 'Término', 'Tempo do dia', 'Horas do dia', 'Horas utilizadas', 'Saldo'], rows };
   }
   function excel() {
     const L = linhasExport(); if (!L) return; if (typeof XLSX === 'undefined') { toast('Biblioteca do Excel não carregada.', 'err'); return; }
     const wb = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet([[L.tit], [], L.cab, ...L.rows]);
-    ws['!cols'] = L.cab.map((c, i) => ({ wch: i === 1 && ST.pessoa ? 45 : (i >= 3 ? 28 : 18) }));
+    ws['!cols'] = L.cab.map((c, i) => ({ wch: i === 1 && ST.pessoa ? 45 : (i >= 8 ? 14 : i >= 3 ? 28 : 18) }));
     XLSX.utils.book_append_sheet(wb, ws, 'Timesheet'); XLSX.writeFile(wb, L.tit.replace(/[\/:*?"<>|]/g, '') + '.xlsx');
   }
   function pdf() {
@@ -208,5 +289,48 @@
     if (error) { toast('Erro: ' + error.message, 'err'); return; }
     Object.keys(cache).forEach(k => delete cache[k]); desenhar();
   }
-  root.Timesheet = { cel, marcar, abrir, mes: mudarMes, pessoa: p => { ST.pessoa = p; ST.abertos = {}; desenhar(); }, dia: d => { ST.abertos[d] = !ST.abertos[d]; desenhar(); }, filtrar, apagar, excel, pdf, tudo: v => { const D = ST.dados; ST.abertos = {}; if (v && D) for (let d = 1; d <= 31; d++) ST.abertos[d] = true; desenhar(); }, _tempo: tempo };
+  // ── ⚙ Jornada: lista as vigências e permite incluir uma nova (as antigas não são alteradas, para não mudar o cálculo dos meses anteriores) ──
+  async function jornada() {
+    await carregarJornada();
+    let ov = document.getElementById('tsJorModal'); if (ov) ov.remove();
+    ov = document.createElement('div'); ov.id = 'tsJorModal';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9600;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:40px 16px';
+    const ult = JOR[JOR.length - 1] || JOR_PADRAO[0], ord = [1, 2, 3, 4, 5, 6, 0];
+    const desc = j => ord.map(w => { const hr = j.horarios && j.horarios[w]; return SEMANA[w].slice(0, 3) + ' ' + (hr ? hr[0] + '–' + hr[1] : '—'); }).join(' · ') + (Number(j.almoco_min) ? ' · almoço ' + j.almoco_min + ' min' : ' · sem desconto de almoço');
+    const dBR = v => { const x = String(v).slice(0, 10).split('-'); return x[0] === '2000' ? 'desde o início' : x[2] + '/' + x[1] + '/' + x[0]; };
+    const inp = 'padding:5px 7px;border:1px solid var(--border);border-radius:6px;background:var(--white);color:var(--ink);font-size:13px';
+    ov.innerHTML = '<div style="background:var(--white);color:var(--ink);border-radius:12px;padding:22px 26px;width:100%;max-width:760px;box-shadow:0 10px 40px rgba(0,0,0,.3)">'
+      + '<div style="display:flex;align-items:center;margin-bottom:12px"><b style="font-size:18px">⚙ Jornada esperada</b><button class="btn bo" style="margin-left:auto" onclick="document.getElementById(\'tsJorModal\').remove()">✕</button></div>'
+      + '<div style="font-size:12.5px;color:var(--slate);margin-bottom:10px">Cada escala vale a partir da data de início até a próxima. Fim de semana e feriado (calendário dos Lembretes) contam 0h.</div>'
+      + '<table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:18px"><thead><tr><th style="text-align:left;padding:6px;border-bottom:1px solid var(--border)">Vale a partir de</th><th style="text-align:left;padding:6px;border-bottom:1px solid var(--border)">Horários</th></tr></thead><tbody>'
+      + JOR.map(j => '<tr><td style="padding:6px;border-bottom:1px solid var(--border);white-space:nowrap;font-weight:600">' + dBR(j.vigencia_inicio) + '</td><td style="padding:6px;border-bottom:1px solid var(--border)">' + E(desc(j)) + (j.obs ? '<div style="color:var(--slate);font-size:11.5px">' + E(j.obs) + '</div>' : '') + '</td></tr>').join('')
+      + '</tbody></table>'
+      + '<b style="font-size:14px">Nova escala</b><div style="display:flex;gap:14px;align-items:center;margin:8px 0 10px;flex-wrap:wrap"><label>Vale a partir de <input type="date" id="tsJorData" style="' + inp + '"></label>'
+      + '<label>Desconto de almoço <input type="number" id="tsJorAlm" min="0" step="5" value="' + (Number(ult.almoco_min) || 0) + '" style="' + inp + ';width:70px"> min</label></div>'
+      + '<table style="border-collapse:collapse;font-size:13px">' + ord.map(w => { const hr = ult.horarios && ult.horarios[w]; return '<tr><td style="padding:3px 10px 3px 0;width:90px">' + SEMANA[w] + '</td><td><input type="time" data-w="' + w + '" data-p="0" value="' + (hr ? hr[0] : '') + '" style="' + inp + '"> às <input type="time" data-w="' + w + '" data-p="1" value="' + (hr ? hr[1] : '') + '" style="' + inp + '"></td></tr>'; }).join('') + '</table>'
+      + '<div style="font-size:11.5px;color:var(--slate);margin:4px 0 10px">Deixe os horários em branco nos dias sem expediente.</div>'
+      + '<input id="tsJorObs" placeholder="Observação (opcional)" style="' + inp + ';width:100%;margin-bottom:12px">'
+      + '<div style="text-align:right"><button class="btn" onclick="Timesheet.jornadaSalvar()">Salvar nova escala</button></div></div>';
+    ov.addEventListener('mousedown', e => { if (e.target === ov) ov.remove(); });
+    document.body.appendChild(ov);
+  }
+  async function jornadaSalvar() {
+    const data = (document.getElementById('tsJorData') || {}).value;
+    if (!data) { toast('Informe a data de início da nova escala.', 'err'); return; }
+    if (JOR.some(j => String(j.vigencia_inicio).slice(0, 10) === data)) { toast('Já existe uma escala começando em ' + data.split('-').reverse().join('/') + '.', 'err'); return; }
+    const horarios = {}; let erro = '';
+    for (let w = 0; w < 7; w++) {
+      const a = document.querySelector('#tsJorModal input[data-w="' + w + '"][data-p="0"]').value, b = document.querySelector('#tsJorModal input[data-w="' + w + '"][data-p="1"]').value;
+      if (!a && !b) { horarios[w] = null; continue; }
+      if (!a || !b || hm2min(b) <= hm2min(a)) erro = SEMANA[w] + ': horário inválido.';
+      horarios[w] = [a, b];
+    }
+    if (erro) { toast(erro, 'err'); return; }
+    const alm = Math.max(0, parseInt((document.getElementById('tsJorAlm') || {}).value, 10) || 0), obs = ((document.getElementById('tsJorObs') || {}).value || '').trim() || null;
+    if (!confirm('Salvar a nova escala valendo a partir de ' + data.split('-').reverse().join('/') + '? Os dias anteriores continuam com a escala antiga.')) return;
+    const { error } = await _supaClient.from('timesheet_jornada').insert({ vigencia_inicio: data, horarios, almoco_min: alm, obs, usuario: usuario() });
+    if (error) { toast('Não consegui gravar: ' + error.message, 'err'); return; }
+    toast('Nova escala salva ✓', 'ok'); JOR = null; await carregarJornada(); jornada(); desenhar();
+  }
+  root.Timesheet = { cel, jornada, jornadaSalvar, marcar, abrir, mes: mudarMes, pessoa: p => { ST.pessoa = p; ST.abertos = {}; desenhar(); }, dia: d => { ST.abertos[d] = !ST.abertos[d]; desenhar(); }, filtrar, apagar, excel, pdf, tudo: v => { const D = ST.dados; ST.abertos = {}; if (v && D) for (let d = 1; d <= 31; d++) ST.abertos[d] = true; desenhar(); }, _tempo: tempo };
 })(window);
