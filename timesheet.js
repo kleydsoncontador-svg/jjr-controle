@@ -211,7 +211,7 @@
         + '<th style="padding:6px 14px"><select id="tsFD" onchange="Timesheet.filtrar()" style="' + inp + '"><option value="">Todos</option><option value="com"' + (ST.fD === 'com' ? ' selected' : '') + '>Com registro</option><option value="sem"' + (ST.fD === 'sem' ? ' selected' : '') + '>Sem registro</option></select></th><th></th></tr></thead><tbody>'
         + pessoas.map(p => { const ep = ev.filter(e => e.usuario === p), nd = new Set(ep.map(e => new Date(e.criado_em).getDate())).size; return '<tr data-p="' + E(p) + '" data-d="' + nd + '" style="border-bottom:1px solid var(--border);cursor:pointer" onclick="Timesheet.pessoa(' + JSON.stringify(p).replace(/"/g, '&quot;') + ')"><td style="' + td + ';font-weight:700">' + E(p) + '</td><td style="' + td + '">' + nd + '</td><td style="' + td + '">' + (ep.length ? tempo(ep) : '—') + '</td></tr>'; }).join('')
         + '</tbody></table>';
-      box.innerHTML = h; filtrar(); return;
+      box.innerHTML = h; box.firstElementChild.insertAdjacentHTML('afterend', barraDesfazer()); filtrar(); return;
     }
     const tp = todos.filter(e => e.usuario === ST.pessoa), ep = ev.filter(e => e.usuario === ST.pessoa), dias = new Date(y, m, 0).getDate(), sem = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
     const admin = typeof _ehKleydson === 'function' && _ehKleydson(currentUser);
@@ -250,7 +250,7 @@
           }).join('') + '</tbody></table></td></tr>';
       }
     }
-    box.innerHTML = h + '</tbody></table>';
+    box.innerHTML = h + '</tbody></table>'; box.firstElementChild.insertAdjacentHTML('afterend', barraDesfazer());
     ST.tot = tot;
     const chip = (rot, v, cor, tit) => '<span title="' + tit + '" style="display:inline-block;white-space:nowrap;padding:5px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border);font-size:13px">' + rot + ' <b style="color:' + cor + '">' + fmtH(v) + '</b></span>';
     const rs = document.getElementById('tsResumo');
@@ -320,14 +320,32 @@
     if (e1) { toast('Erro: ' + e1.message, 'err'); return; }
     const resto = (irmas || []).filter(x => x.id !== id), prob = incoerencia(resto);
     const empresa = e.empresa_nome || ('#' + e.empresa_eid);
-    let msg = 'Apagar ' + ART[e.tipo] + ' de ' + dhm(e.criado_em) + (e.motivo ? ' – ' + e.motivo : '') + '?\n\n' + empresa + ' (fechamento ' + e.fechamento.slice(5) + '/' + e.fechamento.slice(0, 4) + ')\nSó esta marcação será apagada; não dá para desfazer.';
+    let msg = 'Apagar ' + ART[e.tipo] + ' de ' + dhm(e.criado_em) + (e.motivo ? ' – ' + e.motivo : '') + '?\n\n' + empresa + ' (fechamento ' + e.fechamento.slice(5) + '/' + e.fechamento.slice(0, 4) + ')\nSó esta marcação será apagada (dá para desfazer depois).';
     if (prob) msg += '\n\n⚠ Atenção: depois de apagar, ' + prob + '. A coluna Evolução da Visão geral passa a mostrar o estado pelas marcações que sobrarem.';
     if (!confirm(msg)) return;
-    const { data: apagados, error } = await _supaClient.from('timesheet_eventos').delete().eq('id', id).select('id');
+    const { data: apagados, error } = await _supaClient.from('timesheet_eventos').delete().eq('id', id).select('*');
     if (error) { toast('Erro: ' + error.message, 'err'); return; }
     if (!apagados || !apagados.length) { toast('O banco não permitiu apagar (só o administrador pode).', 'err'); return; }
-    toast(ROT[e.tipo] + ' apagado(a) ✓', 'ok');
+    guardarLixo(apagados); toast(ROT[e.tipo] + ' apagado(a) ✓ — dá para desfazer no alto da tela', 'ok');
     Object.keys(cache).forEach(k => delete cache[k]); carregar(e.fechamento); desenhar();
+  }
+  // Desfazer: o que foi apagado fica guardado (memória + navegador) e volta ao banco com o mesmo id e horário
+  const LIXO_K = 'ts_lixo';
+  function lixo() { try { return JSON.parse(localStorage.getItem(LIXO_K) || '[]'); } catch (e) { return []; } }
+  function guardarLixo(rows) { const L = lixo(); L.push({ em: new Date().toISOString(), rows }); localStorage.setItem(LIXO_K, JSON.stringify(L.slice(-20))); }
+  async function desfazer() {
+    const L = lixo(), u = L.pop(); if (!u) { toast('Nada para desfazer.', 'err'); return; }
+    const { error } = await _supaClient.from('timesheet_eventos').insert(u.rows);
+    if (error) { toast('Não consegui desfazer: ' + error.message, 'err'); return; }
+    localStorage.setItem(LIXO_K, JSON.stringify(L));
+    toast('Desfeito ✓ (' + u.rows.length + ' marcação(ões) de volta)', 'ok');
+    Object.keys(cache).forEach(k => delete cache[k]); u.rows.forEach(r => carregar(r.fechamento)); desenhar();
+  }
+  function barraDesfazer() {
+    const u = lixo().slice(-1)[0]; if (!u) return '';
+    const r0 = u.rows[0] || {};
+    return '<div style="display:flex;gap:10px;align-items:center;padding:8px 14px;margin-bottom:12px;border-radius:8px;background:#fef3c7;color:#92400e;font-size:13px">↩ Último apagado: <b>' + u.rows.length + ' marcação(ões)</b> de ' + E(r0.empresa_nome || ('#' + r0.empresa_eid)) + ' (' + E(r0.usuario || '') + ') em ' + dhm(u.em)
+      + ' <button class="btn bsm" style="margin-left:auto" onclick="Timesheet.desfazer()">Desfazer</button></div>';
   }
   // apaga a linha inteira: todas as marcações desta pessoa nesta empresa/fechamento
   async function apagarLinha(eid, fech) {
@@ -335,11 +353,11 @@
     const ids = ((ST.dados && ST.dados.todos) || []).filter(x => String(x.empresa_eid) === String(eid) && x.fechamento === fech && x.usuario === ST.pessoa).map(x => x.id);
     if (!ids.length) return;
     const e0 = ST.dados.todos.find(x => x.id === ids[0]);
-    if (!confirm('Apagar a linha inteira?\n\n' + (e0.empresa_nome || ('#' + eid)) + ' (fechamento ' + fech.slice(5) + '/' + fech.slice(0, 4) + ') — ' + ids.length + ' marcação(ões) de ' + ST.pessoa + '.\nNão dá para desfazer.')) return;
-    const { data: apagados, error } = await _supaClient.from('timesheet_eventos').delete().in('id', ids).select('id');
+    if (!confirm('Apagar a linha inteira?\n\n' + (e0.empresa_nome || ('#' + eid)) + ' (fechamento ' + fech.slice(5) + '/' + fech.slice(0, 4) + ') — ' + ids.length + ' marcação(ões) de ' + ST.pessoa + '.\nDepois dá para desfazer.')) return;
+    const { data: apagados, error } = await _supaClient.from('timesheet_eventos').delete().in('id', ids).select('*');
     if (error) { toast('Erro: ' + error.message, 'err'); return; }
     if (!apagados || !apagados.length) { toast('O banco não permitiu apagar (só o administrador pode).', 'err'); return; }
-    toast('Linha apagada ✓ (' + apagados.length + ')', 'ok');
+    guardarLixo(apagados); toast('Linha apagada ✓ (' + apagados.length + ') — dá para desfazer no alto da tela', 'ok');
     Object.keys(cache).forEach(k => delete cache[k]); carregar(fech); desenhar();
   }
   // ── ⚙ Jornada: lista as vigências e permite incluir uma nova (as antigas não são alteradas, para não mudar o cálculo dos meses anteriores) ──
@@ -385,5 +403,5 @@
     if (error) { toast('Não consegui gravar: ' + error.message, 'err'); return; }
     toast('Nova escala salva ✓', 'ok'); JOR = null; await carregarJornada(); jornada(); desenhar();
   }
-  root.Timesheet = { cel, jornada, jornadaSalvar, marcar, abrir, mes: mudarMes, pessoa: p => { ST.pessoa = p; ST.abertos = {}; desenhar(); }, dia: d => { ST.abertos[d] = !ST.abertos[d]; desenhar(); }, filtrar, apagar, apagarLinha, excel, pdf, tudo: v => { const D = ST.dados; ST.abertos = {}; if (v && D) for (let d = 1; d <= 31; d++) ST.abertos[d] = true; desenhar(); }, _tempo: tempo };
+  root.Timesheet = { cel, jornada, jornadaSalvar, marcar, abrir, mes: mudarMes, pessoa: p => { ST.pessoa = p; ST.abertos = {}; desenhar(); }, dia: d => { ST.abertos[d] = !ST.abertos[d]; desenhar(); }, filtrar, apagar, apagarLinha, desfazer, excel, pdf, tudo: v => { const D = ST.dados; ST.abertos = {}; if (v && D) for (let d = 1; d <= 31; d++) ST.abertos[d] = true; desenhar(); }, _tempo: tempo };
 })(window);
