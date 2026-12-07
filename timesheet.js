@@ -202,7 +202,8 @@
       box.innerHTML = h; filtrar(); return;
     }
     const tp = todos.filter(e => e.usuario === ST.pessoa), ep = ev.filter(e => e.usuario === ST.pessoa), dias = new Date(y, m, 0).getDate(), sem = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
-    const marca = (e, cor) => '<span style="white-space:nowrap"><b style="color:' + cor + '">' + dhm(e.criado_em) + '</b>' + (e.motivo ? ' <i style="color:var(--slate)">' + E(e.motivo) + '</i>' : '') + ' <button title="Apagar este registro" onclick="event.stopPropagation();Timesheet.apagar(' + e.id + ')" style="background:none;border:none;cursor:pointer;color:var(--slate);font-size:11px">🗑</button></span>';
+    const admin = typeof _ehKleydson === 'function' && _ehKleydson(currentUser);
+    const marca = (e, cor) => '<span style="white-space:nowrap"><b style="color:' + cor + '">' + dhm(e.criado_em) + '</b>' + (e.motivo ? ' <i style="color:var(--slate)">' + E(e.motivo) + '</i>' : '') + (admin ? ' <button title="Apagar só esta marcação (administrador)" onclick="event.stopPropagation();Timesheet.apagar(' + e.id + ')" style="background:none;border:none;cursor:pointer;color:var(--slate);font-size:11px">🗑</button>' : '') + '</span>';
     const lista = (arr, cor) => arr.length ? arr.map(e => marca(e, cor)).join('<br>') : '<span style="color:var(--slate)">—</span>';
     h += '<table style="width:100%;border-collapse:collapse"><thead><tr>' + th('Dia', ';width:120px') + th('Empresa') + th('Tempo', ';width:100px') + th('Horas do dia', ';width:110px') + th('Horas utilizadas', ';width:130px') + th('Saldo', ';width:100px') + '</tr></thead><tbody>';
     const tot = { esp: 0, uso: 0, semJust: 0 };
@@ -283,11 +284,37 @@
     doc.autoTable({ head: [L.cab], body: L.rows.length ? L.rows : [[ 'Sem registros neste mês' ]], startY: 16, margin: { left: 8, right: 8 }, styles: { fontSize: 8, cellPadding: 1.5 }, headStyles: { fillColor: [30, 53, 88] } });
     doc.save(L.tit.replace(/[\/:*?"<>|]/g, '') + '.pdf');
   }
+  // sequência das marcações de uma empresa/fechamento: devolve o primeiro problema (ou '')
+  function incoerencia(ev) {
+    let st = 'fora'; // fora | trabalhando | pausado | terminado
+    for (const e of ev) {
+      const q = ROT[e.tipo] + ' de ' + dhm(e.criado_em);
+      if (e.tipo === 'inicio') { st = 'trabalhando'; continue; }
+      if (e.tipo === 'pausa') { if (st !== 'trabalhando') return 'a ' + q + ' fica sem Início antes'; st = 'pausado'; continue; }
+      if (e.tipo === 'volta') { if (st !== 'pausado') return 'a ' + q + ' fica sem Pausa antes'; st = 'trabalhando'; continue; }
+      if (e.tipo === 'termino') { if (st === 'fora' || st === 'terminado') return 'o ' + q + ' fica sem Início antes'; st = 'terminado'; }
+    }
+    return '';
+  }
+  const ART = { inicio: 'o início', pausa: 'a pausa', volta: 'a volta', termino: 'o término' };
+  // 07/12/2026: só o administrador apaga (o banco também bloqueia — política ts_delete_admin). Apaga só a marcação clicada.
   async function apagar(id) {
-    if (!confirm('Apagar este registro do timesheet? Não dá para desfazer.')) return;
-    const { error } = await _supaClient.from('timesheet_eventos').delete().eq('id', id);
+    if (typeof _ehKleydson !== 'function' || !_ehKleydson(currentUser)) { toast('Só o administrador pode apagar marcações.', 'err'); return; }
+    const e = ((ST.dados && ST.dados.todos) || []).find(x => x.id === id);
+    if (!e) { toast('Marcação não encontrada — recarregue a tela.', 'err'); return; }
+    // todas as marcações da mesma empresa/fechamento, para avisar se a sequência ficar incoerente
+    const { data: irmas, error: e1 } = await _lancctbFetchTudo(() => _supaClient.from('timesheet_eventos').select('id,tipo,criado_em').eq('empresa_eid', e.empresa_eid).eq('fechamento', e.fechamento).order('criado_em').order('id'));
+    if (e1) { toast('Erro: ' + e1.message, 'err'); return; }
+    const resto = (irmas || []).filter(x => x.id !== id), prob = incoerencia(resto);
+    const empresa = e.empresa_nome || ('#' + e.empresa_eid);
+    let msg = 'Apagar ' + ART[e.tipo] + ' de ' + dhm(e.criado_em) + (e.motivo ? ' – ' + e.motivo : '') + '?\n\n' + empresa + ' (fechamento ' + e.fechamento.slice(5) + '/' + e.fechamento.slice(0, 4) + ')\nSó esta marcação será apagada; não dá para desfazer.';
+    if (prob) msg += '\n\n⚠ Atenção: depois de apagar, ' + prob + '. A coluna Evolução da Visão geral passa a mostrar o estado pelas marcações que sobrarem.';
+    if (!confirm(msg)) return;
+    const { data: apagados, error } = await _supaClient.from('timesheet_eventos').delete().eq('id', id).select('id');
     if (error) { toast('Erro: ' + error.message, 'err'); return; }
-    Object.keys(cache).forEach(k => delete cache[k]); desenhar();
+    if (!apagados || !apagados.length) { toast('O banco não permitiu apagar (só o administrador pode).', 'err'); return; }
+    toast(ROT[e.tipo] + ' apagado(a) ✓', 'ok');
+    Object.keys(cache).forEach(k => delete cache[k]); carregar(e.fechamento); desenhar();
   }
   // ── ⚙ Jornada: lista as vigências e permite incluir uma nova (as antigas não são alteradas, para não mudar o cálculo dos meses anteriores) ──
   async function jornada() {
