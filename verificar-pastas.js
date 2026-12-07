@@ -52,7 +52,7 @@
       return {arquivos:mister.concat(cli)};
     }
     // pasta com o mesmo nome do item
-    const mesma=doCliente.filter(f=>f.pastas.some(p=>norm(p)===n||String(p).split(/s+-s+/).some(q=>norm(q)===n))); // pasta com 2 itens no nome ("Arquivo de Juros Recebidos - Arquivo de Multas Recebidas")
+    const mesma=doCliente.filter(f=>f.pastas.some(p=>norm(p)===n||String(p).split(/\s+-\s+/).some(q=>norm(q)===n))); // pasta com 2 itens no nome ("Arquivo de Juros Recebidos - Arquivo de Multas Recebidas")
     if(mesma.length) return {arquivos:mesma};
     if(/^aplic /.test(n)){
       const prod=n.replace(/^aplic /,'').split(' ').filter(t=>t&&t!==banco&&!['banco','de','do'].includes(t));
