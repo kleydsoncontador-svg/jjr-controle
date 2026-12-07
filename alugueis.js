@@ -147,7 +147,7 @@
     const corpo = dest.saudacao + '\n\n' + dest.bemEstar + '\n\n'
       + 'Para análise do nosso departamento fiscal, identificamos os pagamentos de aluguel abaixo, efetuados pela ' + emp.nome + ':\n\n' + itens + '\n\n'
       + 'Poderiam, por gentileza, nos encaminhar os contratos de locação vigentes referentes a esses aluguéis?\n\n'
-      + 'Gostaríamos também de saber se a empresa recebe do locador um recibo demonstrativo mensal de cada pagamento efetuado. Em caso positivo, pedimos a gentileza de anexar esse recibo mensalmente na NIBO, junto ao respectivo pagamento.\n\n'
+      + 'Gostaríamos também de saber se a empresa recebe do locador um recibo demonstrativo mensal de cada pagamento efetuado. Pedimos a gentileza de anexar esse recibo mensalmente na NIBO, junto ao respectivo pagamento.\n\n'
       + 'Essas informações são importantes para a correta análise fiscal dos aluguéis pagos.\n\nAgradecemos desde já e ficamos à disposição para qualquer dúvida.';
     window.open('mailto:' + dest.para.join(';') + '?cc=' + encodeURIComponent([...dest.cc, 'atendimento@jjrcontabil.com.br'].join(';')) + '&subject=' + encodeURIComponent('JJR Controle Contábil - Contratos de locação e recibos de aluguel - ' + emp.nome) + '&body=' + encodeURIComponent(corpo.replace(/\r?\n/g, '\r\n')), '_self');
   }
