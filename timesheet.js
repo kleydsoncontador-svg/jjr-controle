@@ -197,7 +197,7 @@
     const todos = data || [], ev = todos.filter(e => new Date(e.criado_em) >= ini);
     ST.dados = { todos, ev, y, m };
     const pessoas = [...new Set([...(typeof getResps === 'function' ? getResps() : []), ...ev.map(e => e.usuario).filter(Boolean)])];
-    let h = '<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:16px"><b style="font-size:20px;white-space:nowrap">⏱ Timesheet</b>'
+    let h = '<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:16px">' + (ST.pessoa ? '<button class="btn bo" onclick="Timesheet.pessoa(\'\')">‹ Voltar</button>' : '<button class="btn bo" onclick="document.getElementById(\'tsModal\').remove()">‹ Voltar</button>') + '<b style="font-size:20px;white-space:nowrap">⏱ Timesheet</b>'
       + '<button class="btn bo" onclick="Timesheet.mes(-1)">‹</button><b style="min-width:160px;text-align:center;font-size:15px">' + MESES[m - 1] + ' de ' + y + '</b><button class="btn bo" onclick="Timesheet.mes(1)">›</button>'
       + (ST.pessoa ? '<button class="btn bo" onclick="Timesheet.pessoa(\'\')">← Todos</button><b style="font-size:15px">' + E(ST.pessoa) + '</b>' : '')
       + (ST.pessoa ? '<button class="btn bo" onclick="Timesheet.tudo(1)">Expandir tudo</button><button class="btn bo" onclick="Timesheet.tudo(0)">Recolher tudo</button><span id="tsResumo" style="display:flex;gap:8px;white-space:nowrap"></span>' : '')
