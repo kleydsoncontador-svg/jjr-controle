@@ -31,7 +31,7 @@
   const info = (e, extra) => '<div style="font-size:10.5px;line-height:1.25;color:var(--slate)" title="' + E((e.usuario || '') + (e.motivo ? ' — ' + e.motivo : '')) + '">' + dhm(e.criado_em) + (extra ? '<br>' + E(extra) : '') + '</div>';
   const btn = (eid, fech, tipo, txt, tit) => '<button class="btn bo bsm" style="padding:1px 6px;font-size:11px" title="' + tit + '" onclick="event.stopPropagation();Timesheet.marcar(\'' + E(eid) + '\',\'' + E(fech) + '\',\'' + tipo + '\')">' + txt + '</button>';
   function cel(eid, fech, col) {
-    const td = h => '<td onclick="event.stopPropagation()" style="text-align:center;padding:3px 4px;min-width:74px">' + h + '</td>';
+    const td = h => '<td onclick="event.stopPropagation()" style="text-align:center;padding:2px 1px;min-width:0;width:40px;font-size:10px">' + h + '</td>';
     if (!cache[fech]) { carregar(fech); return td(''); }
     const s = estado(eid, fech), fim = !!s.termino && (!s.inicio || s.termino.criado_em >= s.inicio.criado_em);
     if (col === 'inicio') return td(s.inicio ? info(s.inicio, s.inicio.usuario) : '<input type="checkbox" title="Marcar o início do fechamento" onclick="event.stopPropagation();this.checked=false;Timesheet.marcar(\'' + E(eid) + '\',\'' + E(fech) + '\',\'inicio\')">');
