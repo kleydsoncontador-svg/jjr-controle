@@ -72,6 +72,18 @@
     if (col === 'volta') return td((s.pausado ? btn(eid, fech, 'volta', '▶', 'Voltar ao trabalho') : '') + (s.volta && !s.pausado ? info(s.volta, s.volta.motivo) : ''));
     return td(fim ? info(s.termino, s.termino.usuario) : (s.inicio && !s.pausado ? '<input type="checkbox" title="Marcar o término do fechamento" onclick="event.stopPropagation();this.checked=false;Timesheet.marcar(\'' + E(eid) + '\',\'' + E(fech) + '\',\'termino\')">' : ''));
   }
+  // Balancete marcado como concluído na Visão geral → Término automático (se já houve Início e ainda não terminou)
+  async function autoTermino(eid, fech) {
+    try {
+      if (!cache[fech]) { const { data } = await _lancctbFetchTudo(() => _supaClient.from('timesheet_eventos').select('id,empresa_eid,tipo,motivo,usuario,criado_em').eq('fechamento', fech).eq('empresa_eid', String(eid)).order('criado_em').order('id')); cache[fech] = cache[fech] || {}; cache[fech][String(eid)] = data || []; }
+      const st = estado(eid, fech), fim = !!st.termino && (!st.inicio || st.termino.criado_em >= st.inicio.criado_em);
+      if (!st.inicio || fim) return;
+      const emp = (S.emps() || []).find(e => String(e.eid) === String(eid)) || {};
+      const { error } = await _supaClient.from('timesheet_eventos').insert({ empresa_eid: String(eid), empresa_nome: emp.nome || null, fechamento: fech, tipo: 'termino', motivo: 'Balancete concluído', usuario: usuario() });
+      if (error) { toast('Término automático não gravou: ' + error.message, 'err'); return; }
+      toast('Término marcado (balancete concluído) ✓', 'ok'); delete cache[fech]; carregar(fech);
+    } catch (e) { console.warn('autoTermino', e); }
+  }
   async function marcar(eid, fech, tipo, anchor) {
     const emp = (S.emps() || []).find(e => String(e.eid) === String(eid)) || {};
     let motivo = null;
@@ -403,5 +415,5 @@
     if (error) { toast('Não consegui gravar: ' + error.message, 'err'); return; }
     toast('Nova escala salva ✓', 'ok'); JOR = null; await carregarJornada(); jornada(); desenhar();
   }
-  root.Timesheet = { cel, jornada, jornadaSalvar, marcar, abrir, mes: mudarMes, pessoa: p => { ST.pessoa = p; ST.abertos = {}; desenhar(); }, dia: d => { ST.abertos[d] = !ST.abertos[d]; desenhar(); }, filtrar, apagar, apagarLinha, desfazer, excel, pdf, tudo: v => { const D = ST.dados; ST.abertos = {}; if (v && D) for (let d = 1; d <= 31; d++) ST.abertos[d] = true; desenhar(); }, _tempo: tempo };
+  root.Timesheet = { cel, autoTermino, jornada, jornadaSalvar, marcar, abrir, mes: mudarMes, pessoa: p => { ST.pessoa = p; ST.abertos = {}; desenhar(); }, dia: d => { ST.abertos[d] = !ST.abertos[d]; desenhar(); }, filtrar, apagar, apagarLinha, desfazer, excel, pdf, tudo: v => { const D = ST.dados; ST.abertos = {}; if (v && D) for (let d = 1; d <= 31; d++) ST.abertos[d] = true; desenhar(); }, _tempo: tempo };
 })(window);
