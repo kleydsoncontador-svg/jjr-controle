@@ -1,6 +1,6 @@
 // TIMESHEET (pedido do usuário 07/12/2026).
 // Visão geral → coluna "Evolução" (Início | Pausa | Volta | Término) por empresa e mês de fechamento. Cada clique grava um evento
-// (tabela timesheet_eventos: hora do servidor + usuário). Pausa e volta pedem o motivo (padrão "Almoço" / "Volta do almoço").
+// (tabela timesheet_eventos: hora do servidor + usuário). Pausa e volta abrem, ao lado da empresa, uma lista de motivos padrão (opcional).
 // Módulo Timesheet: só o Kleydson abre — uma linha por responsável e, ao clicar, o mês dia a dia (setas para trocar o mês).
 (function (root) {
   const E = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -29,7 +29,37 @@
     return { ev, inicio: ult('inicio'), termino: ult('termino'), pausa: ult('pausa'), volta: ult('volta'), pausado: !!ultimo && ultimo.tipo === 'pausa' };
   }
   const info = (e, extra) => '<div style="font-size:10.5px;line-height:1.25;color:var(--slate)" title="' + E((e.usuario || '') + (e.motivo ? ' — ' + e.motivo : '')) + '">' + dhm(e.criado_em) + (extra ? '<br>' + E(extra) : '') + '</div>';
-  const btn = (eid, fech, tipo, txt, tit) => '<button class="btn bo bsm" style="padding:1px 6px;font-size:11px" title="' + tit + '" onclick="event.stopPropagation();Timesheet.marcar(\'' + E(eid) + '\',\'' + E(fech) + '\',\'' + tipo + '\')">' + txt + '</button>';
+  const btn = (eid, fech, tipo, txt, tit) => '<button class="btn bo bsm" style="padding:1px 6px;font-size:11px" title="' + tit + '" onclick="event.stopPropagation();Timesheet.marcar(\'' + E(eid) + '\',\'' + E(fech) + '\',\'' + tipo + '\',this)">' + txt + '</button>';
+  // motivos padrão (pedido do usuário 07/12/2026) — o motivo é opcional; registros antigos com texto livre continuam valendo
+  const MOT_PAUSA = ['Almoço', 'Certificado Digital', 'Atendimento ao Cliente', 'Serviços Externos', 'Apoio ao DP', 'Apoio ao Fiscal', 'Apoio à Legalização', 'Aguardando Escrita Fiscal', 'Aguardando Folha de Pagamento'];
+  const MOT_VOLTA = ['Escrita Fiscal Liberada', 'Folha Liberada'];
+  const SUGERE_VOLTA = { 'Aguardando Escrita Fiscal': 'Escrita Fiscal Liberada', 'Aguardando Folha de Pagamento': 'Folha Liberada' };
+  // lista de escolha ao lado da empresa (na própria linha). Resolve: texto do motivo, '' = sem motivo, null = cancelado
+  function escolherMotivo(anchor, tipo, nomeEmp, opcoes, sugestao) {
+    return new Promise(resolve => {
+      const velho = document.getElementById('tsMotivoPop'); if (velho) velho.remove();
+      const pop = document.createElement('div'); pop.id = 'tsMotivoPop';
+      pop.style.cssText = 'position:fixed;z-index:9500;background:var(--white);color:var(--ink);border:1px solid var(--border);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.22);padding:8px;min-width:230px;font-size:12.5px';
+      const cor = COR[tipo];
+      const item = (v, txt, estilo) => '<button type="button" data-v="' + E(v) + '" style="display:block;width:100%;text-align:left;padding:5px 9px;margin:1px 0;border:1px solid transparent;border-radius:5px;background:none;color:var(--ink);cursor:pointer;font-size:12.5px;' + (estilo || '') + '" onmouseover="this.style.background=\'var(--bg)\'" onmouseout="this.style.background=\'' + (estilo && estilo.includes('background') ? '' : 'none') + '\'">' + txt + '</button>';
+      pop.innerHTML = '<div style="font-weight:700;color:' + cor + ';margin:0 0 6px 2px">' + (tipo === 'pausa' ? '⏸ Motivo da pausa' : '▶ Motivo da volta') + ' <span style="color:var(--slate);font-weight:400">— ' + E(nomeEmp) + '</span></div>'
+        + opcoes.map(o => item(o, (o === sugestao ? '★ ' : '') + E(o), o === sugestao ? 'font-weight:700;border-color:' + cor : '')).join('')
+        + '<div style="border-top:1px solid var(--border);margin:6px 0 4px"></div>'
+        + item('', '<i>Sem motivo</i>', 'color:var(--slate)')
+        + '<div style="text-align:right;margin-top:4px"><button type="button" data-cancel="1" class="btn bo bsm" style="font-size:11px">Cancelar</button></div>';
+      document.body.appendChild(pop);
+      const r = anchor && anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { right: innerWidth / 2, left: innerWidth / 2, top: 100, bottom: 100 };
+      const w = pop.offsetWidth, h = pop.offsetHeight;
+      let x = r.right + 6; if (x + w > innerWidth - 8) x = Math.max(8, r.left - w - 6);
+      let y = r.top - 8; if (y + h > innerHeight - 8) y = Math.max(8, innerHeight - h - 8);
+      pop.style.left = x + 'px'; pop.style.top = y + 'px';
+      const fechar = v => { pop.remove(); document.removeEventListener('mousedown', fora, true); document.removeEventListener('keydown', tecla, true); resolve(v); };
+      const fora = ev => { if (!pop.contains(ev.target)) fechar(null); };
+      const tecla = ev => { if (ev.key === 'Escape') fechar(null); };
+      pop.addEventListener('click', ev => { ev.stopPropagation(); const b = ev.target.closest('button'); if (!b) return; if (b.dataset.cancel) fechar(null); else if (b.dataset.v != null) fechar(b.dataset.v); });
+      setTimeout(() => { document.addEventListener('mousedown', fora, true); document.addEventListener('keydown', tecla, true); }, 0);
+    });
+  }
   function cel(eid, fech, col) {
     const td = h => '<td onclick="event.stopPropagation()" style="text-align:center;padding:2px 1px;min-width:0;width:40px;font-size:10px">' + h + '</td>';
     if (!cache[fech]) { carregar(fech); return td(''); }
@@ -37,18 +67,19 @@
     if (col === 'inicio') return td(s.inicio ? info(s.inicio, s.inicio.usuario) : '<input type="checkbox" title="Marcar o início do fechamento" onclick="event.stopPropagation();this.checked=false;Timesheet.marcar(\'' + E(eid) + '\',\'' + E(fech) + '\',\'inicio\')">');
     if (col === 'pausa') {
       if (s.pausado) return td('<div style="color:#d97706;font-weight:700;font-size:11px">⏸ ' + E(s.pausa.motivo || '') + '</div>' + info(s.pausa));
-      return td((s.inicio && !fim ? btn(eid, fech, 'pausa', '⏸', 'Pausar (informe o motivo)') : '') + (s.pausa ? info(s.pausa, s.pausa.motivo) : ''));
+      return td((s.inicio && !fim ? btn(eid, fech, 'pausa', '⏸', 'Pausar (escolha o motivo, opcional)') : '') + (s.pausa ? info(s.pausa, s.pausa.motivo) : ''));
     }
     if (col === 'volta') return td((s.pausado ? btn(eid, fech, 'volta', '▶', 'Voltar ao trabalho') : '') + (s.volta && !s.pausado ? info(s.volta, s.volta.motivo) : ''));
     return td(fim ? info(s.termino, s.termino.usuario) : (s.inicio && !s.pausado ? '<input type="checkbox" title="Marcar o término do fechamento" onclick="event.stopPropagation();this.checked=false;Timesheet.marcar(\'' + E(eid) + '\',\'' + E(fech) + '\',\'termino\')">' : ''));
   }
-  async function marcar(eid, fech, tipo) {
+  async function marcar(eid, fech, tipo, anchor) {
     const emp = (S.emps() || []).find(e => String(e.eid) === String(eid)) || {};
     let motivo = null;
     if (tipo === 'pausa' || tipo === 'volta') {
-      motivo = prompt(tipo === 'pausa' ? 'Motivo da pausa (' + (emp.nome || eid) + '):' : 'Volta — comentário:', tipo === 'pausa' ? 'Almoço' : 'Volta do almoço');
-      if (motivo == null) return; motivo = motivo.trim();
-      if (!motivo) { toast('Escreva o motivo.', 'err'); return; }
+      const p = estado(eid, fech).pausa, sug = tipo === 'volta' && p ? SUGERE_VOLTA[p.motivo] : null;
+      const esc = await escolherMotivo(anchor, tipo, emp.nome || eid, tipo === 'pausa' ? MOT_PAUSA : MOT_VOLTA, sug);
+      if (esc == null) return;
+      motivo = esc.trim() || null;
     } else if (!confirm(ROT[tipo] + ' do fechamento ' + fech.slice(5) + '/' + fech.slice(0, 4) + ' de ' + (emp.nome || eid) + ' agora?')) return;
     const { error } = await _supaClient.from('timesheet_eventos').insert({ empresa_eid: String(eid), empresa_nome: emp.nome || null, fechamento: fech, tipo, motivo, usuario: usuario() });
     if (error) { toast('Não consegui gravar: ' + error.message, 'err'); return; }
