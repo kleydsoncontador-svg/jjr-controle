@@ -66,5 +66,54 @@
     S.s(chave(ano, eid), d);
     render(document.getElementById('lucContent'));
   }
-  root.LucProlabore = { render, salvar };
+
+  /* Trava Anual (pedido 08/12/2026): por sócio, mês a mês, pró-labore + lucro creditado e o acumulado desde janeiro.
+     Limite de R$ 600.000,00 no ano (art. 16-A da Lei 9.250/1995, Lei 15.270/2025). Só leitura. */
+  const LIMITE = 600000;
+  const BASE_LEGAL = '<div style="margin-top:14px;border:1px solid var(--border);border-radius:var(--r2);padding:12px 14px;font-size:12px;line-height:1.55;color:var(--ink)">'
+    + '<div style="font-weight:700;color:var(--teal);margin-bottom:6px">Base legal (resumo)</div>'
+    + '<p style="margin:0 0 8px"><b>Trava mensal: art. 6º-A da Lei 9.250/1995</b>, incluído pela Lei 15.270/2025. Quando a mesma empresa paga, credita, emprega ou entrega a uma mesma pessoa física lucros e dividendos acima de <b>R$ 50.000,00 no mês</b>, há retenção de <b>10% de IR na fonte sobre o valor total</b> do mês. O pró-labore não entra nessa soma mensal.</p>'
+    + '<p style="margin:0 0 8px"><b>Trava anual: art. 16-A da Lei 9.250/1995</b>, incluído pela Lei 15.270/2025. Tributação mínima para quem tem renda total no ano acima de <b>R$ 600.000,00</b>. Entram na soma pró-labore, lucros e dividendos, salários, aluguéis e a maior parte das outras rendas. A alíquota é <b>(renda ÷ 60.000) − 10</b>, em %, sobre a renda total, até chegar a <b>10% em R$ 1.200.000,00</b>. Do valor apurado se abate o IR já pago ou retido no ano, inclusive os 10% do art. 6º-A. O acerto é feito na declaração do ano seguinte.</p>'
+    + '<p style="margin:0 0 8px"><b>O que fica fora da soma anual: § 1º do art. 16-A.</b> Por exemplo, poupança, LCI/LCA, herança e doação.</p>'
+    + '<p style="margin:0 0 8px"><b>Redutor: art. 16-B da Lei 9.250/1995.</b> Se a carga da empresa (IRPJ/CSLL) somada à do sócio passar do limite legal (em regra 34%), o excesso pode ser abatido.</p>'
+    + '<p style="margin:0 0 8px"><b>Isenção dos lucros: art. 10 da Lei 9.249/1995</b>, observadas as regras acima.</p>'
+    + '<p style="margin:0"><b>Impedimento: art. 32 da Lei 4.357/1964.</b> A empresa não pode distribuir lucros enquanto tiver débito federal não garantido.</p></div>';
+  async function trava(el) {
+    const ano = lucCurrentAno || '2026', n = ++pedido;
+    const busca = ((document.getElementById('lucBusca') || {}).value || '').toLowerCase().trim();
+    el.innerHTML = '<div style="color:var(--slate);font-size:13px">Carregando trava anual…</div>';
+    let linhas = [];
+    try { linhas = await folha(ano); } catch (e) { }
+    if (n !== pedido || lucCurrentSub !== 'lucTrava') return;
+    const emps = lucEmps().filter(e => (!busca || (e.nome || '').toLowerCase().includes(busca) || (e.cnpj || '').includes(busca)) && (!e.entrada || e.entrada.substring(0, 4) <= ano) && lucSocGet(e.eid).length);
+    const th = 'padding:7px 10px;font-size:11px;font-weight:700;white-space:nowrap;background:var(--ink2);color:#fff;text-align:right';
+    const td = 'padding:4px 10px;text-align:right;font-family:var(--mono);white-space:nowrap';
+    let h = '<div style="color:var(--ink)"><div style="font-weight:700;font-size:14px;color:var(--teal);margin-bottom:4px">Trava Anual / ' + ano + '</div>'
+      + '<div style="font-size:12px;color:var(--slate);margin-bottom:12px">Para cada sócio: <b>pró-labore</b> e <b>lucro creditado</b> de cada mês, e o <b>acumulado desde janeiro</b> (acumulado do mês anterior + o mês). Se o total do ano passar de <b>R$ 600.000,00</b>, há IR mínimo na declaração (em vermelho). Só leitura.</div>';
+    emps.forEach(e => {
+      const eid = e.eid, d = dados(ano, eid);
+      h += '<div style="border:1px solid var(--border);border-radius:var(--r2);margin-bottom:10px;overflow:hidden"><div style="padding:8px 14px;background:var(--bg);font-weight:600;font-size:13px"><span class="idtag" style="margin-right:8px">' + eid + '</span>' + esc(e.nome) + '</div>';
+      lucSocGet(eid).filter(s => !/tesouraria/i.test(String(s.nome || ''))).forEach(s => {
+        let acPro = 0, acLuc = 0;
+        h += '<div style="padding:6px 14px;font-weight:600;font-size:12.5px;border-top:1px solid var(--border)">' + esc(s.nome) + '</div>'
+          + '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th style="' + th + ';text-align:left">Mês</th><th style="' + th + ';text-align:left">Item</th><th style="' + th + '">No mês</th><th style="' + th + '">Acumulado do início</th><th style="' + th + '">Falta para R$ 600 mil</th></tr></thead><tbody>';
+        MM.forEach((m, i) => {
+          let pro = d[s.id] && d[s.id][m];
+          if (pro === undefined && usaFolha(ano, m)) { const x = daFolha(linhas, eid, s, ano, m); if (x !== null) pro = x; }
+          pro = Number(pro) || 0;
+          const luc = Math.round((Number(lucCalcCreditoEfetivo(eid, ano, m, s.id)) || 0) * 100) / 100;
+          acPro += pro; acLuc += luc;
+          const tot = acPro + acLuc, falta = LIMITE - tot, cor = tot > LIMITE ? 'var(--red)' : 'var(--ink)';
+          const bg = i % 2 ? 'var(--bg)' : 'var(--white)';
+          h += '<tr style="background:' + bg + '"><td style="padding:4px 10px;font-weight:600' + (tot > LIMITE ? ';background:#fde68a;color:#78350f' : '') + '" rowspan="3" title="' + (tot > LIMITE ? 'Acumulado passou de R$ 600 mil' : '') + '">' + LUC_MESES_FULL[i] + '</td><td style="padding:4px 10px">Pró-labore</td><td style="' + td + '">' + lucFmtBRL(pro) + '</td><td style="' + td + '">' + lucFmtBRL(acPro) + '</td><td style="' + td + '"></td></tr>'
+            + '<tr style="background:' + bg + '"><td style="padding:4px 10px">Lucro creditado</td><td style="' + td + '">' + lucFmtBRL(luc) + '</td><td style="' + td + '">' + lucFmtBRL(acLuc) + '</td><td style="' + td + '"></td></tr>'
+            + '<tr style="background:' + bg + ';border-bottom:2px solid var(--border)"><td style="padding:4px 10px;font-weight:700">Total</td><td style="' + td + ';font-weight:700">' + lucFmtBRL(pro + luc) + '</td><td style="' + td + ';font-weight:700;color:' + cor + '">' + lucFmtBRL(tot) + '</td><td style="' + td + ';font-weight:700;color:' + cor + '">' + (falta >= 0 ? lucFmtBRL(falta) : 'passou ' + lucFmtBRL(-falta)) + '</td></tr>';
+        });
+        h += '</tbody></table></div>';
+      });
+      h += '</div>';
+    });
+    el.innerHTML = h + (emps.length ? '' : '<div style="font-size:13px;color:var(--slate)">Nenhuma empresa com sócio cadastrado no Percentual de Participação.</div>') + BASE_LEGAL + '</div>';
+  }
+  root.LucProlabore = { render, salvar, trava };
 })(window);
