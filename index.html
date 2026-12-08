@@ -58420,6 +58420,39 @@ function _aplicautmaisRepararLinha(rg){
   const x=sol[0], de=rg[x.i]; rg[x.i]=x.v; return {i:x.i,de,para:x.v};
 }
 const _APLICAUTMAIS_NOMES=['Valor Principal Resgatado','Valor Bruto Resgatado','IOF Retido','IRRF Retido','Valor Líquido Resgatado','Rendimento Pago (Bruto)','Rendimento Pago (Líquido)'];
+// Pedido do usuário 08/12/2026 (MRS out/2026, "aprenda a ler por inteiro"): linhas de resgate com contagem de números
+// ambígua (OCR juntou/partiu um valor) eram DESCARTADAS em silêncio — 02/10, 13/10 e 19/10 sumiram. Agora toda linha de
+// data cujo PRINCIPAL da posição caiu em relação ao dia anterior (sem resgate lido) é recuperada: Principal = queda do
+// principal da posição (+ aplicação do dia); Bruto/Líquido = os números da linha que batem com esse principal; IOF/IRRF =
+// os pequenos que fecham Bruto − IOF − IRRF = Líquido. Se ainda não fechar, entra mesmo assim e avisa.
+function _aplicautmaisRecuperarResgates(linhasNumeros,linhas,avisos){
+  const datasComResg=new Set(linhas.filter(l=>l.Historico==='Resgate').map(l=>l.Data));
+  const datasComAplic=new Set(linhas.filter(l=>l.Historico==='Aplicação').map(l=>l.Data));
+  let prevPrinc=null;
+  const r2=v=>Math.round(v*100)/100;
+  linhasNumeros.forEach(L=>{
+    if(L.ehAcum||!L.data||L.numeros.length<5) return;
+    const nn=L.numeros.length, posicao=L.numeros.slice(nn-5), ex=L.numeros.slice(0,nn-5), princ=posicao[0];
+    if(prevPrinc!=null&&!datasComResg.has(L.data)){
+      let aplic=0;
+      if(!datasComAplic.has(L.data)&&ex.length&&ex[0]>0&&r2(princ-prevPrinc-ex[0])>=-0.01&&ex.length===1) aplic=ex[0];
+      const queda=r2(prevPrinc+aplic-princ);
+      if(queda>0.01){
+        const cand=ex.filter(v=>v>=queda-0.01&&v<=queda*1.02+1).sort((a,b)=>a-b);
+        let bruto=cand.length?cand[cand.length-1]:queda, liq=cand.length>1?cand[cand.length-2]:bruto;
+        if(liq>bruto){ const t=liq; liq=bruto; bruto=t; }
+        const peq=ex.filter(v=>v<Math.max(1,queda*0.05));
+        let iof=0, irrf=r2(bruto-liq);
+        for(let i=0;i<peq.length;i++) for(let j=i+1;j<peq.length;j++) if(Math.abs(r2(bruto-peq[i]-peq[j])-liq)<=0.01){ iof=peq[i]; irrf=peq[j]; }
+        linhas.push({ Data:L.data, Principal:queda, Bruto:bruto, IOF:iof, IRRF:irrf, Liquido:liq, Historico:'Resgate' });
+        datasComResg.add(L.data);
+        avisos.push('Linha '+L.data+': resgate recuperado pela queda do saldo principal (R$ '+queda.toFixed(2).replace('.',',')+') — confira Bruto/Líquido/IRRF com o PDF.');
+      }
+    }
+    prevPrinc=princ;
+  });
+  linhas.sort((a,b)=>a.Data.split('/').reverse().join('').localeCompare(b.Data.split('/').reverse().join('')));
+}
 async function _lancctbAplicParseItauAutMaisOcrDet(file){
   const buf=await file.arrayBuffer();
   const pdf=await pdfjsLib.getDocument({data:buf}).promise;
@@ -58526,6 +58559,7 @@ async function _lancctbAplicParseItauAutMaisOcrDet(file){
     }
     // outras contagens (2-6, 9+): linha ambígua — não arrisca gravar errado.
   });
+  _aplicautmaisRecuperarResgates(linhasNumeros,linhas,avisosOcr);
   if(!linhas.length) return null;
 
   // Conferência matemática (nunca bloqueia, só avisa no console) — pedido
@@ -58606,6 +58640,7 @@ async function _lancctbAplicParseItauAutMaisNativoDet(file){
       linhas.push({ Data:L.data, Principal:extras[0], Bruto:null, IOF:null, IRRF:null, Liquido:null, Historico:'Aplicação' });
     }
   });
+  const avisosNat=[]; _aplicautmaisRecuperarResgates(linhasNumeros,linhas,avisosNat); if(avisosNat.length) console.warn(avisosNat.join(' | '));
   if(!linhas.length) return null;
 
   resgatesParaConferir.forEach(r=>{
