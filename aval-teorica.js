@@ -324,53 +324,99 @@
   })));
 
   // ───────────────────────── TELA ─────────────────────────
-  const T = { nivel: '', prova: -1, pessoa: '', resp: [], fim: false, hist: null };
-  function ov() { return (typeof AvalEquipe !== 'undefined' && document.getElementById('aeModal')) || (function () { const o = document.createElement('div'); o.id = 'aeModal'; o.style.cssText = 'position:fixed;inset:0;background:var(--white);color:var(--ink);z-index:8990;overflow:auto'; document.body.appendChild(o); return o; })(); }
+  // modo 'admin' (Avaliação de Equipe) ou 'colab' (botão 📚 Minhas provas no topo, para cada colaborador ver/fazer as provas enviadas a ele)
+  const T = { modo: 'admin', nivel: '', prova: -1, pessoa: '', resp: [], fim: false, hist: null, rowId: null, ver: false };
+  const ehAdmin = () => typeof _ehKleydson === 'function' && typeof currentUser !== 'undefined' && _ehKleydson(currentUser);
+  const meuEmail = () => String((typeof currentUser !== 'undefined' && currentUser && currentUser.login) || '').toLowerCase();
+  function ov() { let o = document.getElementById('aeModal'); if (!o) { o = document.createElement('div'); o.id = 'aeModal'; o.style.cssText = 'position:fixed;inset:0;background:var(--white);color:var(--ink);z-index:8990;overflow:auto'; document.body.appendChild(o); } return o; }
+  function fechar() { const o = document.getElementById('aeModal'); if (o) o.remove(); atualizarBotao(); }
   const pessoas = () => [...new Set([...(typeof getResps === 'function' ? getResps() : [])].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  const cab = (titulo, voltar) => '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px"><button class="btn bo" onclick="' + voltar + '">‹ Voltar</button><b style="font-size:20px">' + titulo + '</b><span style="margin-left:auto"><button class="btn bo" onclick="AvalEquipe.fechar()">✕ Fechar</button></span></div>';
-  async function carregarHist() { const r = await _supaClient.from('avaliacoes_teoricas').select('*').order('criado_em', { ascending: false }).limit(500); T.hist = r.data || []; }
+  const emailDe = p => { try { const r = (typeof _responsaveis !== 'undefined' ? _responsaveis : []).find(x => x.nome === p); return r && r.email ? String(r.email).toLowerCase() : ''; } catch (e) { return ''; } };
+  const pctTxt = r => r.total ? r.acertos + '/' + r.total + ' (' + Math.round(r.acertos * 100 / r.total) + '%)' : '';
+  const cab = (titulo, voltar) => '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px"><button class="btn bo" onclick="' + voltar + '">‹ Voltar</button><b style="font-size:20px">' + titulo + '</b><span style="margin-left:auto"><button class="btn bo" onclick="AvalTeorica.fechar()">✕ Fechar</button></span></div>';
+  async function carregarHist() {
+    let q = _supaClient.from('avaliacoes_teoricas').select('*').order('criado_em', { ascending: false }).limit(1000);
+    if (T.modo === 'colab') q = q.eq('pessoa_email', meuEmail());
+    const r = await q; T.hist = r.data || [];
+  }
+  function tabelaHist(lista, comPessoa) {
+    if (!lista.length) return '<div style="color:var(--slate);font-size:13px;margin-top:8px">' + (T.modo === 'colab' ? 'Nenhuma prova enviada para você ainda.' : 'Nenhuma prova ainda.') + '</div>';
+    return '<table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:8px"><tr style="text-align:left;color:var(--slate)"><th style="padding:6px">Enviada em</th>' + (comPessoa ? '<th style="padding:6px">Colaborador</th>' : '') + '<th style="padding:6px">Nível</th><th style="padding:6px">Prova</th><th style="padding:6px">Situação</th><th style="padding:6px">Resultado</th><th></th></tr>'
+      + lista.map(r => { const ok = r.status !== 'pendente', pct = ok && r.total ? Math.round(r.acertos * 100 / r.total) : 0;
+        const acao = ok ? '<button class="btn bo bsm" onclick="AvalTeorica.verRow(' + r.id + ')">Ver resultado</button>' : (T.modo === 'colab' ? '<button class="btn bp bsm" onclick="AvalTeorica.fazerRow(' + r.id + ')">Fazer a prova</button>' : '<button class="btn bo bsm" style="color:#dc2626;border-color:#dc2626" onclick="AvalTeorica.cancelarRow(' + r.id + ')">Cancelar envio</button>');
+        return '<tr style="border-top:1px solid var(--border)"><td style="padding:6px">' + new Date(r.criado_em).toLocaleString('pt-BR') + '</td>' + (comPessoa ? '<td style="padding:6px">' + E(r.pessoa) + '</td>' : '') + '<td style="padding:6px">' + E(NIVEIS[r.nivel] || r.nivel) + '</td><td style="padding:6px">Avaliação ' + r.prova + '</td><td style="padding:6px">' + (ok ? 'Concluída' + (r.concluido_em ? ' em ' + new Date(r.concluido_em).toLocaleDateString('pt-BR') : '') : '<span style="color:#d97706;font-weight:700">Aguardando</span>') + '</td><td style="padding:6px;font-weight:700;color:' + (pct >= 70 ? '#15803d' : '#b91c1c') + '">' + (ok ? pctTxt(r) : '') + '</td><td style="padding:6px">' + acao + '</td></tr>'; }).join('') + '</table>';
+  }
   async function desenhar() {
     const o = ov();
+    if (T.modo === 'colab' && T.prova < 0) {
+      if (!T.hist) { o.innerHTML = '<div style="padding:30px 48px;color:var(--slate)">⏳ Carregando…</div>'; try { await carregarHist(); } catch (e) { T.hist = []; } }
+      o.innerHTML = '<div style="padding:22px 48px">' + cab('📚 Minhas provas', 'AvalTeorica.fechar()') + tabelaHist(T.hist, false) + '</div>'; return;
+    }
     if (!T.nivel) {
       if (!T.hist) { try { await carregarHist(); } catch (e) { T.hist = []; } }
       const card = (k, d) => '<div onclick="AvalTeorica.nivel(\'' + k + '\')" style="cursor:pointer;border:1px solid var(--border);border-radius:12px;padding:20px;width:260px;background:var(--bg)"><div style="font-weight:700;font-size:16px;margin-bottom:4px">' + NIVEIS[k] + '</div><div style="font-size:13px;color:var(--slate)">' + d + '</div><div style="font-size:12px;margin-top:8px">10 provas · 8 questões cada</div></div>';
-      let h = '<div style="padding:22px 48px">' + cab('📚 Avaliações teóricas', 'AvalEquipe.ir(\'inicio\')')
+      // acompanhamento por colaborador: média e última nota
+      const porP = {}; (T.hist || []).forEach(r => { (porP[r.pessoa] = porP[r.pessoa] || []).push(r); });
+      const resumo = Object.keys(porP).sort((a, b) => a.localeCompare(b, 'pt-BR')).map(p => { const c = porP[p].filter(r => r.status !== 'pendente' && r.total), ac = c.reduce((a, r) => a + r.acertos, 0), tt = c.reduce((a, r) => a + r.total, 0), pend = porP[p].length - c.length;
+        return '<div onclick="AvalTeorica.filtro(' + J(p) + ')" style="cursor:pointer;border:1px solid ' + (T.pessoa === p ? '#14b8a6' : 'var(--border)') + ';border-radius:10px;padding:10px 14px;background:var(--bg);min-width:170px"><b>' + E(p) + '</b><div style="font-size:12px;color:var(--slate)">' + c.length + ' feita(s)' + (pend ? ' · ' + pend + ' aguardando' : '') + '</div><div style="font-size:15px;font-weight:700;color:' + (tt && ac * 100 / tt >= 70 ? '#15803d' : '#b91c1c') + '">' + (tt ? ac + '/' + tt + ' (' + Math.round(ac * 100 / tt) + '%)' : '—') + '</div></div>'; }).join('');
+      const lista = (T.hist || []).filter(r => !T.pessoa || r.pessoa === T.pessoa);
+      o.innerHTML = '<div style="padding:22px 48px">' + cab('📚 Avaliações teóricas', 'AvalEquipe.ir(\'inicio\')')
         + '<div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:26px">' + card('auxiliar', 'Lançamentos, conciliação, distribuição de lucros, rotina do site. Sem tributos.') + card('assistente', 'Regimes, retenções, notas, folha, obrigações e noções da reforma.') + card('analista', 'Lucro Real, CPCs, DFC, reforma tributária, dividendos 2026 e LC 224.') + '</div>'
-        + '<b style="font-size:15px">Resultados</b>';
-      h += (T.hist || []).length ? '<table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:8px"><tr style="text-align:left;color:var(--slate)"><th style="padding:6px">Data</th><th style="padding:6px">Pessoa</th><th style="padding:6px">Nível</th><th style="padding:6px">Prova</th><th style="padding:6px">Acertos</th></tr>'
-        + T.hist.map(r => { const pct = Math.round(r.acertos * 100 / (r.total || 1)); return '<tr style="border-top:1px solid var(--border)"><td style="padding:6px">' + new Date(r.criado_em).toLocaleString('pt-BR') + '</td><td style="padding:6px">' + E(r.pessoa) + '</td><td style="padding:6px">' + E(NIVEIS[r.nivel] || r.nivel) + '</td><td style="padding:6px">Avaliação ' + r.prova + '</td><td style="padding:6px;font-weight:700;color:' + (pct >= 70 ? '#15803d' : '#b91c1c') + '">' + r.acertos + '/' + r.total + ' (' + pct + '%)</td></tr>'; }).join('') + '</table>'
-        : '<div style="color:var(--slate);font-size:13px;margin-top:8px">Nenhuma prova feita ainda.</div>';
-      o.innerHTML = h + '</div>'; return;
+        + '<b style="font-size:15px">Acompanhamento por colaborador</b>' + (T.pessoa ? ' <button class="btn bo bsm" onclick="AvalTeorica.filtro(\'\')">Mostrar todos</button>' : '')
+        + '<div style="display:flex;gap:10px;flex-wrap:wrap;margin:8px 0 20px">' + (resumo || '<span style="color:var(--slate);font-size:13px">Nenhuma prova ainda.</span>') + '</div>'
+        + '<b style="font-size:15px">Provas' + (T.pessoa ? ' de ' + E(T.pessoa) : '') + '</b>' + tabelaHist(lista, true) + '</div>';
+      return;
     }
     if (T.prova < 0) {
       const lst = B[T.nivel].map((q, i) => '<div onclick="AvalTeorica.prova(' + i + ')" style="cursor:pointer;border:1px solid var(--border);border-radius:10px;padding:14px 18px;width:180px;background:var(--bg)"><b>Avaliação ' + (i + 1) + '</b><div style="font-size:12px;color:var(--slate);margin-top:4px">' + q.length + ' questões</div></div>').join('');
-      o.innerHTML = '<div style="padding:22px 48px">' + cab('📚 ' + NIVEIS[T.nivel], 'AvalTeorica.nivel(\'\')') + '<div style="display:flex;gap:14px;flex-wrap:wrap">' + lst + '</div></div>'; return;
+      o.innerHTML = '<div style="padding:22px 48px">' + cab('📚 ' + NIVEIS[T.nivel], 'AvalTeorica.nivel(\'\')') + '<div style="font-size:13px;color:var(--slate);margin-bottom:12px">Abra uma prova para ver as questões, enviar ao colaborador ou gerar o PDF.</div><div style="display:flex;gap:14px;flex-wrap:wrap">' + lst + '</div></div>'; return;
     }
     const Q = B[T.nivel][T.prova], tit = NIVEIS[T.nivel] + ' — Avaliação ' + (T.prova + 1);
-    let h = '<div style="padding:22px 48px;max-width:980px">' + cab('📚 ' + E(tit), 'AvalTeorica.prova(-1)')
-      + '<div style="display:flex;gap:10px;align-items:center;margin-bottom:16px;flex-wrap:wrap"><label style="font-size:13px">Colaborador:</label><select id="avtPessoa" onchange="AvalTeorica.setPessoa(this.value)" ' + (T.fim ? 'disabled' : '') + ' style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--ink)"><option value="">— escolha —</option>' + pessoas().map(p => '<option' + (p === T.pessoa ? ' selected' : '') + '>' + E(p) + '</option>').join('') + '</select>'
-      + '<button class="btn bsm" style="background:#dc2626;color:#fff;border-color:#dc2626" onclick="AvalTeorica.pdf(' + (T.fim ? 'true' : 'false') + ')" title="' + (T.fim ? 'Prova com gabarito comentado' : 'Prova em branco para aplicar no papel') + '">PDF</button></div>';
-    let acertos = 0;
+    const voltar = T.rowId ? (T.modo === 'colab' ? 'AvalTeorica.minhas()' : 'AvalTeorica.nivel(\'\')') : 'AvalTeorica.prova(-1)';
+    let h = '<div style="padding:22px 48px;max-width:980px">' + cab('📚 ' + E(tit) + (T.rowId && T.pessoa ? ' · ' + E(T.pessoa) : ''), voltar) + '<div style="display:flex;gap:10px;align-items:center;margin-bottom:16px;flex-wrap:wrap">';
+    if (T.modo === 'admin' && !T.rowId) h += '<label style="font-size:13px">Colaborador:</label><select onchange="AvalTeorica.setPessoa(this.value)" style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--ink)"><option value="">— escolha —</option>' + pessoas().map(p => '<option' + (p === T.pessoa ? ' selected' : '') + '>' + E(p) + '</option>').join('') + '</select><button class="btn bp" onclick="AvalTeorica.enviar()" title="O colaborador vê a prova no botão 📚 Minhas provas, no topo do site">📤 Enviar ao colaborador</button>';
+    if (T.modo === 'admin') h += '<button class="btn bsm" style="background:#dc2626;color:#fff;border-color:#dc2626" onclick="AvalTeorica.pdf(' + (T.fim ? 'true' : 'false') + ')" title="' + (T.fim ? 'Prova com gabarito comentado' : 'Prova em branco para aplicar no papel') + '">PDF</button>';
+    h += '</div>';
+    let acertos = 0; const mostra = T.fim || (T.modo === 'admin' && !T.rowId);
     Q.forEach((q, i) => {
-      const r = T.resp[i];
-      if (T.fim && r === q[2]) acertos++;
+      const r = T.resp[i]; if (T.fim && r === q[2]) acertos++;
+      const resp = T.modo === 'colab' && !T.fim;
       h += '<div style="border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin-bottom:12px;background:var(--bg)"><div style="font-weight:700;margin-bottom:8px">' + (i + 1) + '. ' + E(q[0]) + '</div>'
-        + q[1].map((a, j) => { let cor = ''; if (T.fim) cor = j === q[2] ? 'color:#15803d;font-weight:700' : (j === r ? 'color:#b91c1c;text-decoration:line-through' : ''); return '<label style="display:block;padding:3px 0;cursor:' + (T.fim ? 'default' : 'pointer') + ';' + cor + '"><input type="radio" name="avt' + i + '" ' + (r === j ? 'checked' : '') + ' ' + (T.fim ? 'disabled' : '') + ' onchange="AvalTeorica.resp(' + i + ',' + j + ')"> ' + 'abcd'[j] + ') ' + E(a) + '</label>'; }).join('')
+        + q[1].map((a, j) => { let cor = ''; if (T.fim) cor = j === q[2] ? 'color:#15803d;font-weight:700' : (j === r ? 'color:#b91c1c;text-decoration:line-through' : ''); return '<label style="display:block;padding:3px 0;cursor:' + (resp ? 'pointer' : 'default') + ';' + cor + '"><input type="radio" name="avt' + i + '" ' + (r === j ? 'checked' : '') + ' ' + (resp ? '' : 'disabled') + ' onchange="AvalTeorica.resp(' + i + ',' + j + ')"> ' + 'abcd'[j] + ') ' + E(a) + '</label>'; }).join('')
         + (T.fim ? '<div style="font-size:12.5px;margin-top:6px;color:var(--slate)">' + (r === q[2] ? '✅ ' : '❌ ') + E(q[3]) + '</div>' : '') + '</div>';
+      void mostra;
     });
-    h += T.fim ? '<div style="font-size:16px;font-weight:700;margin:10px 0">Resultado: ' + acertos + ' de ' + Q.length + ' (' + Math.round(acertos * 100 / Q.length) + '%)</div><button class="btn bo" onclick="AvalTeorica.prova(' + T.prova + ')">Refazer</button>'
-      : '<button class="btn bp" onclick="AvalTeorica.finalizar()">Finalizar e corrigir</button>';
+    if (T.fim) h += '<div style="font-size:16px;font-weight:700;margin:10px 0">Resultado: ' + acertos + ' de ' + Q.length + ' acertos (' + Math.round(acertos * 100 / Q.length) + '%)</div>';
+    else if (T.modo === 'colab') h += '<button class="btn bp" onclick="AvalTeorica.concluir()">Salvar e concluir</button>';
     o.innerHTML = h + '</div>';
   }
-  async function finalizar() {
-    const Q = B[T.nivel][T.prova];
+  async function enviar() {
+    if (!ehAdmin()) return;
     if (!T.pessoa) { toast('Escolha o colaborador.', 'err'); return; }
+    const em = emailDe(T.pessoa); if (!em) { toast(T.pessoa + ' não tem e-mail no cadastro de colaboradores (é o e-mail de login dele).', 'err'); return; }
+    const { data, error } = await _supaClient.from('avaliacoes_teoricas').insert({ pessoa: T.pessoa, pessoa_email: em, nivel: T.nivel, prova: T.prova + 1, status: 'pendente', autor: (currentUser && currentUser.nome) || '' }).select('id');
+    if (error || !data || !data.length) { toast('Não consegui enviar: ' + ((error && error.message) || 'sem confirmação'), 'err'); return; }
+    T.hist = null; toast('Prova enviada para ' + T.pessoa + ' ✓', 'ok');
+  }
+  async function abrirRow(id, fazer) {
+    if (!T.hist) await carregarHist();
+    const r = (T.hist || []).find(x => x.id === id); if (!r) { toast('Prova não encontrada.', 'err'); return; }
+    T.nivel = r.nivel; T.prova = r.prova - 1; T.rowId = id; T.pessoa = r.pessoa; T.resp = fazer ? [] : (r.respostas || []); T.fim = !fazer; desenhar();
+  }
+  async function concluir() {
+    const Q = B[T.nivel][T.prova];
     const falta = Q.findIndex((q, i) => T.resp[i] == null); if (falta >= 0) { toast('Falta responder a questão ' + (falta + 1) + '.', 'err'); return; }
+    if (!confirm('Concluir a prova? Depois de salvar não dá para mudar as respostas.')) return;
     const acertos = Q.filter((q, i) => T.resp[i] === q[2]).length;
-    const autor = (typeof currentUser !== 'undefined' && currentUser && currentUser.nome) || '';
-    const { data, error } = await _supaClient.from('avaliacoes_teoricas').insert({ pessoa: T.pessoa, nivel: T.nivel, prova: T.prova + 1, acertos, total: Q.length, respostas: T.resp, autor }).select('id');
-    if (error || !data || !data.length) { toast('Não consegui gravar o resultado: ' + ((error && error.message) || 'sem confirmação'), 'err'); return; }
-    T.fim = true; T.hist = null; toast('Resultado salvo ✓', 'ok'); desenhar();
+    const { data, error } = await _supaClient.from('avaliacoes_teoricas').update({ respostas: T.resp, acertos, total: Q.length, status: 'concluida', concluido_em: new Date().toISOString() }).eq('id', T.rowId).eq('status', 'pendente').select('id');
+    if (error || !data || !data.length) { toast('Não consegui salvar: ' + ((error && error.message) || 'a prova já tinha sido concluída'), 'err'); return; }
+    T.fim = true; T.hist = null; toast('Prova concluída ✓ ' + acertos + ' de ' + Q.length, 'ok'); desenhar(); atualizarBotao();
+  }
+  async function cancelarRow(id) {
+    if (!confirm('Cancelar o envio desta prova (ela ainda não foi feita)?')) return;
+    const { error } = await _supaClient.from('avaliacoes_teoricas').delete().eq('id', id).eq('status', 'pendente');
+    if (error) { toast('Erro: ' + error.message, 'err'); return; }
+    T.hist = null; desenhar();
   }
   function pdf(comGabarito) {
     const Q = B[T.nivel][T.prova], tit = 'Avaliação teórica — ' + NIVEIS[T.nivel] + ' — Avaliação ' + (T.prova + 1);
@@ -380,12 +426,29 @@
       + (comGabarito ? '' : '<div class="l">Nome:</div><div class="l" style="width:30%">Data:</div>') + corpo + '<script>window.onload=function(){window.print()}<\/script></body></html>');
     w.document.close();
   }
+  // botão "📚 Minhas provas" no topo, para quem tem prova enviada (colaborador); mostra quantas estão aguardando
+  async function atualizarBotao() {
+    try {
+      if (typeof _supaClient === 'undefined' || !_supaClient || typeof currentUser === 'undefined' || !currentUser || !meuEmail()) return;
+      const { data } = await _supaClient.from('avaliacoes_teoricas').select('id,status').eq('pessoa_email', meuEmail());
+      let b = document.getElementById('hdrProvas');
+      if (!data || !data.length) { if (b) b.remove(); return; }
+      const pend = data.filter(x => x.status === 'pendente').length;
+      if (!b) { const logo = document.querySelector('header .logo'); if (!logo) return; b = document.createElement('button'); b.id = 'hdrProvas'; b.className = 'btn bsm'; b.onclick = () => root.AvalTeorica.minhas(); logo.parentNode.insertBefore(b, logo); }
+      b.style.cssText = 'margin-right:10px;font-size:11.5px;padding:4px 10px;white-space:nowrap;' + (pend ? 'background:#d97706;color:#fff;border-color:#d97706' : '');
+      b.textContent = '📚 Minhas provas' + (pend ? ' (' + pend + ')' : '');
+    } catch (e) { /* informativo */ }
+  }
+  setTimeout(atualizarBotao, 4000); setInterval(atualizarBotao, 60000);
   root.AvalTeorica = {
-    abrir: () => { T.nivel = ''; T.prova = -1; T.hist = null; desenhar(); },
-    nivel: k => { T.nivel = k; T.prova = -1; desenhar(); },
-    prova: i => { T.prova = i; T.resp = []; T.fim = false; desenhar(); },
+    abrir: () => { if (!ehAdmin()) { root.AvalTeorica.minhas(); return; } T.modo = 'admin'; T.nivel = ''; T.prova = -1; T.rowId = null; T.pessoa = ''; T.hist = null; desenhar(); },
+    minhas: () => { T.modo = 'colab'; T.nivel = ''; T.prova = -1; T.rowId = null; T.hist = null; desenhar(); },
+    nivel: k => { T.nivel = k; T.prova = -1; T.rowId = null; T.fim = false; if (!k) T.hist = null; desenhar(); },
+    prova: i => { T.prova = i; T.resp = []; T.fim = false; T.rowId = null; desenhar(); },
+    filtro: p => { T.pessoa = T.pessoa === p ? '' : p; desenhar(); },
     resp: (i, j) => { T.resp[i] = j; },
     setPessoa: p => { T.pessoa = p; },
-    finalizar, pdf, _B: B
+    verRow: id => abrirRow(id, false), fazerRow: id => abrirRow(id, true), cancelarRow,
+    enviar, concluir, pdf, fechar, atualizarBotao, _B: B
   };
 })(window);
