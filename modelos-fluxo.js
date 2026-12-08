@@ -257,9 +257,9 @@
   }
   // 03/12/2026 (pedido do dono): e-mail ao cliente sobre o Fluxo de Caixa, com os modelos anexados
   const EXPLICA = {
-    pag: 'para quem prefere enviar só o que foi pago (saídas do banco).',
-    rec: 'para quem prefere enviar só o que foi recebido (entradas do banco).',
-    abas: 'para quem prefere separar: pagamentos em uma aba e recebimentos em outra, com o saldo do dia somando as duas.',
+    pag: 'para quem prefere enviar uma planilha só com o que foi pago.',
+    rec: 'para quem prefere enviar, em outra planilha, só o que foi recebido.',
+    abas: 'tudo em um único Excel, porém em abas separadas: pagamentos em uma aba e recebimentos em outra, com o saldo do dia somando as duas.',
     mesma: 'uma única coluna de valor: entradas positivas e saídas com sinal de menos.',
     col: 'uma coluna para o valor de saída e outra para o valor de entrada, lado a lado.'
   };
@@ -275,7 +275,7 @@
       ? 'Estamos revisando, junto com nossos clientes, as informações que acompanham o extrato bancário, para que a contabilidade da ' + emp.nome + ' fique cada vez mais completa.'
       : 'Gostaríamos de convidar a ' + emp.nome + ' a nos enviar, todo mês, o fluxo de caixa. Ele complementa o extrato bancário, que mostra quanto entrou e saiu, contando para a contabilidade do que se trata cada valor.';
     const ponte = jaEnvia
-      ? 'O fluxo de caixa que vocês enviam hoje ainda não traz todas as informações de que precisamos para classificar cada movimentação. Por isso, preparamos alguns modelos.\n\n' + precisa
+      ? 'O fluxo de caixa que vocês enviam hoje ainda não traz as informações da forma que precisamos para classificar cada movimentação. Por isso, preparamos alguns modelos.\n\n' + precisa
       : precisa;
     const fim = jaEnvia
       ? 'Se for mais prático, vocês podem continuar aproveitando a planilha de hoje: é só copiar e colar as informações no nosso modelo e completar o que faltar.'
