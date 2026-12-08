@@ -102,7 +102,7 @@
   }
 
   // a tela já tem botão próprio de PDF/impressão? (botões de IMPORTAR PDF não contam)
-  const PROPRIO = /(gerar|exportar|baixar|salvar)[^|]{0,20}pdf|^[^a-z]*pdf[^a-z]*$|imprimir/i;
+  const PROPRIO = /(gerar|exportar|baixar|salvar)\b[^|]{0,20}\bpdf|^[^a-z]*pdf[^a-z]*$|imprimir/i;
   function temProprio(raiz) {
     const achou = Array.from(raiz.querySelectorAll('button,a.btn')).some(b => b.id !== BOTAO && b.getClientRects().length && PROPRIO.test(b.textContent.trim()));
     return achou || Array.from(raiz.querySelectorAll('iframe')).some(f => { try { return !!f.getClientRects().length && temProprio(f.contentDocument.body); } catch (e) { return false; } });

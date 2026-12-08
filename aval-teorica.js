@@ -316,6 +316,59 @@
     ['Melhor prática ao receber legislação nova:', ['Ler a fonte oficial (Planalto/Receita), registrar o impacto por cliente e atualizar rotinas', 'Esperar o cliente perguntar', 'Ignorar', 'Seguir só redes sociais'], 0, 'Atualização contínua e documentada.']
   ]);
 
+  // ── Montagem das provas (pedido 08/12/2026): Auxiliar 20 × 15, Assistente 20 × 20, Analista 15 × 20 ──
+  // Cada prova pega questões de cada assunto em sequência (sem repetir dentro da prova) + questões de cálculo geradas com números próprios de cada prova.
+  (function compor() {
+    const X = root.AVT_BANCO || {}, ant = { auxiliar: B.auxiliar, assistente: B.assistente, analista: B.analista };
+    const junta = (arr, idx) => idx.reduce((a, i) => a.concat(arr[i] || []), []);
+    const P = {
+      aux_contabil: junta(ant.auxiliar, [0, 1, 3, 4, 5, 6, 7, 8, 9]).concat(X.aux_contabil || []),
+      aux_lucro: junta(ant.auxiliar, [2]).concat(X.aux_lucro || []),
+      aux_fiscal: (X.aux_fiscal || []).slice(), aux_estoque: (X.aux_estoque || []).slice(),
+      ass_fiscal: junta(ant.assistente, [0, 1, 2, 4, 5, 7, 8, 9]).concat(X.ass_fiscal || []),
+      ass_contabil: junta(ant.assistente, [6]).concat(X.ass_contabil || []),
+      ass_folha: junta(ant.assistente, [3]).concat(X.ass_folha || []),
+      ana_cpc: junta(ant.analista, [1, 2, 6]).concat(X.ana_cpc || []),
+      ana_trib: junta(ant.analista, [0, 3, 4, 5, 7, 8, 9]).concat(X.ana_trib || [])
+    };
+    const R = (s, a, b) => { s.v = (s.v * 1103515245 + 12345) >>> 0; return a + ((s.v >>> 16) % (b - a + 1)); };
+    const M = v => 'R$ ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const op = (certo, f) => [M(certo), M(certo * f[0]), M(certo * f[1]), M(certo * f[2])];
+    const G = {
+      cmv: s => { const ei = R(s, 10, 90) * 1000, c = R(s, 50, 300) * 1000, ef = R(s, 5, 60) * 1000, v = ei + c - ef; return ['Estoque inicial ' + M(ei) + ', compras ' + M(c) + ' e estoque final ' + M(ef) + '. Qual o CMV?', [M(v), M(ei + c + ef), M(c - ef), M(c)], 0, 'CMV = EI + Compras − EF = ' + M(v) + '.']; },
+      pl: s => { const a = R(s, 200, 900) * 1000, p = R(s, 50, 190) * 1000; return ['Ativo de ' + M(a) + ' e Passivo (exigível) de ' + M(p) + '. Qual o Patrimônio Líquido?', [M(a - p), M(a + p), M(p), M(a)], 0, 'PL = Ativo − Passivo.']; },
+      medio: s => { const q1 = R(s, 10, 50), p1 = R(s, 10, 30), q2 = R(s, 10, 50), p2 = p1 + R(s, 2, 10), v = (q1 * p1 + q2 * p2) / (q1 + q2); return ['Estoque: ' + q1 + ' un. a ' + M(p1) + ' e compra de ' + q2 + ' un. a ' + M(p2) + '. Custo médio ponderado por unidade?', [M(v), M(p2 + 1), M(p1 - 1), M(v + 2)], 0, '(' + q1 + '×' + p1 + ' + ' + q2 + '×' + p2 + ') ÷ ' + (q1 + q2) + ' = ' + M(v) + '.']; },
+      distrib: s => { const l = R(s, 60, 400) * 1000, pa = R(s, 2, 8) * 10; return ['Lucro a distribuir de ' + M(l) + '. O sócio A tem ' + pa + '% das cotas e o contrato manda dividir pela participação. Quanto o sócio A recebe?', op(l * pa / 100, [100 / pa * 0.5, (100 - pa) / pa, 0.5]), 0, M(l) + ' × ' + pa + '% = ' + M(l * pa / 100) + '.']; },
+      bruto: s => { const r = R(s, 100, 600) * 1000, c = R(s, 40, 90) * r / 100; return ['Receita líquida de ' + M(r) + ' e CMV de ' + M(c) + '. Qual o lucro bruto?', [M(r - c), M(r + c), M(c), M(r)], 0, 'Lucro bruto = Receita líquida − CMV.']; },
+      inss: s => { const v = R(s, 5, 60) * 1000; return ['NF de cessão de mão de obra de ' + M(v) + ' (sem dedução de material). Qual a retenção de INSS?', op(v * 0.11, [0.2 / 0.11, 4.65 / 11, 1.5 / 11]), 0, '11% × ' + M(v) + '.']; },
+      csrf: s => { const v = R(s, 3, 50) * 1000; return ['NF de consultoria de ' + M(v) + ' de prestadora do Lucro Presumido. Qual a retenção de PIS/COFINS/CSLL (CSRF)?', op(v * 0.0465, [1.5 / 4.65, 11 / 4.65, 3 / 4.65]), 0, '4,65% × ' + M(v) + '.']; },
+      irrf: s => { const v = R(s, 3, 50) * 1000; return ['NF de serviço profissional (consultoria) de ' + M(v) + '. Qual o IRRF (regra geral de 1,5%)?', op(v * 0.015, [3, 0.5, 4.65 / 1.5]), 0, '1,5% × ' + M(v) + '.']; },
+      presum: s => { const r = R(s, 800, 1500) * 1000, base = r * 0.08, ir = base * 0.15 + Math.max(0, base - 60000) * 0.10; return ['Comércio no Lucro Presumido, receita do trimestre de ' + M(r) + ' (abaixo de R$ 5 mi/ano). Qual o IRPJ do trimestre (com adicional, se houver)?', [M(ir), M(r * 0.15), M(base * 0.15), M(r * 0.08)], 0, 'Base 8% = ' + M(base) + '; 15% + 10% sobre o que passar de R$ 60 mil = ' + M(ir) + '.']; },
+      fgts: s => { const v = R(s, 15, 80) * 100; return ['Salário bruto de ' + M(v) + '. Qual o depósito de FGTS do mês?', op(v * 0.08, [2.5, 11 / 8, 0.5]), 0, '8% × ' + M(v) + '.']; },
+      deprec: s => { const c = R(s, 30, 200) * 1000, a = [5, 10][R(s, 0, 1)]; return ['Máquina de ' + M(c) + ', vida útil de ' + a + ' anos, sem valor residual, método linear. Depreciação mensal?', op(c / a / 12, [12, a, 0.5]), 0, M(c) + ' ÷ ' + a + ' ÷ 12.']; },
+      liq: s => { const ac = R(s, 200, 900) * 1000, pc = R(s, 150, 700) * 1000, v = ac / pc; const f = x => x.toFixed(2).replace('.', ','); return ['Ativo circulante ' + M(ac) + ' e passivo circulante ' + M(pc) + '. Liquidez corrente?', [f(v), f(pc / ac), f(v + 0.5), f(Math.max(0.1, v - 0.4))], 0, 'AC ÷ PC.']; },
+      divid: s => { const v = R(s, 55, 200) * 1000; return ['Em 2026, uma empresa paga ' + M(v) + ' de lucros a um mesmo sócio PF residente no mesmo mês. Qual a retenção de IR (Lei 15.270/2025)?', op(v * 0.10, [0.5, 0.15 / 0.10 * ((v - 50000) / v), 0]).map((x, i) => i === 3 ? 'Nenhuma, lucro é isento' : x), 0, '10% sobre o total pago no mês (acima de R$ 50 mil): ' + M(v * 0.1) + '.']; },
+      lc224: s => { const exc = R(s, 1, 9) * 100000; return ['Comércio no Presumido em 2026: no trimestre, a receita que excede a parcela de R$ 1,25 milhão é ' + M(exc) + '. Quanto de base de IRPJ esse excedente gera?', op(exc * 0.088, [0.08 / 0.088, 0.32 / 0.088, 0.12 / 0.088]), 0, 'Sobre o excedente a presunção é 8% × 1,10 = 8,8%: ' + M(exc * 0.088) + '.']; }
+    };
+    const GEN = { auxiliar: ['cmv', 'pl', 'medio', 'distrib', 'bruto', 'deprec'], assistente: ['inss', 'csrf', 'irrf', 'presum', 'fgts', 'deprec', 'cmv', 'medio'], analista: ['liq', 'divid', 'lc224', 'presum', 'deprec'] };
+    const MONTA = {
+      auxiliar: { n: 20, partes: [['aux_contabil', 6], ['aux_fiscal', 3], ['aux_lucro', 2], ['aux_estoque', 2]], gen: 2 },
+      assistente: { n: 20, partes: [['ass_fiscal', 9], ['ass_contabil', 7], ['ass_folha', 2]], gen: 2 },
+      analista: { n: 15, partes: [['ana_cpc', 12], ['ana_trib', 6]], gen: 2 }
+    };
+    Object.keys(MONTA).forEach(nv => {
+      const m = MONTA[nv], provas = [];
+      for (let t = 0; t < m.n; t++) {
+        const qs = [];
+        m.partes.forEach(([cat, k]) => { const p = P[cat]; if (!p.length) return; for (let j = 0; j < Math.min(k, p.length); j++) qs.push(p[(t * k + j) % p.length].slice()); });
+        const s = { v: (nv.length * 7919 + t * 104729) >>> 0 };
+        for (let g = 0; g < m.gen; g++) qs.push(G[GEN[nv][(t * m.gen + g) % GEN[nv].length]](s));
+        provas.push(qs.map(q => [q[0], q[1].slice(), q[2], q[3]]));
+      }
+      B[nv] = provas;
+    });
+  })();
+
   // embaralha as alternativas de forma fixa (mesma ordem sempre, para a prova e o PDF baterem), espalhando a correta entre a/b/c/d
   Object.keys(B).forEach(nv => B[nv].forEach((prova, pi) => prova.forEach((q, qi) => {
     let seed = 0; const chave = nv + pi + '_' + qi; for (const ch of chave) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
@@ -332,6 +385,7 @@
   function fechar() { const o = document.getElementById('aeModal'); if (o) o.remove(); atualizarBotao(); }
   const pessoas = () => [...new Set([...(typeof getResps === 'function' ? getResps() : [])].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
   const emailDe = p => { try { const r = (typeof _responsaveis !== 'undefined' ? _responsaveis : []).find(x => x.nome === p); return r && r.email ? String(r.email).toLowerCase() : ''; } catch (e) { return ''; } };
+  const dur = r => { if (!r.iniciado_em || !r.concluido_em) return ''; const m = Math.round((new Date(r.concluido_em) - new Date(r.iniciado_em)) / 60000); return m < 60 ? m + ' min' : Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0'); };
   const pctTxt = r => r.total ? r.acertos + '/' + r.total + ' (' + Math.round(r.acertos * 100 / r.total) + '%)' : '';
   const cab = (titulo, voltar) => '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px"><button class="btn bo" onclick="' + voltar + '">‹ Voltar</button><b style="font-size:20px">' + titulo + '</b><span style="margin-left:auto"><button class="btn bo" onclick="AvalTeorica.fechar()">✕ Fechar</button></span></div>';
   async function carregarHist() {
@@ -341,10 +395,10 @@
   }
   function tabelaHist(lista, comPessoa) {
     if (!lista.length) return '<div style="color:var(--slate);font-size:13px;margin-top:8px">' + (T.modo === 'colab' ? 'Nenhuma prova enviada para você ainda.' : 'Nenhuma prova ainda.') + '</div>';
-    return '<table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:8px"><tr style="text-align:left;color:var(--slate)"><th style="padding:6px">Enviada em</th>' + (comPessoa ? '<th style="padding:6px">Colaborador</th>' : '') + '<th style="padding:6px">Nível</th><th style="padding:6px">Prova</th><th style="padding:6px">Situação</th><th style="padding:6px">Resultado</th><th></th></tr>'
+    return '<table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:8px"><tr style="text-align:left;color:var(--slate)"><th style="padding:6px">Liberada em</th>' + (comPessoa ? '<th style="padding:6px">Colaborador</th>' : '') + '<th style="padding:6px">Nível</th><th style="padding:6px">Prova</th><th style="padding:6px">Situação</th><th style="padding:6px;text-align:right">Questões</th><th style="padding:6px;text-align:right">Acertos</th><th style="padding:6px;text-align:right">Erros</th><th style="padding:6px;text-align:right">%</th><th style="padding:6px">Tempo</th><th></th></tr>'
       + lista.map(r => { const ok = r.status !== 'pendente', pct = ok && r.total ? Math.round(r.acertos * 100 / r.total) : 0;
         const acao = ok ? '<button class="btn bo bsm" onclick="AvalTeorica.verRow(' + r.id + ')">Ver resultado</button>' : (T.modo === 'colab' ? '<button class="btn bp bsm" onclick="AvalTeorica.fazerRow(' + r.id + ')">Fazer a prova</button>' : '<button class="btn bo bsm" style="color:#dc2626;border-color:#dc2626" onclick="AvalTeorica.cancelarRow(' + r.id + ')">Cancelar envio</button>');
-        return '<tr style="border-top:1px solid var(--border)"><td style="padding:6px">' + new Date(r.criado_em).toLocaleString('pt-BR') + '</td>' + (comPessoa ? '<td style="padding:6px">' + E(r.pessoa) + '</td>' : '') + '<td style="padding:6px">' + E(NIVEIS[r.nivel] || r.nivel) + '</td><td style="padding:6px">Avaliação ' + r.prova + '</td><td style="padding:6px">' + (ok ? 'Concluída' + (r.concluido_em ? ' em ' + new Date(r.concluido_em).toLocaleDateString('pt-BR') : '') : '<span style="color:#d97706;font-weight:700">Aguardando</span>') + '</td><td style="padding:6px;font-weight:700;color:' + (pct >= 70 ? '#15803d' : '#b91c1c') + '">' + (ok ? pctTxt(r) : '') + '</td><td style="padding:6px">' + acao + '</td></tr>'; }).join('') + '</table>';
+        return '<tr style="border-top:1px solid var(--border)"><td style="padding:6px">' + new Date(r.criado_em).toLocaleString('pt-BR') + '</td>' + (comPessoa ? '<td style="padding:6px">' + E(r.pessoa) + '</td>' : '') + '<td style="padding:6px">' + E(NIVEIS[r.nivel] || r.nivel) + '</td><td style="padding:6px">Avaliação ' + r.prova + '</td><td style="padding:6px">' + (ok ? 'Concluída' + (r.concluido_em ? ' em ' + new Date(r.concluido_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '') : '<span style="color:#d97706;font-weight:700">' + (r.iniciado_em ? 'Iniciada' : 'Aguardando') + '</span>') + '</td><td style="padding:6px;text-align:right">' + (ok ? r.total : '') + '</td><td style="padding:6px;text-align:right;color:#15803d;font-weight:700">' + (ok ? r.acertos : '') + '</td><td style="padding:6px;text-align:right;color:#b91c1c;font-weight:700">' + (ok ? r.total - r.acertos : '') + '</td><td style="padding:6px;text-align:right;font-weight:700;color:' + (pct >= 70 ? '#15803d' : '#b91c1c') + '">' + (ok ? pct + '%' : '') + '</td><td style="padding:6px">' + (ok ? dur(r) : (r.iniciado_em ? 'em andamento' : '')) + '</td><td style="padding:6px">' + acao + '</td></tr>'; }).join('') + '</table>';
   }
   async function desenhar() {
     const o = ov();
@@ -354,7 +408,7 @@
     }
     if (!T.nivel) {
       if (!T.hist) { try { await carregarHist(); } catch (e) { T.hist = []; } }
-      const card = (k, d) => '<div onclick="AvalTeorica.nivel(\'' + k + '\')" style="cursor:pointer;border:1px solid var(--border);border-radius:12px;padding:20px;width:260px;background:var(--bg)"><div style="font-weight:700;font-size:16px;margin-bottom:4px">' + NIVEIS[k] + '</div><div style="font-size:13px;color:var(--slate)">' + d + '</div><div style="font-size:12px;margin-top:8px">10 provas · 8 questões cada</div></div>';
+      const card = (k, d) => '<div onclick="AvalTeorica.nivel(\'' + k + '\')" style="cursor:pointer;border:1px solid var(--border);border-radius:12px;padding:20px;width:260px;background:var(--bg)"><div style="font-weight:700;font-size:16px;margin-bottom:4px">' + NIVEIS[k] + '</div><div style="font-size:13px;color:var(--slate)">' + d + '</div><div style="font-size:12px;margin-top:8px">' + B[k].length + ' avaliações · ' + B[k][0].length + ' questões cada</div></div>';
       // acompanhamento por colaborador: média e última nota
       const porP = {}; (T.hist || []).forEach(r => { (porP[r.pessoa] = porP[r.pessoa] || []).push(r); });
       const resumo = Object.keys(porP).sort((a, b) => a.localeCompare(b, 'pt-BR')).map(p => { const c = porP[p].filter(r => r.status !== 'pendente' && r.total), ac = c.reduce((a, r) => a + r.acertos, 0), tt = c.reduce((a, r) => a + r.total, 0), pend = porP[p].length - c.length;
@@ -368,10 +422,11 @@
       return;
     }
     if (T.prova < 0) {
-      const lst = B[T.nivel].map((q, i) => '<div onclick="AvalTeorica.prova(' + i + ')" style="cursor:pointer;border:1px solid var(--border);border-radius:10px;padding:14px 18px;width:180px;background:var(--bg)"><b>Avaliação ' + (i + 1) + '</b><div style="font-size:12px;color:var(--slate);margin-top:4px">' + q.length + ' questões</div></div>').join('');
-      o.innerHTML = '<div style="padding:22px 48px">' + cab('📚 ' + NIVEIS[T.nivel], 'AvalTeorica.nivel(\'\')') + '<div style="font-size:13px;color:var(--slate);margin-bottom:12px">Abra uma prova para ver as questões, enviar ao colaborador ou gerar o PDF.</div><div style="display:flex;gap:14px;flex-wrap:wrap">' + lst + '</div></div>'; return;
+      const lst = B[T.nivel].map((q, i) => '<div style="border:1px solid var(--border);border-radius:10px;padding:12px 16px;width:180px;background:var(--bg)"><label style="float:right;cursor:pointer" title="Marcar para liberar"><input type="checkbox" class="avtMarca" value="' + (i + 1) + '"></label><b style="cursor:pointer;text-decoration:underline" onclick="AvalTeorica.prova(' + i + ')">Avaliação ' + (i + 1) + '</b><div style="font-size:12px;color:var(--slate);margin-top:4px">' + q.length + ' questões</div></div>').join('');
+      o.innerHTML = '<div style="padding:22px 48px">' + cab('📚 ' + NIVEIS[T.nivel], 'AvalTeorica.nivel(\'\')') + '<div style="border:1px solid var(--border);border-radius:10px;padding:12px 16px;margin-bottom:16px;background:var(--bg);display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b style="font-size:13px">Liberar para:</b><select onchange="AvalTeorica.setPessoa(this.value)" style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--white);color:var(--ink)"><option value="">— colaborador —</option>' + pessoas().map(p => '<option' + (p === T.pessoa ? ' selected' : '') + '>' + E(p) + '</option>').join('') + '</select><span style="font-size:12.5px;color:var(--slate)">marque as avaliações abaixo e clique em</span><button class="btn bp" onclick="AvalTeorica.liberarMarcadas()">📤 Liberar marcadas</button></div><div style="font-size:13px;color:var(--slate);margin-bottom:12px">Clique no nome da avaliação para ver as questões ou gerar o PDF.</div><div style="display:flex;gap:14px;flex-wrap:wrap">' + lst + '</div></div>'; return;
     }
     const Q = B[T.nivel][T.prova], tit = NIVEIS[T.nivel] + ' — Avaliação ' + (T.prova + 1);
+    if (T.modo === 'colab' && !T.fim && !T.iniciado) { o.innerHTML = '<div style="padding:22px 48px;max-width:700px">' + cab('📚 ' + E(tit), 'AvalTeorica.minhas()') + '<div style="border:1px solid var(--border);border-radius:12px;padding:22px;background:var(--bg);font-size:14px;line-height:1.6"><b>' + Q.length + ' questões de múltipla escolha.</b><br>O tempo começa a contar quando você clicar em <b>Iniciar</b> e termina em <b>Salvar e concluir</b>.<br>Depois de concluir não dá para mudar as respostas; você vê na hora o que acertou e errou.<div style="margin-top:16px"><button class="btn bp" onclick="AvalTeorica.iniciar()">▶ Iniciar</button></div></div></div>'; return; }
     const voltar = T.rowId ? (T.modo === 'colab' ? 'AvalTeorica.minhas()' : 'AvalTeorica.nivel(\'\')') : 'AvalTeorica.prova(-1)';
     let h = '<div style="padding:22px 48px;max-width:980px">' + cab('📚 ' + E(tit) + (T.rowId && T.pessoa ? ' · ' + E(T.pessoa) : ''), voltar) + '<div style="display:flex;gap:10px;align-items:center;margin-bottom:16px;flex-wrap:wrap">';
     if (T.modo === 'admin' && !T.rowId) h += '<label style="font-size:13px">Colaborador:</label><select onchange="AvalTeorica.setPessoa(this.value)" style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--ink)"><option value="">— escolha —</option>' + pessoas().map(p => '<option' + (p === T.pessoa ? ' selected' : '') + '>' + E(p) + '</option>').join('') + '</select><button class="btn bp" onclick="AvalTeorica.enviar()" title="O colaborador vê a prova no botão 📚 Minhas provas, no topo do site">📤 Enviar ao colaborador</button>';
@@ -390,18 +445,19 @@
     else if (T.modo === 'colab') h += '<button class="btn bp" onclick="AvalTeorica.concluir()">Salvar e concluir</button>';
     o.innerHTML = h + '</div>';
   }
-  async function enviar() {
+  async function enviar(lista) {
     if (!ehAdmin()) return;
+    const provas = lista || [T.prova + 1];
     if (!T.pessoa) { toast('Escolha o colaborador.', 'err'); return; }
     const em = emailDe(T.pessoa); if (!em) { toast(T.pessoa + ' não tem e-mail no cadastro de colaboradores (é o e-mail de login dele).', 'err'); return; }
-    const { data, error } = await _supaClient.from('avaliacoes_teoricas').insert({ pessoa: T.pessoa, pessoa_email: em, nivel: T.nivel, prova: T.prova + 1, status: 'pendente', autor: (currentUser && currentUser.nome) || '' }).select('id');
+    const { data, error } = await _supaClient.from('avaliacoes_teoricas').insert(provas.map(n => ({ pessoa: T.pessoa, pessoa_email: em, nivel: T.nivel, prova: n, status: 'pendente', autor: (currentUser && currentUser.nome) || '' }))).select('id');
     if (error || !data || !data.length) { toast('Não consegui enviar: ' + ((error && error.message) || 'sem confirmação'), 'err'); return; }
-    T.hist = null; toast('Prova enviada para ' + T.pessoa + ' ✓', 'ok');
+    T.hist = null; toast(provas.length + ' avaliação(ões) liberada(s) para ' + T.pessoa + ' ✓', 'ok'); document.querySelectorAll('.avtMarca:checked').forEach(c => { c.checked = false; });
   }
   async function abrirRow(id, fazer) {
     if (!T.hist) await carregarHist();
     const r = (T.hist || []).find(x => x.id === id); if (!r) { toast('Prova não encontrada.', 'err'); return; }
-    T.nivel = r.nivel; T.prova = r.prova - 1; T.rowId = id; T.pessoa = r.pessoa; T.resp = fazer ? [] : (r.respostas || []); T.fim = !fazer; desenhar();
+    T.nivel = r.nivel; T.prova = r.prova - 1; T.rowId = id; T.pessoa = r.pessoa; T.resp = fazer ? [] : (r.respostas || []); T.fim = !fazer; T.iniciado = !!r.iniciado_em && fazer; desenhar();
   }
   async function concluir() {
     const Q = B[T.nivel][T.prova];
@@ -411,6 +467,16 @@
     const { data, error } = await _supaClient.from('avaliacoes_teoricas').update({ respostas: T.resp, acertos, total: Q.length, status: 'concluida', concluido_em: new Date().toISOString() }).eq('id', T.rowId).eq('status', 'pendente').select('id');
     if (error || !data || !data.length) { toast('Não consegui salvar: ' + ((error && error.message) || 'a prova já tinha sido concluída'), 'err'); return; }
     T.fim = true; T.hist = null; toast('Prova concluída ✓ ' + acertos + ' de ' + Q.length, 'ok'); desenhar(); atualizarBotao();
+  }
+  async function iniciar() {
+    const { error } = await _supaClient.from('avaliacoes_teoricas').update({ iniciado_em: new Date().toISOString() }).eq('id', T.rowId).eq('status', 'pendente').is('iniciado_em', null);
+    if (error) { toast('Erro ao iniciar: ' + error.message, 'err'); return; }
+    T.iniciado = true; T.hist = null; desenhar();
+  }
+  function liberarMarcadas() {
+    const ns = [...document.querySelectorAll('.avtMarca:checked')].map(c => +c.value);
+    if (!ns.length) { toast('Marque as avaliações que quer liberar.', 'err'); return; }
+    enviar(ns);
   }
   async function cancelarRow(id) {
     if (!confirm('Cancelar o envio desta prova (ela ainda não foi feita)?')) return;
@@ -432,8 +498,8 @@
       if (typeof _supaClient === 'undefined' || !_supaClient || typeof currentUser === 'undefined' || !currentUser || !meuEmail()) return;
       const { data } = await _supaClient.from('avaliacoes_teoricas').select('id,status').eq('pessoa_email', meuEmail());
       let b = document.getElementById('hdrProvas');
-      if (!data || !data.length) { if (b) b.remove(); return; }
-      const pend = data.filter(x => x.status === 'pendente').length;
+      if (ehAdmin()) { if (b) b.remove(); return; }
+      const pend = (data || []).filter(x => x.status === 'pendente').length;
       if (!b) { const logo = document.querySelector('header .logo'); if (!logo) return; b = document.createElement('button'); b.id = 'hdrProvas'; b.className = 'btn bsm'; b.onclick = () => root.AvalTeorica.minhas(); logo.parentNode.insertBefore(b, logo); }
       b.style.cssText = 'margin-right:10px;font-size:11.5px;padding:4px 10px;white-space:nowrap;' + (pend ? 'background:#d97706;color:#fff;border-color:#d97706' : '');
       b.textContent = '📚 Minhas provas' + (pend ? ' (' + pend + ')' : '');
@@ -449,6 +515,6 @@
     resp: (i, j) => { T.resp[i] = j; },
     setPessoa: p => { T.pessoa = p; },
     verRow: id => abrirRow(id, false), fazerRow: id => abrirRow(id, true), cancelarRow,
-    enviar, concluir, pdf, fechar, atualizarBotao, _B: B
+    enviar: () => enviar(), liberarMarcadas, iniciar, concluir, pdf, fechar, atualizarBotao, _B: B
   };
 })(window);
