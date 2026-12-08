@@ -149,5 +149,14 @@
     txt.forEach(t => { const l = doc.splitTextToSize(t, 265); doc.text(l, 14, y); y += l.length * 4.5 + 3; });
     doc.save('Trava Anual ' + ultimo.ano + '.pdf');
   }
-  root.LucProlabore = { render, salvar, trava, travaPdf };
+  /* Valor do pró-labore do mês (síncrono) para outras telas (DIRPF > Apuração). Usa o valor gravado; se não houver,
+     a folha já carregada em memória. carregar(ano) busca a folha e devolve uma Promise. */
+  function valor(ano, eid, sid, m) {
+    const d = dados(ano, eid);
+    let v = d[sid] && d[sid][m];
+    if (v === undefined && usaFolha(ano, m) && folhaCache[ano]) { const soc = lucSocGet(eid).find(x => x.id === sid); if (soc) { const x = daFolha(folhaCache[ano], eid, soc, ano, m); if (x !== null) v = x; } }
+    return Number(v) || 0;
+  }
+  const carregar = ano => folhaCache[ano] ? Promise.resolve(false) : folha(ano).then(() => true).catch(() => false);
+  root.LucProlabore = { render, salvar, trava, travaPdf, valor, carregar };
 })(window);

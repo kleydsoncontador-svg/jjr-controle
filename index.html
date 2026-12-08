@@ -1088,7 +1088,7 @@ html.dark-mode span.af-sem-txt-badge, :root[data-theme="dark"] span.af-sem-txt-b
 <script src="atividade-topo.js?v=1"></script>
 <script src="associar-banco.js?v=2"></script>
 <script src="lucros-email.js?v=9"></script>
-<script src="lucros-prolabore.js?v=6"></script>
+<script src="lucros-prolabore.js?v=7"></script>
 <script src="alerta-tipos.js?v=1"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="modelos-fluxo.js?v=21"></script>
@@ -71369,14 +71369,15 @@ function dirpfCalcRetencaoDividendosMes(p, ano, mes){
 }
 function dirpfCalcApuracaoMes(p, ano, mes){
   const row=dirpfGetRendMes(p.id, ano, mes);
-  const rendaTributavel=(row.manuais||[]).filter(function(m){ return m.tipo!=='isento'; }).reduce(function(a,m){ return a+(parseFloat(m.valor)||0); },0);
+  const prolabore=window.LucProlabore?(p.vinculos||[]).reduce(function(a,v){ return a+LucProlabore.valor(ano, v.eid, v.sid, mes); },0):0;
+  const rendaTributavel=prolabore+(row.manuais||[]).filter(function(m){ return m.tipo!=='isento'; }).reduce(function(a,m){ return a+(parseFloat(m.valor)||0); },0);
   const rendaIsentaManual=(row.manuais||[]).filter(function(m){ return m.tipo==='isento'; }).reduce(function(a,m){ return a+(parseFloat(m.valor)||0); },0);
   const deducoes=(parseFloat(row.inss)||0)+(parseFloat(row.dependentes)||0)*IRPF_PARAMS.dependente+(parseFloat(row.pensao)||0);
   const base=Math.max(0, rendaTributavel-deducoes);
   const calc=irpfCalcularMensal(base);
   const dividendosMes=dirpfCalcDividendosMes(p, ano, mes);
   const retencaoDividendos=dirpfCalcRetencaoDividendosMes(p, ano, mes);
-  return { mes:mes, rendaTributavel:rendaTributavel, rendaIsentaManual:rendaIsentaManual, deducoes:deducoes, base:base, irpfDevido:calc.devido, dividendos:dividendosMes, retencaoDividendos:retencaoDividendos };
+  return { mes:mes, prolabore:prolabore, rendaTributavel:rendaTributavel, rendaIsentaManual:rendaIsentaManual, deducoes:deducoes, base:base, irpfDevido:calc.devido, dividendos:dividendosMes, retencaoDividendos:retencaoDividendos };
 }
 function dirpfCalcResumoAnual(p, ano){
   let rendaTributavelAno=0, dividendosAno=0, irpfMensalAno=0, retencaoAno=0, rendaIsentaAno=0;
@@ -71493,20 +71494,21 @@ function dirpfSalvarDeducoesMes(pid){
 function dirpfRenderTabApuracao(p){
   const ano=dirpfCurrentAno;
   const mesAtualNum=(ano===String(new Date().getFullYear()))?(new Date().getMonth()+1):12;
-  let acRendaTrib=0, acDividendos=0, acIrpfMensal=0, acRetencao=0, acIsenta=0;
+  if(window.LucProlabore) LucProlabore.carregar(ano).then(function(novo){ if(novo&&dirpfTabAtiva==='apuracao'&&dirpfDetalheId) dirpfRenderDetalhe(); });
+  let acRendaTrib=0, acDividendos=0, acIrpfMensal=0, acRetencao=0, acIsenta=0, acPro=0;
   let linhas='';
   LUC_MESES.forEach(function(m,i){
     const r=dirpfCalcApuracaoMes(p, ano, m);
-    acRendaTrib+=r.rendaTributavel; acDividendos+=r.dividendos; acIrpfMensal+=r.irpfDevido; acRetencao+=r.retencaoDividendos; acIsenta+=r.rendaIsentaManual;
+    acRendaTrib+=r.rendaTributavel; acDividendos+=r.dividendos; acIrpfMensal+=r.irpfDevido; acRetencao+=r.retencaoDividendos; acIsenta+=r.rendaIsentaManual; acPro+=r.prolabore;
     const futuro=(i+1)>mesAtualNum;
     linhas+='<tr style="'+(futuro?'color:var(--slate);opacity:.55':'')+'">'
       +'<td style="padding:5px 8px">'+LUC_MESES_FULL[i]+'</td>'
+      +'<td style="padding:5px 8px;text-align:right;font-family:var(--mono)">'+lucFmtBRL(r.prolabore)+'</td>'
       +'<td style="padding:5px 8px;text-align:right;font-family:var(--mono)">'+lucFmtBRL(r.rendaTributavel)+'</td>'
       +'<td style="padding:5px 8px;text-align:right;font-family:var(--mono)">'+lucFmtBRL(r.dividendos)+'</td>'
       +'<td style="padding:5px 8px;text-align:right;font-family:var(--mono)">'+lucFmtBRL(r.irpfDevido)+'</td>'
       +'<td style="padding:5px 8px;text-align:right;font-family:var(--mono)">'+lucFmtBRL(r.retencaoDividendos)+'</td>'
-      +'<td style="padding:5px 8px;text-align:right;font-family:var(--mono);font-weight:600;background:#F0FDF9">'+lucFmtBRL(acRendaTrib)+'</td>'
-      +'<td style="padding:5px 8px;text-align:right;font-family:var(--mono);font-weight:600;background:#F0FDF9">'+lucFmtBRL(acDividendos)+'</td>'
+      +'<td style="padding:5px 8px;text-align:right;font-family:var(--mono);font-weight:600;background:#F0FDF9'+(acRendaTrib+acDividendos+acIsenta>IRPF_PARAMS.irpfm.limiteInferior?';background:#fde68a;color:#78350f':'')+'" title="Renda tributável + dividendos + isentos, acumulados desde janeiro">'+lucFmtBRL(acRendaTrib+acDividendos+acIsenta)+'</td>'
       +'</tr>';
   });
 
@@ -71519,13 +71521,15 @@ function dirpfRenderTabApuracao(p){
   return '<div class="tw" style="overflow-x:auto"><table class="data" style="width:100%;font-size:12px">'
     +'<thead><tr style="background:var(--ink2)">'
     +'<th style="background:var(--ink2);color:#fff">Mês</th>'
-    +'<th style="background:var(--ink2);color:#fff;text-align:right">Renda Tributável</th>'
+    +'<th style="background:var(--ink2);color:#fff;text-align:right">Pró-labore</th>'
+    +'<th style="background:var(--ink2);color:#fff;text-align:right" title="Pró-labore + outros rendimentos tributáveis lançados em Rendimentos Mensais">Renda Tributável</th>'
     +'<th style="background:var(--ink2);color:#fff;text-align:right">Dividendos</th>'
     +'<th style="background:var(--ink2);color:#fff;text-align:right">IRPF do Mês</th>'
     +'<th style="background:var(--ink2);color:#fff;text-align:right">Retenção Dividendos</th>'
-    +'<th style="background:#0F9C8C;color:#fff;text-align:right">Acum. Renda Tributável</th>'
-    +'<th style="background:#0F9C8C;color:#fff;text-align:right">Acum. Dividendos</th>'
-    +'</tr></thead><tbody>'+linhas+'</tbody></table></div>'
+    +'<th style="background:#0F9C8C;color:#fff;text-align:right">Acumulado (renda total)</th>'
+    +'</tr></thead><tbody>'+linhas+'</tbody>'
+    +(function(){ var tf='padding:6px 8px;text-align:right;font-family:var(--mono);font-weight:700;border-top:2px solid var(--border)'; return '<tfoot><tr><td style="padding:6px 8px;font-weight:700;border-top:2px solid var(--border)">TOTAL</td><td style="'+tf+'">'+lucFmtBRL(acPro)+'</td><td style="'+tf+'">'+lucFmtBRL(acRendaTrib)+'</td><td style="'+tf+'">'+lucFmtBRL(acDividendos)+'</td><td style="'+tf+'">'+lucFmtBRL(acIrpfMensal)+'</td><td style="'+tf+'">'+lucFmtBRL(acRetencao)+'</td><td style="'+tf+'"></td></tr></tfoot>'; })()
+    +'</table></div>'
     +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:16px;max-width:900px">'
     +'<div style="background:var(--white);border:1px solid var(--border);border-radius:7px;overflow:hidden">'
     +'<div style="background:#1E3558;padding:6px 10px;font-size:.75rem;font-weight:700;color:#fff">Ajuste Anual (tabela + redutor anual — Lei 15.270/2025)</div>'
