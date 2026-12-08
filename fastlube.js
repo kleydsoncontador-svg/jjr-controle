@@ -1710,8 +1710,9 @@
   let obs = null, tmr = null;
   (function () { const st = document.createElement('style'); st.textContent = 'body[data-fl="1"] #lancctbRegraBuscaFluxoWrap{display:none !important}'; document.head.appendChild(st); })();
   root._flPosRender = function () {
-    try { document.body.dataset.fl = (eidAtual() === EID()) ? '1' : ''; } catch (e) {}
-    try { if (eidAtual() === EID()) { const b = document.querySelector('.action-bar-sticky [data-etapa="fluxo"]'); if (b) b.style.display = 'none'; } } catch (e) {}
+    const modeloAqui = eidAtual() === EID() && (EID() !== '156' || ativo()); // Peixoto: só no Itaú (Sicoob/Safra seguem pelo extrato, com a coluna Fluxo)
+    try { document.body.dataset.fl = modeloAqui ? '1' : ''; } catch (e) {}
+    try { if (modeloAqui) { const b = document.querySelector('.action-bar-sticky [data-etapa="fluxo"]'); if (b) b.style.display = 'none'; } } catch (e) {}
     if (!ativo()) { if (obs) obs.disconnect(); return; }
     const alvo = document.getElementById('lancctbConteudoAba'); if (!alvo) return;
     // a barra de saldo (saldo inicial / entradas / saídas / saldo final) às vezes era apagada por uma atualização da tela que chegava depois: se ficar vazia, preenche de novo
