@@ -57,7 +57,8 @@
     if (AE.tela === 'inicio') {
       ov.innerHTML = '<div style="padding:22px 48px"><div style="display:flex;align-items:center;gap:12px;margin-bottom:22px"><button class="btn bo" onclick="AvalEquipe.fechar()">‹ Voltar</button><b style="font-size:20px">👥 Avaliação de Equipe</b><span style="margin-left:auto">' + btnFechar + '</span></div>'
         + '<div style="display:flex;gap:18px;flex-wrap:wrap">' + card('⏱️', 'Timesheet', 'Início, pausa, volta e término por empresa; horas do mês por pessoa.', 'Timesheet.abrir()')
-        + card('📝', 'Avaliações', 'Comentários positivos e negativos sobre cada pessoa da equipe, por empresa.', 'AvalEquipe.ir(\'aval\')') + '</div></div>';
+        + card('📝', 'Avaliações operacionais', 'Comentários positivos e negativos sobre cada pessoa da equipe, por empresa.', 'AvalEquipe.ir(\'aval\')')
+        + card('📚', 'Avaliações teóricas', 'Provas de Auxiliar, Assistente e Analista (10 de cada), com correção e PDF.', 'AvalTeorica.abrir()') + '</div></div>';
       return;
     }
     if (!AE.lista) {

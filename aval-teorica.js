@@ -1,0 +1,391 @@
+// AVALIAÇÕES TEÓRICAS (pedido do usuário 08/12/2026) — dentro de "Avaliação de Equipe" (só o administrador abre).
+// 3 níveis (Auxiliar, Assistente, Analista) × 10 provas × 8 questões de múltipla escolha, com gabarito comentado.
+// Auxiliar: sem tributos (lançamentos, conciliação, distribuição de lucros, módulos do site). Assistente: rotina fiscal/folha básica.
+// Analista: Lucro Real, CPCs, Reforma Tributária (LC 214/2025), Lei 15.270/2025 (dividendos/IR) e LC 224/2025 (presumido).
+// Resultados na tabela avaliacoes_teoricas (RLS: só o administrador). Legislação conferida em 08/12/2026.
+(function (root) {
+  const E = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const J = v => JSON.stringify(v).replace(/"/g, '&quot;');
+  const NIVEIS = { auxiliar: 'Auxiliar', assistente: 'Assistente', analista: 'Analista' };
+  // [pergunta, [alternativas], índice da correta, explicação]
+  const B = { auxiliar: [], assistente: [], analista: [] };
+
+  // ───────────────────────── AUXILIAR (sem tributos) ─────────────────────────
+  B.auxiliar.push([ // 1 — partidas dobradas
+    ['No método das partidas dobradas, todo lançamento contábil:', ['Tem só um débito', 'Tem débitos e créditos de valores iguais', 'Tem só um crédito', 'Pode ter débito maior que o crédito'], 1, 'Para todo débito há um crédito de igual valor: a soma dos débitos é sempre igual à soma dos créditos.'],
+    ['A conta Banco Conta Movimento (Ativo) aumenta com lançamento a:', ['Crédito', 'Débito', 'Débito ou crédito, tanto faz', 'Nenhum dos dois'], 1, 'Contas do Ativo têm natureza devedora: aumentam a débito e diminuem a crédito.'],
+    ['A empresa pagou um fornecedor pelo banco. O lançamento é:', ['D Banco / C Fornecedores', 'D Fornecedores / C Banco', 'D Despesa / C Fornecedores', 'D Caixa / C Banco'], 1, 'A dívida (Passivo) diminui a débito e o dinheiro sai do banco (Ativo) a crédito.'],
+    ['Um cliente pagou uma duplicata pelo banco. O lançamento é:', ['D Banco / C Clientes', 'D Clientes / C Banco', 'D Banco / C Receita', 'D Receita / C Banco'], 0, 'Entra dinheiro no banco (débito) e baixa o direito a receber de clientes (crédito). A receita já foi reconhecida na venda.'],
+    ['Qual destas contas é do Passivo?', ['Estoques', 'Clientes', 'Fornecedores', 'Banco'], 2, 'Fornecedores é obrigação a pagar, portanto Passivo.'],
+    ['O Patrimônio Líquido é igual a:', ['Ativo + Passivo', 'Ativo − Passivo', 'Receitas − Despesas', 'Caixa + Bancos'], 1, 'PL = Ativo − Passivo (o que sobra para os sócios).'],
+    ['Contas de despesa têm natureza:', ['Credora', 'Devedora', 'Mista', 'Nenhuma'], 1, 'Despesas são lançadas a débito e reduzem o resultado.'],
+    ['No Registro Contábil do site, a coluna "Conta Débito" mostra:', ['Para onde foi o recurso (quem recebeu o valor)', 'De onde saiu o dinheiro sempre', 'O banco da empresa sempre', 'O fornecedor sempre'], 0, 'O débito indica a aplicação do recurso; num pagamento a fornecedor, por exemplo, o débito é Fornecedores e o crédito é o Banco.']
+  ]);
+  B.auxiliar.push([ // 2 — conciliação bancária
+    ['Conciliação bancária é:', ['Pagar as contas do banco', 'Conferir se o saldo contábil do banco bate com o extrato', 'Abrir conta em outro banco', 'Emitir boletos'], 1, 'É a conferência, lançamento a lançamento, entre o razão do banco e o extrato.'],
+    ['Na conciliação, o saldo final do razão do banco deve ser:', ['Maior que o extrato', 'Igual ao do extrato na mesma data', 'Sempre zero', 'Igual ao do mês anterior'], 1, 'Saldo contábil e saldo do extrato devem bater no mesmo dia.'],
+    ['Uma tarifa bancária aparece no extrato e não foi lançada. O correto é:', ['Ignorar', 'Lançar D Despesas bancárias / C Banco', 'Lançar D Banco / C Despesas bancárias', 'Pedir ao banco para estornar'], 1, 'Tarifa é despesa (débito) e reduz o banco (crédito).'],
+    ['Rendimento de aplicação creditado no extrato é lançado como:', ['D Banco/Aplicação / C Receita financeira', 'D Despesa financeira / C Banco', 'D Fornecedores / C Banco', 'D Receita / C Banco'], 0, 'Rendimento é receita financeira.'],
+    ['Por que o saldo inicial do mês precisa bater com o saldo final do mês anterior?', ['Não precisa', 'Porque é a continuidade da conta: se não bate, algo foi alterado ou ficou faltando', 'Porque o banco exige', 'Só para empresas grandes'], 1, 'A diferença indica lançamento faltando, duplicado ou mês anterior alterado.'],
+    ['Transferência entre duas contas da própria empresa (Itaú para Sicoob) é:', ['Despesa', 'Receita', 'Movimento entre contas do Ativo, sem efeito no resultado', 'Empréstimo de sócio'], 2, 'D Sicoob / C Itaú: só troca o dinheiro de lugar.'],
+    ['No site, o módulo usado para conferir o saldo dia a dia contra o extrato é:', ['NF-e Saída', 'Registro Contábil (coluna Saldo / Conciliar saldo)', 'Plano de Contas', 'CT-e'], 1, 'No Registro Contábil há a coluna Saldo e o botão Conciliar saldo.'],
+    ['Um lançamento aparece duas vezes no Registro, mas uma vez só no extrato. Isso indica:', ['Duplicidade, que deve ser excluída ou ignorada', 'Receita extra', 'Erro do banco', 'Nada'], 0, 'A duplicidade distorce o saldo; deve ser removida.']
+  ]);
+  B.auxiliar.push([ // 3 — distribuição de lucros
+    ['Distribuição de lucros aos sócios só pode ser feita quando:', ['A empresa tem lucro apurado (ou lucros acumulados de anos anteriores)', 'O sócio pedir', 'Houver dinheiro no banco, mesmo com prejuízo', 'Todo mês, sempre'], 0, 'Só se distribui lucro existente, apurado na escrituração.'],
+    ['Pró-labore e distribuição de lucros são:', ['A mesma coisa', 'Diferentes: pró-labore remunera o trabalho do sócio; lucro remunera o capital', 'Ambos despesas da empresa', 'Ambos dívidas da empresa'], 1, 'Pró-labore é despesa e tem encargos; lucro distribuído sai do Patrimônio Líquido.'],
+    ['Lançamento do pagamento de lucros já declarados ao sócio pelo banco:', ['D Lucros a distribuir (Passivo) / C Banco', 'D Banco / C Lucros', 'D Despesa com lucros / C Banco', 'D Capital social / C Banco'], 0, 'A obrigação com o sócio é baixada e o dinheiro sai do banco.'],
+    ['Ao declarar (aprovar) a distribuição, o lançamento é:', ['D Lucros acumulados (PL) / C Lucros a distribuir (Passivo)', 'D Banco / C PL', 'D Despesa / C Banco', 'D Capital / C Banco'], 0, 'O valor sai do PL e vira obrigação com os sócios até o pagamento.'],
+    ['Distribuição de lucros entra na DRE como despesa?', ['Sim', 'Não, é destinação do resultado, movimenta o Patrimônio Líquido', 'Só em empresa grande', 'Só se for em dinheiro'], 1, 'Distribuição não é despesa: é destinação do lucro.'],
+    ['Sócio retirou dinheiro sem lucro apurado. Como tratar?', ['Despesa da empresa', 'Adiantamento/empréstimo ao sócio (conta a receber), até a apuração', 'Receita', 'Capital social'], 1, 'Sem lucro, a retirada não é distribuição: fica como direito da empresa contra o sócio.'],
+    ['A divisão do lucro entre os sócios normalmente segue:', ['A vontade do contador', 'O contrato social (em geral, a participação de cada um no capital)', 'Quem trabalhou mais', 'Partes sempre iguais'], 1, 'O contrato social define a forma; sem cláusula diferente, segue a participação no capital.'],
+    ['Onde o site mostra o capital, as cotas e as contas de PL de cada sócio?', ['Subscrição de capital / sócios no Cadastro da empresa', 'NF-e Entrada', 'CT-e', 'Extrato bancário'], 0, 'O cadastro da empresa tem a parte de subscrição de capital e sócios.']
+  ]);
+  B.auxiliar.push([ // 4 — regime de competência e documentos
+    ['Pelo regime de competência, a despesa é registrada quando:', ['É paga', 'Ocorre o fato gerador (quando o gasto acontece)', 'O cliente paga', 'No fim do ano'], 1, 'Competência: receitas e despesas no período em que ocorrem, independentemente do pagamento.'],
+    ['O aluguel de novembro pago em 05/12 é despesa de qual mês?', ['Dezembro', 'Novembro', 'Janeiro', 'Do mês que o contador quiser'], 1, 'O uso do imóvel foi em novembro: despesa de novembro, com a conta a pagar baixada em dezembro.'],
+    ['Venda a prazo em 20/11 recebida em 20/12: a receita é de:', ['Dezembro', 'Novembro', 'Metade em cada mês', 'Só quando o dinheiro entrar'], 1, 'A receita é reconhecida na venda (novembro); em dezembro só se baixa Clientes.'],
+    ['NF-e de ENTRADA é:', ['Nota que a empresa emitiu ao vender', 'Nota de compra recebida de fornecedor (ou de entrada emitida pela própria empresa)', 'Nota de serviço tomado', 'Recibo de aluguel'], 1, 'Entrada = mercadoria ou bem que entra na empresa.'],
+    ['Documento que comprova um pagamento feito pelo banco:', ['Comprovante bancário', 'Pedido de compra', 'Orçamento', 'Cotação'], 0, 'O comprovante prova data, valor e favorecido do pagamento.'],
+    ['Por que se guarda a NF junto do pagamento?', ['Não precisa', 'Para provar a natureza do gasto e permitir a classificação correta', 'Só para o banco', 'Só por costume'], 1, 'A escrituração precisa ser suportada por documentos.'],
+    ['Fluxo de Caixa enviado pelo cliente serve para:', ['Substituir a NF', 'Explicar do que se trata cada valor do extrato (fornecedor, conta, documento)', 'Calcular salário', 'Nada'], 1, 'O fluxo detalha o que o extrato só mostra como valor.'],
+    ['No regime de caixa, a receita é registrada quando:', ['A NF é emitida', 'O dinheiro é recebido', 'O pedido é feito', 'O mês fecha'], 1, 'Regime de caixa considera a entrada efetiva do dinheiro.']
+  ]);
+  B.auxiliar.push([ // 5 — plano de contas e balancete
+    ['Plano de contas é:', ['Lista organizada das contas usadas na contabilidade da empresa', 'Lista de clientes', 'Planilha de vendas', 'Tabela de impostos'], 0, 'Estrutura padronizada das contas (Ativo, Passivo, PL, Receitas, Despesas).'],
+    ['Contas sintéticas (agrupadoras) recebem lançamentos?', ['Sim', 'Não, só as analíticas recebem lançamentos', 'Só no fim do ano', 'Só de bancos'], 1, 'Lança-se nas analíticas; as sintéticas somam.'],
+    ['Balancete de verificação serve para:', ['Conferir se débitos e créditos somam igual e ver os saldos das contas', 'Emitir NF', 'Pagar fornecedor', 'Abrir empresa'], 0, 'É o resumo de saldos e a primeira conferência da escrituração.'],
+    ['No balancete, a soma dos saldos devedores deve ser:', ['Maior que a dos credores', 'Igual à soma dos saldos credores', 'Zero', 'Igual ao Ativo'], 1, 'Consequência das partidas dobradas.'],
+    ['Conta Banco com saldo CREDOR no balancete indica:', ['Normal', 'Saldo negativo/cheque especial ou erro de lançamento: precisa investigar', 'Lucro', 'Receita'], 1, 'Banco é Ativo; saldo credor só se houver conta garantida/negativa — senão é erro.'],
+    ['Conta "a classificar" deve:', ['Ficar com saldo para sempre', 'Ser usada só temporariamente e zerada após identificar o lançamento', 'Receber todo lançamento difícil', 'Ser receita'], 1, 'Saldo em "a classificar" é pendência que distorce as demonstrações.'],
+    ['No site, onde se confere e se mantém as contas da empresa?', ['Plano de Contas', 'CT-e', 'NFC-e Saída', 'Folha'], 0, 'O módulo Plano de Contas.'],
+    ['Código reduzido de uma conta serve para:', ['Facilitar a digitação/importação do lançamento', 'Calcular imposto', 'Identificar o cliente', 'Nada'], 0, 'É um atalho numérico para a conta analítica (ex.: no TXT de importação).']
+  ]);
+  B.auxiliar.push([ // 6 — ativo e passivo no dia a dia
+    ['Adiantamento pago a fornecedor antes de receber a mercadoria é:', ['Despesa', 'Ativo (direito: adiantamento a fornecedores)', 'Passivo', 'Receita'], 1, 'A empresa tem direito a receber a mercadoria.'],
+    ['Adiantamento recebido de cliente antes da entrega é:', ['Receita', 'Passivo (obrigação de entregar)', 'Ativo', 'Capital'], 1, 'A receita só nasce na entrega; até lá é obrigação.'],
+    ['Empréstimo bancário recebido: lançamento?', ['D Banco / C Empréstimos (Passivo)', 'D Empréstimos / C Banco', 'D Banco / C Receita', 'D Despesa / C Banco'], 0, 'Entra dinheiro e nasce a dívida.'],
+    ['Juros pagos sobre o empréstimo são:', ['Redução da dívida', 'Despesa financeira', 'Ativo', 'Receita'], 1, 'Juros são despesa; o principal reduz o Passivo.'],
+    ['Compra de um computador para uso da empresa é:', ['Despesa', 'Ativo Imobilizado', 'Estoque', 'Passivo'], 1, 'Bem durável de uso é imobilizado (depreciado ao longo da vida útil).'],
+    ['Compra de mercadoria para revenda vai para:', ['Estoque', 'Imobilizado', 'Despesa administrativa', 'PL'], 0, 'Mercadoria para revenda é estoque até ser vendida.'],
+    ['Pagamento de fatura de cartão de crédito empresarial (compras já lançadas) é:', ['D Cartão a pagar / C Banco', 'D Banco / C Cartão', 'Despesa de novo', 'Receita'], 0, 'As compras já foram lançadas contra o cartão (Passivo); o pagamento baixa a dívida.'],
+    ['Aplicação financeira feita a partir da conta corrente:', ['D Aplicação / C Banco', 'D Despesa / C Banco', 'D Banco / C Aplicação', 'D Receita / C Banco'], 0, 'Troca de Ativo: o dinheiro sai da conta e vai para a aplicação.']
+  ]);
+  B.auxiliar.push([ // 7 — resultado (DRE básica)
+    ['DRE é:', ['Demonstração do Resultado do Exercício (receitas − custos − despesas)', 'Declaração de renda', 'Documento de entrada', 'Relatório bancário'], 0, 'Mostra se houve lucro ou prejuízo no período.'],
+    ['CMV significa:', ['Custo das Mercadorias Vendidas', 'Conta de Movimento de Valores', 'Custo Mensal Variável', 'Crédito de Mercadorias'], 0, 'Custo do que foi efetivamente vendido.'],
+    ['Fórmula do CMV:', ['Estoque inicial + Compras − Estoque final', 'Vendas − Compras', 'Compras + Estoque final', 'Receita − Lucro'], 0, 'EI + C − EF.'],
+    ['Lucro bruto é:', ['Receita líquida − CMV', 'Receita − todas as despesas', 'Caixa do mês', 'Capital social'], 0, 'Antes das despesas operacionais.'],
+    ['Salário dos funcionários é:', ['Despesa (ou custo, se ligado à produção)', 'Ativo', 'PL', 'Receita'], 0, 'Gasto com pessoal entra no resultado.'],
+    ['Desconto concedido ao cliente no recebimento é:', ['Receita', 'Despesa financeira (desconto concedido)', 'Ativo', 'Passivo'], 1, 'Reduz o que a empresa recebeu.'],
+    ['Multa e juros pagos por atraso de boleto são:', ['Despesas', 'Receitas', 'Ativo', 'Parte do fornecedor'], 0, 'Encargos por atraso são despesa (financeira/multas).'],
+    ['Se as receitas são menores que custos e despesas, há:', ['Lucro', 'Prejuízo', 'Equilíbrio sempre', 'Aumento de capital'], 1, 'Resultado negativo = prejuízo.']
+  ]);
+  B.auxiliar.push([ // 8 — histórico e organização
+    ['Um bom histórico contábil deve conter:', ['Só "pagamento"', 'O que foi pago/recebido, de quem, e o documento (nº da NF/duplicata)', 'Só o valor', 'Só a data'], 1, 'O histórico precisa explicar o fato sem abrir outro documento.'],
+    ['Por que o histórico não deve copiar o texto cru do extrato (ex.: "SISPAG FORNEC")?', ['Porque não identifica quem recebeu nem o motivo', 'Porque é proibido pelo banco', 'Porque fica curto', 'Não há problema'], 0, 'Precisa compor fornecedor + documento + natureza.'],
+    ['Arquivos dos clientes devem ser salvos:', ['Em qualquer pasta', 'Na pasta da empresa, no ano/mês certo e com o nome padrão', 'Na área de trabalho', 'No e-mail'], 1, 'Organização padronizada evita perda e retrabalho.'],
+    ['Um documento repetido (mesmo arquivo duas vezes) deve:', ['Ser lançado duas vezes', 'Ser conferido e o repetido removido, mantendo o original', 'Ser ignorado sem conferir', 'Ser enviado ao cliente'], 1, 'Confere-se se é idêntico; mantém-se um.'],
+    ['Antes de lançar, o auxiliar deve conferir:', ['Data, valor, favorecido e documento', 'Só o valor', 'Só a data', 'Nada'], 0, 'Os quatro elementos garantem o lançamento certo.'],
+    ['Quando um valor do extrato não tem documento:', ['Lançar como despesa qualquer', 'Registrar a pendência e pedir o documento ao cliente', 'Apagar do extrato', 'Lançar como receita'], 1, 'Sem documento, pede-se ao cliente; não se inventa natureza.'],
+    ['No site, o botão "Processar Pagamentos" faz o quê?', ['Liga comprovantes/NFs aos pagamentos do Registro e sugere a classificação', 'Paga contas', 'Emite boletos', 'Gera folha'], 0, 'Faz o casamento dos documentos com os lançamentos.'],
+    ['Linha "ignorada" no Registro Contábil do site:', ['Some para sempre', 'Fica guardada e pode ser resgatada', 'Vira receita', 'Vai para outro banco'], 1, 'Ignorar não apaga: há a tela de Ignorados para resgatar.']
+  ]);
+  B.auxiliar.push([ // 9 — folha (sem cálculo de tributo)
+    ['O salário de novembro pago em 05/12 é despesa de:', ['Novembro', 'Dezembro', 'Janeiro', 'Do mês do pagamento'], 0, 'Competência: o trabalho foi em novembro (fica Salários a pagar até o pagamento).'],
+    ['Lançamento do pagamento do salário já provisionado:', ['D Salários a pagar / C Banco', 'D Banco / C Salários', 'D Despesa / C Banco de novo', 'D Salários / C Capital'], 0, 'Baixa a obrigação.'],
+    ['Adiantamento salarial (vale) pago no dia 20 é:', ['Despesa total do mês', 'Adiantamento (Ativo) que será descontado na folha', 'Receita', 'Lucro'], 1, 'É antecipação do salário do mês, compensada na folha.'],
+    ['Férias e 13º devem ser provisionados mensalmente porque:', ['O funcionário adquire o direito mês a mês (competência)', 'O banco exige', 'Só se pagos', 'Não precisam'], 0, 'A obrigação nasce ao longo do ano.'],
+    ['Relatório de líquidos da folha serve para:', ['Conferir quanto cada funcionário recebeu no banco', 'Calcular imposto da empresa', 'Emitir NF', 'Nada'], 0, 'É o que bate com os pagamentos do extrato (no site, Processar FOPAG).'],
+    ['Pagamento em lote "SISPAG SALARIOS" no extrato:', ['É um único funcionário', 'Pode ser vários funcionários somados num valor só', 'É tarifa', 'É imposto'], 1, 'Os comprovantes mostram cada pessoa; no site o lote pode ser aberto por pessoa.'],
+    ['Rescisão paga a ex-funcionário é:', ['Despesa com pessoal (conforme o termo de rescisão)', 'Receita', 'Ativo', 'PL'], 0, 'Baseada no TRCT.'],
+    ['Pró-labore do sócio deve ser lançado:', ['Como distribuição de lucros', 'Como despesa de pró-labore', 'No capital social', 'Como empréstimo'], 1, 'Pró-labore é remuneração pelo trabalho (despesa).']
+  ]);
+  B.auxiliar.push([ // 10 — revisão geral
+    ['Qual destas é conta de Receita?', ['Vendas de mercadorias', 'Fornecedores', 'Estoques', 'Banco'], 0, 'Receita de vendas tem natureza credora.'],
+    ['Capital social integralizado em dinheiro pelo sócio:', ['D Banco / C Capital social', 'D Capital / C Banco', 'D Banco / C Receita', 'D Despesa / C Capital'], 0, 'Entra dinheiro e aumenta o PL.'],
+    ['Depreciação representa:', ['O desgaste do bem do imobilizado ao longo do tempo', 'Um pagamento', 'Uma receita', 'Um imposto'], 0, 'Despesa sem saída de caixa.'],
+    ['O extrato bancário é documento de:', ['Terceiros (o banco), prova da movimentação', 'Uso interno do contador', 'Venda', 'Folha'], 0, 'Documento externo confiável.'],
+    ['Quando o Registro difere do extrato num dia, primeiro se verifica:', ['Lançamentos faltando, duplicados ou com data trocada', 'O imposto', 'O capital', 'Nada'], 0, 'São as causas mais comuns de diferença diária.'],
+    ['Cheque emitido e ainda não compensado aparece:', ['No razão, mas ainda não no extrato', 'No extrato, mas não no razão', 'Em nenhum', 'Na DRE'], 0, 'É item típico de conciliação.'],
+    ['Estorno é:', ['Lançamento inverso que anula um lançamento errado', 'Apagar o lançamento', 'Pagamento', 'Receita'], 0, 'O estorno mantém o histórico da correção.'],
+    ['Lucros acumulados aparecem no:', ['Patrimônio Líquido', 'Ativo circulante', 'Passivo circulante', 'DRE'], 0, 'Resultado ainda não destinado fica no PL.']
+  ]);
+
+  // ───────────────────────── ASSISTENTE ─────────────────────────
+  B.assistente.push([ // 1 — regimes tributários
+    ['Limite de receita bruta anual para o Simples Nacional (EPP):', ['R$ 360 mil', 'R$ 4,8 milhões', 'R$ 78 milhões', 'R$ 81 mil'], 1, 'Acima de R$ 3,6 mi, ICMS/ISS saem do DAS (sublimite); o teto é R$ 4,8 mi.'],
+    ['Limite anual do MEI:', ['R$ 81 mil', 'R$ 360 mil', 'R$ 4,8 milhões', 'R$ 120 mil'], 0, 'Receita bruta anual de até R$ 81 mil.'],
+    ['Lucro Presumido pode ser adotado por empresa com receita anual até:', ['R$ 4,8 milhões', 'R$ 78 milhões', 'R$ 10 milhões', 'Sem limite'], 1, 'Acima de R$ 78 mi, Lucro Real obrigatório.'],
+    ['Percentual de presunção de IRPJ para comércio (regra geral, até R$ 5 mi/ano):', ['8%', '32%', '16%', '1,6%'], 0, 'Comércio/indústria: 8% para IRPJ e 12% para CSLL.'],
+    ['Percentual de presunção para prestação de serviços em geral (IRPJ e CSLL):', ['8%', '12%', '32%', '38,4%'], 2, 'Serviços em geral: 32%.'],
+    ['Pela LC 224/2025, desde 2026 no Lucro Presumido, sobre a parcela da receita anual que passar de R$ 5 milhões:', ['Nada muda', 'Os percentuais de presunção ficam 10% maiores (ex.: 8% vira 8,8%)', 'A empresa vai para o Simples', 'Isenção total'], 1, 'Acréscimo de 10% nos percentuais só sobre o excedente de R$ 5 mi (R$ 1,25 mi por trimestre).'],
+    ['Alíquotas de PIS/COFINS no Lucro Presumido (cumulativo):', ['1,65% e 7,6%', '0,65% e 3%', '1% e 4%', 'Zero'], 1, 'Regime cumulativo: 0,65% + 3%, sem créditos.'],
+    ['O DAS é a guia de recolhimento do:', ['Lucro Real', 'Simples Nacional', 'FGTS', 'ICMS-ST'], 1, 'Documento de Arrecadação do Simples Nacional.']
+  ]);
+  B.assistente.push([ // 2 — retenções
+    ['Retenção de INSS na cessão de mão de obra (Lei 8.212, art. 31):', ['11% sobre o valor dos serviços da NF', '20%', '4,65%', '1,5%'], 0, 'O tomador retém 11% e recolhe em nome do prestador.'],
+    ['CSRF (PIS/COFINS/CSLL) retida na fonte sobre serviços profissionais:', ['4,65%', '11%', '1,5%', '3%'], 0, '0,65% + 3% + 1% = 4,65% (Lei 10.833, art. 30).'],
+    ['IRRF sobre serviços profissionais (ex.: consultoria) prestados por PJ:', ['1,5%', '4,65%', '27,5%', '0,5%'], 0, 'Regra geral do art. 714 do RIR/2018: 1,5%.'],
+    ['Empresa do Simples Nacional, como prestadora, sofre retenção de CSRF?', ['Sim, sempre', 'Não, é dispensada (deve declarar a opção ao tomador)', 'Só de IR', 'Só em dezembro'], 1, 'Optantes do Simples não sofrem retenção de PIS/COFINS/CSLL.'],
+    ['Quem recolhe o imposto retido na fonte?', ['O prestador', 'O tomador (fonte pagadora)', 'O banco', 'A prefeitura'], 1, 'A fonte pagadora retém e recolhe.'],
+    ['As retenções federais de PIS/COFINS/CSLL/IR são informadas pela:', ['EFD-Reinf (e DCTFWeb)', 'RAIS', 'GFIP', 'DIRF apenas'], 0, 'Desde 2025 a DIRF foi substituída pela EFD-Reinf/eSocial e DCTFWeb.'],
+    ['ISS retido pelo tomador ocorre conforme:', ['A lei do município (LC 116/2003)', 'A Receita Federal', 'O banco', 'O sindicato'], 0, 'Cada município define as hipóteses de responsabilidade, dentro da LC 116.'],
+    ['O valor líquido pago ao prestador após retenções é:', ['Valor da NF − retenções', 'Valor da NF + retenções', 'Só as retenções', 'Valor da NF'], 0, 'As retenções ficam como obrigação a recolher.']
+  ]);
+  B.assistente.push([ // 3 — notas fiscais e CFOP
+    ['CFOP 5.102 indica:', ['Venda de mercadoria adquirida de terceiros, dentro do estado', 'Compra para comercialização', 'Venda interestadual', 'Devolução'], 0, '5 = saída estadual; .102 = venda de mercadoria de terceiros.'],
+    ['CFOP iniciado por 6 indica:', ['Saída para outro estado', 'Entrada do estado', 'Exportação', 'Entrada de outro estado'], 0, '1/2/3 entradas; 5/6/7 saídas (estadual/interestadual/exterior).'],
+    ['NFS-e é a nota de:', ['Serviços', 'Mercadorias', 'Transporte', 'Consumidor'], 0, 'Nota Fiscal de Serviços eletrônica.'],
+    ['CT-e documenta:', ['Prestação de serviço de transporte', 'Venda de mercadorias', 'Serviço de consultoria', 'Folha'], 0, 'Conhecimento de Transporte eletrônico.'],
+    ['NFC-e é usada em:', ['Venda ao consumidor final no varejo', 'Venda entre empresas', 'Serviços', 'Importação'], 0, 'Nota Fiscal de Consumidor eletrônica.'],
+    ['Nota fiscal cancelada deve ser:', ['Lançada normalmente', 'Desconsiderada na escrituração (conferir no módulo NFs Canceladas)', 'Lançada como despesa', 'Somada à receita'], 1, 'Cancelada não gera efeito fiscal nem contábil.'],
+    ['Na chave de acesso da NF-e (44 dígitos) consta, entre outros:', ['CNPJ do emitente, modelo, série e número', 'Nome do cliente', 'Valor do frete', 'Endereço'], 0, 'A chave identifica o documento de forma única.'],
+    ['No site, as notas de compra aparecem no módulo:', ['NF-e Entrada', 'NF-e Saída', 'CT-e', 'Folha'], 0, 'NF-e Entrada (importadas por XML).']
+  ]);
+  B.assistente.push([ // 4 — folha e encargos
+    ['Alíquota do FGTS sobre a remuneração (regra geral):', ['8%', '11%', '20%', '2%'], 0, '8% (2% para menor aprendiz).'],
+    ['Desde 2024 o FGTS é recolhido pelo:', ['FGTS Digital (guia GFD, via eSocial)', 'GFIP/SEFIP', 'DARF comum', 'DAS'], 0, 'O FGTS Digital substituiu a GFIP para o FGTS.'],
+    ['Contribuição patronal previdenciária (empresa fora do Simples, regra geral):', ['20% sobre a folha + RAT/FAP + terceiros', '8%', '11%', '4,65%'], 0, 'Parte patronal de 20%, mais RAT ajustado pelo FAP e terceiros.'],
+    ['Em 2026, quem recebe até R$ 5.000,00 por mês de rendimento tributável:', ['Paga 27,5%', 'Fica isento de IR na prática (redução da Lei 15.270/2025)', 'Paga 7,5%', 'Paga 15%'], 1, 'A Lei 15.270/2025 zerou o IR até R$ 5 mil/mês, com redução gradual até R$ 7.350.'],
+    ['A contribuição previdenciária do empregado é:', ['Progressiva por faixas (7,5% a 14%) até o teto', 'Fixa de 11%', 'Fixa de 20%', 'Isenta'], 0, 'Desde a EC 103/2019, alíquotas progressivas.'],
+    ['O 13º salário é pago em:', ['Duas parcelas: até 30/11 e até 20/12', 'Uma parcela em janeiro', 'Julho', 'Junto das férias sempre'], 0, '1ª até 30/11 e 2ª até 20/12 (Lei 4.749/65).'],
+    ['O adicional de 1/3 nas férias é:', ['Obrigatório (CF, art. 7º, XVII)', 'Opcional', 'Só para gerentes', 'Só no Simples'], 0, 'Terço constitucional.'],
+    ['Empresa do Simples (Anexos I, II, III e V) recolhe a contribuição patronal de 20%?', ['Sim', 'Não, ela está dentro do DAS (exceto Anexo IV)', 'Só em dezembro', 'Paga em dobro'], 1, 'No Anexo IV a CPP é recolhida fora do DAS.']
+  ]);
+  B.assistente.push([ // 5 — ICMS e ISS
+    ['ICMS é imposto de competência:', ['Estadual', 'Municipal', 'Federal', 'Sindical'], 0, 'Estados e DF.'],
+    ['ISS é imposto de competência:', ['Municipal', 'Estadual', 'Federal', 'Previdenciária'], 0, 'Municípios e DF (LC 116/2003).'],
+    ['Alíquota máxima de ISS:', ['5%', '2%', '17%', '10%'], 0, 'Mínima 2% e máxima 5%.'],
+    ['ICMS-ST (substituição tributária) é:', ['Recolhimento antecipado do ICMS das etapas seguintes por um contribuinte', 'Isenção', 'Imposto federal', 'Retenção de ISS'], 0, 'O substituto recolhe pelo substituído.'],
+    ['No regime não cumulativo do ICMS, o imposto das compras:', ['Gera crédito para abater do ICMS das vendas', 'É perdido', 'Vira despesa sempre', 'É restituído em dinheiro'], 0, 'Débito das saídas − crédito das entradas.'],
+    ['DIFAL é:', ['Diferença entre alíquota interna e interestadual em operações para outro estado', 'Desconto de ISS', 'Taxa bancária', 'Retenção de IR'], 0, 'Devido nas operações interestaduais com consumidor final ou uso/consumo.'],
+    ['A guia de ICMS de MG nas obrigações mensais costuma ser:', ['DAE', 'DARF', 'DAS', 'GPS'], 0, 'Documento de Arrecadação Estadual.'],
+    ['Empresa do Simples que vende mercadoria destaca ICMS na NF para crédito do cliente?', ['Pode informar o crédito permitido (art. 23 da LC 123) quando o cliente é contribuinte', 'Sempre destaca alíquota cheia', 'Nunca há crédito', 'Só no Lucro Real'], 0, 'Há permissão de crédito no percentual informado.']
+  ]);
+  B.assistente.push([ // 6 — obrigações acessórias
+    ['SPED Contábil é a:', ['ECD (Escrituração Contábil Digital)', 'EFD-Contribuições', 'GFIP', 'RAIS'], 0, 'ECD: livros Diário e Razão digitais.'],
+    ['ECF é a escrituração que traz:', ['Apuração do IRPJ e CSLL (substituiu a DIPJ)', 'Folha', 'ICMS', 'ISS'], 0, 'Escrituração Contábil Fiscal.'],
+    ['DCTFWeb consolida débitos de:', ['Contribuições previdenciárias e, desde 2025, também tributos federais', 'ICMS', 'ISS', 'IPTU'], 0, 'Vinculada ao eSocial e EFD-Reinf; gera o DARF.'],
+    ['eSocial reúne informações de:', ['Folha, admissões, desligamentos, afastamentos', 'Notas fiscais', 'Estoque', 'Contratos bancários'], 0, 'Obrigações trabalhistas e previdenciárias.'],
+    ['EFD ICMS/IPI é entregue por:', ['Contribuintes de ICMS/IPI (em regra, fora do Simples)', 'MEI', 'Pessoa física', 'Prefeituras'], 0, 'O Simples, em regra, é dispensado.'],
+    ['A DEFIS é entregue por:', ['Empresas do Simples Nacional (anual)', 'Lucro Real', 'MEI', 'Pessoa física'], 0, 'Declaração de Informações Socioeconômicas e Fiscais.'],
+    ['Perder o prazo de uma obrigação acessória gera:', ['Multa por atraso', 'Nada', 'Restituição', 'Desconto'], 0, 'Multas específicas por atraso/omissão.'],
+    ['PGDAS-D é usado para:', ['Apurar mensalmente o Simples Nacional e gerar o DAS', 'Enviar folha', 'Emitir NF', 'Declarar IRPF'], 0, 'Programa Gerador do DAS Declaratório.']
+  ]);
+  B.assistente.push([ // 7 — provisões e conciliações
+    ['Provisão de férias é lançada:', ['D Despesa com férias / C Férias a pagar (Passivo)', 'D Banco / C Férias', 'Só quando paga', 'No PL'], 0, 'Reconhece a obrigação mês a mês.'],
+    ['Conciliação de fornecedores consiste em:', ['Conferir o saldo da conta com as notas em aberto', 'Pagar todos', 'Excluir notas', 'Nada'], 0, 'Saldo = títulos não pagos.'],
+    ['Saldo devedor em Fornecedores pode indicar:', ['Pagamento sem nota lançada ou adiantamento', 'Situação normal', 'Lucro', 'Imposto'], 0, 'Fornecedores tem natureza credora.'],
+    ['Imposto apurado no mês e pago no mês seguinte:', ['D Despesa de imposto / C Imposto a recolher; depois D Imposto a recolher / C Banco', 'Só no pagamento', 'D Banco / C Imposto', 'No PL'], 0, 'Competência na apuração; baixa no pagamento.'],
+    ['Juros/multa pagos junto de imposto em atraso:', ['Despesas (multa e juros), separados do principal', 'Somados ao imposto a recolher', 'Ativo', 'Receita'], 0, 'O principal baixa o passivo; encargos vão para despesa.'],
+    ['Composição de saldo de uma conta serve para:', ['Mostrar de quais itens o saldo é formado', 'Pagar contas', 'Emitir nota', 'Nada'], 0, 'No site há o módulo de composição de saldos.'],
+    ['Saldo antigo e parado em "Adiantamento a fornecedores" deve ser:', ['Analisado: recebeu a mercadoria e faltou baixar?', 'Mantido sempre', 'Lançado como receita', 'Ignorado'], 0, 'Saldo antigo geralmente é baixa esquecida.'],
+    ['Depreciação mensal: lançamento?', ['D Despesa de depreciação / C Depreciação acumulada', 'D Imobilizado / C Banco', 'D Banco / C Depreciação', 'D Depreciação acumulada / C Despesa'], 0, 'A depreciação acumulada é retificadora do imobilizado.']
+  ]);
+  B.assistente.push([ // 8 — distribuição de lucros e IR (2026)
+    ['Desde 2026 (Lei 15.270/2025), lucros pagos por uma mesma empresa a uma mesma pessoa física acima de R$ 50 mil no mês:', ['Continuam isentos', 'Sofrem retenção de 10% de IR na fonte sobre o total pago no mês', 'Pagam 27,5%', 'Pagam 15% só sobre o excedente'], 1, 'Retenção de 10% sobre o valor total quando passa de R$ 50 mil no mês.'],
+    ['Até R$ 50 mil por mês, por empresa, a distribuição de lucros a PF residente:', ['Não tem retenção na fonte', 'Tem 10% de retenção', 'Tem 15%', 'Tem 5%'], 0, 'Abaixo do limite mensal não há retenção (pode haver ajuste no IRPFM anual).'],
+    ['O IRPF mínimo (IRPFM) criado pela Lei 15.270/2025 atinge quem tem renda anual acima de:', ['R$ 600 mil', 'R$ 60 mil', 'R$ 5 milhões', 'R$ 28 mil'], 0, 'Alíquota progressiva até 10% para rendas acima de R$ 1,2 mi.'],
+    ['Lucros de 2025 aprovados até 31/12/2025 podiam ser pagos depois sem a nova retenção?', ['Sim, conforme a regra de transição da lei', 'Não', 'Só em dinheiro', 'Só no Simples'], 0, 'Transição para resultados até 2025 com aprovação até 31/12/2025.'],
+    ['Distribuição de lucros acima do lucro contábil apurado (sem escrituração) pode:', ['Ser tributada como remuneração', 'Ser sempre isenta', 'Virar capital', 'Nada'], 0, 'O excesso sem suporte contábil perde o tratamento de lucro.'],
+    ['Pró-labore sofre:', ['Contribuição previdenciária (11% do sócio e 20% patronal fora do Simples) e IR na tabela', 'Nada', 'Só FGTS', 'Só ISS'], 0, 'Pró-labore é remuneração do trabalho.'],
+    ['Lançamento da retenção de 10% de IR sobre lucros distribuídos:', ['D Lucros a distribuir / C IRRF a recolher (parte) e C Banco (líquido)', 'D Despesa / C Banco', 'D Banco / C Lucros', 'Não se lança'], 0, 'O sócio recebe o líquido; o IRRF vira obrigação da empresa.'],
+    ['Quem deve recolher o IR retido sobre os lucros?', ['A empresa pagadora', 'O sócio, na declaração', 'O banco', 'Ninguém'], 0, 'A empresa é a fonte pagadora.']
+  ]);
+  B.assistente.push([ // 9 — Reforma Tributária básico
+    ['A Reforma Tributária (EC 132/2023 e LC 214/2025) cria o IVA dual formado por:', ['CBS (federal) e IBS (estados/municípios)', 'ICMS e ISS', 'PIS e COFINS', 'IR e CSLL'], 0, 'CBS substitui PIS/COFINS; IBS substitui ICMS e ISS.'],
+    ['Em 2026 (ano de teste), as alíquotas destacadas são:', ['CBS 0,9% e IBS 0,1%', 'CBS 8,8% e IBS 17,7%', 'Zero', '10% cada'], 0, 'Destaque de teste, compensável com PIS/COFINS.'],
+    ['Quando PIS e COFINS deixam de existir?', ['2027', '2026', '2033', '2030'], 0, 'Em 2027 a CBS passa a valer em alíquota cheia.'],
+    ['ICMS e ISS são extintos totalmente em:', ['2033', '2027', '2026', '2029'], 0, 'Transição de 2029 a 2032, extinção em 2033.'],
+    ['Imposto Seletivo incide sobre:', ['Bens e serviços prejudiciais à saúde ou ao meio ambiente', 'Todos os serviços', 'Salários', 'Lucros'], 0, 'Ex.: cigarros, bebidas alcoólicas.'],
+    ['O novo modelo é "não cumulativo pleno", ou seja:', ['Dá crédito do imposto pago nas aquisições em geral', 'Não dá crédito nenhum', 'Só para indústria', 'Só para exportação'], 0, 'Crédito amplo, vinculado ao pagamento.'],
+    ['"Split payment" significa:', ['O imposto é separado e recolhido no momento do pagamento da operação', 'Parcelamento', 'Divisão de lucros', 'Pagamento em dobro'], 0, 'Recolhimento automático na liquidação financeira.'],
+    ['Empresas do Simples Nacional na reforma:', ['Continuam no Simples, podendo optar por recolher IBS/CBS por fora', 'São extintas', 'Vão para o Lucro Real', 'Ficam isentas de tudo'], 0, 'A opção por fora permite transferir créditos integrais aos clientes.']
+  ]);
+  B.assistente.push([ // 10 — revisão
+    ['A guia DARF é usada para:', ['Tributos federais', 'ICMS', 'ISS', 'FGTS'], 0, 'Documento de Arrecadação de Receitas Federais.'],
+    ['IRPJ no Lucro Presumido é apurado:', ['Trimestralmente', 'Mensalmente', 'Só anualmente', 'Semestralmente'], 0, 'Trimestres encerrados em mar/jun/set/dez.'],
+    ['Alíquota básica do IRPJ:', ['15% (+ adicional de 10% sobre o que passar de R$ 20 mil/mês)', '25% fixa', '9%', '34%'], 0, 'Adicional sobre a base acima de R$ 60 mil/trimestre.'],
+    ['Alíquota geral da CSLL:', ['9%', '15%', '20%', '1%'], 0, 'Instituições financeiras têm alíquotas maiores.'],
+    ['Nota de serviço tomado com ISS retido: o ISS retido fica como:', ['Obrigação a recolher do tomador', 'Despesa do prestador', 'Receita', 'Ativo'], 0, 'O tomador retém e recolhe ao município.'],
+    ['No site, as guias de impostos ligadas aos pagamentos são tratadas no botão:', ['Processar Tributos', 'Processar Fluxo', 'Gerar TXT', 'Importar XMLs'], 0, 'Busca as guias da pasta Tributos e liga aos pagamentos.'],
+    ['Juros sobre capital próprio (JCP) são calculados sobre:', ['O PL, limitados à TJLP', 'A receita', 'A folha', 'O estoque'], 0, 'Dedutíveis no Lucro Real, com retenção de IR.'],
+    ['Simples Nacional: a alíquota efetiva depende de:', ['Receita bruta dos últimos 12 meses e anexo da atividade', 'Número de sócios', 'Capital social', 'Folha apenas'], 0, 'RBT12 e anexo determinam a alíquota efetiva.']
+  ]);
+
+  // ───────────────────────── ANALISTA ─────────────────────────
+  B.analista.push([ // 1 — Lucro Real
+    ['LALUR é:', ['Livro de Apuração do Lucro Real (parte A e B), hoje dentro da ECF', 'Livro de inventário', 'Livro de ICMS', 'Livro caixa'], 0, 'Ajusta o lucro contábil por adições e exclusões.'],
+    ['Base do IRPJ no Lucro Real:', ['Lucro contábil + adições − exclusões − compensação de prejuízos', 'Receita × 8%', 'Folha', 'Caixa'], 0, 'Lucro real = lucro líquido ajustado.'],
+    ['Compensação de prejuízo fiscal no Lucro Real é limitada a:', ['30% do lucro real do período', '100%', '50%', 'Não é permitida'], 0, 'Trava de 30% (Lei 9.065/95).'],
+    ['Multa por infração de trânsito no Lucro Real é:', ['Adição (indedutível)', 'Exclusão', 'Dedutível', 'Neutra'], 0, 'Multas punitivas são indedutíveis.'],
+    ['Lucro Real anual com estimativa mensal permite:', ['Suspender/reduzir a estimativa com balancetes', 'Não pagar nada no ano', 'Pagar só em dezembro', 'Mudar para o Simples'], 0, 'Balancetes de suspensão/redução.'],
+    ['PIS/COFINS no Lucro Real (regra geral):', ['Não cumulativo: 1,65% e 7,6% com créditos', 'Cumulativo 0,65% e 3%', 'Isento', 'Pelo DAS'], 0, 'Leis 10.637/02 e 10.833/03.'],
+    ['Equivalência patrimonial positiva no Lucro Real é:', ['Exclusão', 'Adição', 'Tributada normalmente', 'Receita bruta'], 0, 'Resultado de MEP não compõe o lucro real.'],
+    ['Empresa com receita anual acima de R$ 78 milhões:', ['É obrigada ao Lucro Real', 'Pode ficar no Presumido', 'Vai para o Simples', 'Escolhe livremente'], 0, 'Lei 9.718/98, art. 14.']
+  ]);
+  B.analista.push([ // 2 — CPC e IFRS
+    ['CPC 47 trata de:', ['Receita de contrato com cliente', 'Estoques', 'Arrendamentos', 'Imobilizado'], 0, 'Modelo de 5 etapas para reconhecer receita.'],
+    ['CPC 06 (R2) — arrendamentos: para o arrendatário, em regra:', ['Reconhece direito de uso (ativo) e passivo de arrendamento', 'Só despesa de aluguel', 'Nada no balanço', 'Receita'], 0, 'Exceções: curto prazo e baixo valor.'],
+    ['CPC 25 — provisão é reconhecida quando:', ['Há obrigação presente, saída de recursos provável e estimativa confiável', 'Sempre que houver processo', 'Nunca', 'Só se pago'], 0, 'Passivo contingente (possível) só é divulgado.'],
+    ['CPC 01 — teste de recuperabilidade (impairment) compara o valor contábil com:', ['O valor recuperável (maior entre valor justo líquido e valor em uso)', 'O custo histórico', 'O valor de seguro', 'A receita'], 0, 'Se o contábil for maior, reconhece perda.'],
+    ['CPC 16 — estoques são mensurados por:', ['Custo ou valor realizável líquido, dos dois o menor', 'Valor de venda', 'Valor justo sempre', 'Custo de reposição'], 0, 'Regra do menor.'],
+    ['CPC 27 — a depreciação deve refletir:', ['O padrão de consumo dos benefícios do ativo, pela vida útil estimada', 'As taxas fiscais obrigatoriamente', 'O valor de mercado', 'O pagamento'], 0, 'Vida útil econômica, revisada periodicamente.'],
+    ['CPC 00 (R2) — características qualitativas fundamentais:', ['Relevância e representação fidedigna', 'Rapidez e baixo custo', 'Comparabilidade e tempestividade', 'Conservadorismo'], 0, 'As demais são de melhoria.'],
+    ['CPC 23 — mudança de política contábil é aplicada:', ['Retrospectivamente, em regra', 'Só daqui para frente', 'Nunca', 'Só no fiscal'], 0, 'Mudança de estimativa é prospectiva.']
+  ]);
+  B.analista.push([ // 3 — DFC e demonstrações
+    ['A DFC (CPC 03) classifica os fluxos em:', ['Operacionais, de investimento e de financiamento', 'Receitas e despesas', 'Curto e longo prazo', 'Fixos e variáveis'], 0, 'Três grupos de atividades.'],
+    ['Pagamento de empréstimo (principal) na DFC é atividade de:', ['Financiamento', 'Operacional', 'Investimento', 'Nenhuma'], 0, 'Relaciona-se a capital de terceiros.'],
+    ['Compra de máquina à vista na DFC é:', ['Investimento', 'Financiamento', 'Operacional', 'Não entra'], 0, 'Aquisição de ativo não circulante.'],
+    ['Dividendos pagos, pelo CPC 03, são classificados preferencialmente em:', ['Financiamento (ou operacional, se for política divulgada)', 'Investimento', 'Sempre operacional', 'Não entram'], 0, 'O CPC 03 permite as duas, com consistência.'],
+    ['Método indireto da DFC parte do:', ['Lucro líquido, ajustado por itens sem efeito caixa e variações de capital de giro', 'Saldo de caixa', 'Total de receitas recebidas', 'Imposto pago'], 0, 'Depreciação é somada de volta, por exemplo.'],
+    ['DMPL mostra:', ['As mutações do patrimônio líquido no período', 'Os fluxos de caixa', 'O resultado', 'Os impostos'], 0, 'Demonstração das Mutações do PL.'],
+    ['Notas explicativas são:', ['Parte integrante das demonstrações contábeis', 'Opcionais', 'Só para S.A.', 'Só fiscais'], 0, 'Detalham políticas e saldos.'],
+    ['Capital circulante líquido =', ['Ativo circulante − Passivo circulante', 'Ativo total − Passivo total', 'Caixa − Fornecedores', 'Receita − Custo'], 0, 'Indicador de folga financeira.']
+  ]);
+  B.analista.push([ // 4 — Reforma Tributária avançado
+    ['Na LC 214/2025, o crédito de IBS/CBS nas aquisições depende, em regra:', ['Da extinção do débito do fornecedor (pagamento/split payment)', 'Só da emissão da NF', 'Do faturamento', 'Do lucro'], 0, 'Crédito vinculado ao efetivo recolhimento.'],
+    ['Em 2026, o contribuinte que cumprir as obrigações acessórias do teste:', ['É dispensado do recolhimento da CBS/IBS destacados', 'Paga em dobro', 'Paga só IBS', 'Perde créditos de PIS/COFINS'], 0, 'O ano de 2026 é educativo.'],
+    ['O Comitê Gestor do IBS é responsável por:', ['Arrecadar e distribuir o IBS entre estados e municípios', 'Arrecadar a CBS', 'Fiscalizar o IR', 'Julgar o Simples'], 0, 'Gestão compartilhada do imposto subnacional.'],
+    ['O IBS adota o princípio do destino, ou seja:', ['O imposto pertence ao local do consumo', 'O imposto fica com o local de produção', 'É dividido igualmente', 'É federal'], 0, 'Acaba com a guerra fiscal de origem.'],
+    ['A cesta básica nacional na reforma tem:', ['Alíquota zero de IBS/CBS', 'Alíquota cheia', 'Imposto Seletivo', 'Redução de 30%'], 0, 'Produtos da Cesta Básica Nacional com alíquota zero.'],
+    ['Serviços de saúde e educação, em regra, têm:', ['Redução de 60% das alíquotas', 'Alíquota cheia', 'Alíquota zero sempre', 'Imposto Seletivo'], 0, 'Regime diferenciado com redução de 60%.'],
+    ['De 2029 a 2032, ICMS e ISS:', ['São reduzidos gradualmente enquanto o IBS aumenta', 'Dobram', 'Ficam iguais', 'Somem em 2029'], 0, 'Transição: 10%, 20%, 30%, 40% de redução até 2032.'],
+    ['IBS e CBS são "por fora", o que significa:', ['Não integram a própria base de cálculo nem a de outros tributos da reforma', 'São pagos no exterior', 'Não são destacados', 'São embutidos no preço'], 0, 'Fim do "cálculo por dentro" do ICMS.']
+  ]);
+  B.analista.push([ // 5 — dividendos, JCP e IRPFM
+    ['Lei 15.270/2025: a retenção de 10% sobre lucros acima de R$ 50 mil/mês funciona como:', ['Antecipação do IRPF mínimo (IRPFM) do ajuste anual', 'Tributação definitiva e isolada', 'Contribuição previdenciária', 'Imposto estadual'], 0, 'É compensada no cálculo anual do IRPFM.'],
+    ['No IRPFM, a alíquota para renda anual de R$ 1,2 milhão ou mais é:', ['10%', '27,5%', '5%', '15%'], 0, 'Progressiva de 0% (R$ 600 mil) até 10% (R$ 1,2 mi).'],
+    ['O IRPFM considera um redutor para evitar que a soma da tributação da empresa e do sócio ultrapasse:', ['As alíquotas nominais combinadas de IRPJ/CSLL (34% na regra geral)', '50%', '10%', '27,5%'], 0, 'Mecanismo de limite da carga total.'],
+    ['JCP pagos ou creditados são, para a empresa no Lucro Real:', ['Dedutíveis dentro dos limites (TJLP sobre PL e 50% do lucro)', 'Indedutíveis', 'Receita', 'Isentos de IR na fonte'], 0, 'Lei 9.249/95, art. 9º.'],
+    ['Lucros distribuídos a sócio residente no exterior, desde 2026:', ['Sujeitam-se a IR na fonte de 10%', 'Continuam isentos', 'Pagam 27,5%', 'Pagam 0,9%'], 0, 'A lei instituiu retenção sobre remessas de lucros ao exterior.'],
+    ['Para aplicar a regra de transição dos lucros até 2025, era necessário:', ['Aprovar a distribuição até 31/12/2025', 'Pagar tudo em 2025', 'Mudar de regime', 'Nada'], 0, 'Aprovação formal dentro do prazo.'],
+    ['Lucros de empresa do Simples Nacional:', ['Também entram na regra de retenção acima de R$ 50 mil/mês (verificar regulamentação vigente)', 'Nunca são tributados', 'Pagam ICMS', 'Pagam ISS'], 0, 'A lei não excluiu o Simples da retenção; acompanhar a regulamentação.'],
+    ['Pagamento de lucros sem escrituração contábil regular, no Presumido, é isento até:', ['O lucro presumido menos os tributos (base presumida)', 'Sem limite', 'Zero', 'O faturamento'], 0, 'Acima disso, só com escrituração que comprove lucro maior.']
+  ]);
+  B.analista.push([ // 6 — Lucro Presumido 2026 (LC 224/2025)
+    ['A LC 224/2025 aumenta em 10% os percentuais de presunção sobre:', ['A parcela da receita bruta anual que exceder R$ 5 milhões', 'Toda a receita', 'Só serviços', 'Só o Simples'], 0, 'O acréscimo é só sobre o excedente.'],
+    ['Comércio com receita acima de R$ 5 mi: presunção do IRPJ sobre o excedente passa de 8% para:', ['8,8%', '18%', '32%', '9%'], 0, '8% × 1,10 = 8,8%.'],
+    ['Serviços em geral acima de R$ 5 mi: presunção sobre o excedente passa de 32% para:', ['35,2%', '42%', '38,4%', '32%'], 0, '32% × 1,10.'],
+    ['Na apuração trimestral, o limite de R$ 5 milhões corresponde a:', ['R$ 1,25 milhão por trimestre, com ajuste nos trimestres seguintes', 'R$ 5 mi por trimestre', 'R$ 416 mil', 'Não há proporção'], 0, 'Distribuição proporcional ao período.'],
+    ['Pela anterioridade nonagesimal, o acréscimo na CSLL em 2026 passou a valer:', ['A partir do 2º trimestre (limite anual proporcional de R$ 3,75 mi)', 'Desde janeiro', 'Só em 2027', 'Nunca'], 0, 'Contribuições obedecem à noventena.'],
+    ['Um cliente do Presumido fatura R$ 4 milhões por ano. A LC 224 afeta o IRPJ dele?', ['Não, a receita não passa de R$ 5 milhões', 'Sim, em 10% de tudo', 'Sim, vai para o Real', 'Sim, dobra'], 0, 'Só o excedente de R$ 5 mi é atingido.'],
+    ['Antes de recomendar troca de regime por causa da LC 224, o analista deve:', ['Simular Presumido x Real com dados reais (margem, créditos de PIS/COFINS, folha)', 'Trocar automaticamente', 'Ir para o Simples', 'Nada'], 0, 'Planejamento tributário baseado em números.'],
+    ['A LC 224/2025 foi regulamentada por:', ['Decreto nº 12.808/2025', 'IN 1.700/2017', 'LC 123/2006', 'Lei 6.404/76'], 0, 'O decreto reiterou o acréscimo de 10%.']
+  ]);
+  B.analista.push([ // 7 — análise e fechamento
+    ['Liquidez corrente =', ['Ativo circulante ÷ Passivo circulante', 'Caixa ÷ Receita', 'PL ÷ Ativo', 'Lucro ÷ Receita'], 0, 'Acima de 1 indica folga no curto prazo.'],
+    ['Margem líquida =', ['Lucro líquido ÷ Receita líquida', 'Lucro ÷ PL', 'Receita ÷ Ativo', 'Custo ÷ Receita'], 0, 'Quanto sobra de cada real vendido.'],
+    ['EBITDA é:', ['Lucro antes de juros, impostos, depreciação e amortização', 'Lucro líquido', 'Caixa final', 'Receita bruta'], 0, 'Indicador de geração operacional.'],
+    ['No fechamento mensal, antes de entregar o balancete, o analista confere:', ['Bancos conciliados, contas a classificar zeradas, provisões e saldos invertidos', 'Só a DRE', 'Só os impostos', 'Nada'], 0, 'Checklist de fechamento.'],
+    ['Saldo invertido em Clientes (credor) pode indicar:', ['Recebimento sem venda lançada ou adiantamento de cliente', 'Situação normal', 'Lucro', 'Prejuízo'], 0, 'Investigar e reclassificar.'],
+    ['Diferença entre saldo contábil e extrato após conciliação completa deve ser:', ['Zero', 'Qualquer valor', 'Lançada como receita', 'Ignorada'], 0, 'Conciliação concluída não deixa diferença.'],
+    ['Ajuste de exercícios anteriores (erro de período passado) é lançado:', ['Em Lucros/Prejuízos acumulados (PL), não no resultado do ano', 'Na DRE do ano', 'No caixa', 'Não se corrige'], 0, 'CPC 23 / Lei 6.404, art. 186.'],
+    ['Por que não se altera mês já fechado e entregue sem controle?', ['Muda saldos já informados (balancete, declarações) e quebra a continuidade', 'Não há problema', 'Só por costume', 'Porque o banco proíbe'], 0, 'Alterações em período fechado exigem registro e justificativa.']
+  ]);
+  B.analista.push([ // 8 — PIS/COFINS não cumulativo e créditos
+    ['No regime não cumulativo, dá crédito de PIS/COFINS a aquisição de:', ['Insumos essenciais/relevantes à atividade (STJ, REsp 1.221.170)', 'Qualquer despesa', 'Salários', 'Multas'], 0, 'Critério da essencialidade e relevância.'],
+    ['Mão de obra paga a pessoa física dá crédito de PIS/COFINS?', ['Não', 'Sim', 'Só em dezembro', 'Só no Presumido'], 0, 'Vedado pela legislação.'],
+    ['Energia elétrica consumida nos estabelecimentos da empresa:', ['Gera crédito de PIS/COFINS no não cumulativo', 'Não gera', 'Gera só ICMS', 'É indedutível'], 0, 'Previsão expressa nas Leis 10.637/10.833.'],
+    ['A exclusão do ICMS da base do PIS/COFINS (Tema 69 STF) considera:', ['O ICMS destacado na nota', 'O ICMS pago', 'O ICMS-ST', 'Nenhum'], 0, 'Modulação a partir de 15/03/2017.'],
+    ['Receita financeira no não cumulativo tem PIS/COFINS de:', ['0,65% e 4% (Decreto 8.426/2015)', 'Zero', '1,65% e 7,6%', '3% e 0,65%'], 0, 'Alíquotas restabelecidas.'],
+    ['Crédito extemporâneo de PIS/COFINS pode ser aproveitado em até:', ['5 anos', '1 ano', '10 anos', 'Não pode'], 0, 'Prazo prescricional.'],
+    ['A EFD-Contribuições é entregue:', ['Mensalmente', 'Anualmente', 'Trimestralmente', 'Só quando houver crédito'], 0, 'Escrituração mensal.'],
+    ['Em 2027, com a CBS, os créditos acumulados de PIS/COFINS:', ['Poderão ser compensados/ressarcidos conforme regras de transição', 'Somem', 'Viram ICMS', 'Viram lucro'], 0, 'A LC 214/2025 prevê o aproveitamento dos saldos.']
+  ]);
+  B.analista.push([ // 9 — societário e consultivo
+    ['Na sociedade limitada, a responsabilidade dos sócios é:', ['Restrita ao valor das cotas, mas solidária pela integralização do capital', 'Ilimitada', 'Inexistente', 'Só do administrador'], 0, 'Código Civil, art. 1.052.'],
+    ['A escrituração contábil precisa ter base em documentos (Código Civil, art. 1.179, e ITG 2000):', ['Correto', 'Errado', 'Só para S.A.', 'Só no Lucro Real'], 0, 'Fundamento usado também nos pedidos aos clientes.'],
+    ['S.A. tem o capital dividido em:', ['Ações', 'Cotas', 'Partes iguais', 'Títulos'], 0, 'Limitada usa cotas.'],
+    ['Distribuição desproporcional de lucros na limitada é possível?', ['Sim, se prevista no contrato social', 'Nunca', 'Só na S.A.', 'Só com prejuízo'], 0, 'Código Civil, art. 1.007, com cláusula expressa.'],
+    ['Reserva legal na S.A.:', ['5% do lucro líquido até 20% do capital', '10% sempre', 'Não existe', '50%'], 0, 'Lei 6.404, art. 193.'],
+    ['Dividendo mínimo obrigatório na S.A., se o estatuto for omisso:', ['50% do lucro líquido ajustado', '25%', '10%', '100%'], 0, 'Lei 6.404, art. 202.'],
+    ['Incorporação, fusão e cisão exigem:', ['Laudo de avaliação e balanço de referência', 'Nada', 'Só alteração no banco', 'Só e-mail'], 0, 'Lei 6.404, arts. 226 a 229.'],
+    ['Ao orientar um cliente, o analista deve:', ['Basear-se em norma vigente e registrar a orientação por escrito', 'Falar de memória', 'Evitar responder', 'Copiar internet sem conferir'], 0, 'Segurança técnica e documental.']
+  ]);
+  B.analista.push([ // 10 — revisão geral
+    ['Adicional do IRPJ incide sobre a parcela do lucro que exceder:', ['R$ 20 mil por mês (R$ 240 mil/ano)', 'R$ 50 mil por mês', 'R$ 5 mil', 'R$ 1 milhão'], 0, 'Adicional de 10%.'],
+    ['Empresa no Lucro Real com prejuízo contábil paga IRPJ?', ['Em regra não, salvo adições que gerem lucro real positivo', 'Sempre paga', 'Paga em dobro', 'Paga pelo DAS'], 0, 'Depende do lucro real após ajustes.'],
+    ['Venda de imobilizado: o ganho de capital no Presumido é:', ['Adicionado diretamente à base do IRPJ/CSLL', 'Presumido em 8%', 'Isento', 'Excluído'], 0, 'Não entra na receita bruta para presunção.'],
+    ['Na reforma, o crédito presumido e regimes específicos serão:', ['Definidos em lei complementar (LC 214/2025) para setores específicos', 'Livres', 'Extintos sem regra', 'Definidos pelo município'], 0, 'Combustíveis, financeiros, imóveis etc.'],
+    ['Provisão para devedores duvidosos (PCLD) no Lucro Real:', ['É adicionada; a perda só é dedutível nos critérios da Lei 9.430/96', 'É sempre dedutível', 'É receita', 'Não existe'], 0, 'Dedutibilidade com critérios.'],
+    ['Diferenças temporárias geram:', ['IR/CS diferidos (CPC 32)', 'Nada', 'Receita bruta', 'Capital'], 0, 'Ativos e passivos fiscais diferidos.'],
+    ['Erro material identificado após a entrega da ECD exige:', ['ECD substituta (com termo/justificativa) e revisão das declarações afetadas', 'Nada', 'Novo CNPJ', 'Excluir a empresa'], 0, 'Correção formal.'],
+    ['Melhor prática ao receber legislação nova:', ['Ler a fonte oficial (Planalto/Receita), registrar o impacto por cliente e atualizar rotinas', 'Esperar o cliente perguntar', 'Ignorar', 'Seguir só redes sociais'], 0, 'Atualização contínua e documentada.']
+  ]);
+
+  // embaralha as alternativas de forma fixa (mesma ordem sempre, para a prova e o PDF baterem), espalhando a correta entre a/b/c/d
+  Object.keys(B).forEach(nv => B[nv].forEach((prova, pi) => prova.forEach((q, qi) => {
+    let seed = 0; const chave = nv + pi + '_' + qi; for (const ch of chave) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+    const ordem = [0, 1, 2, 3]; for (let k = 3; k > 0; k--) { seed = (seed * 1103515245 + 12345) >>> 0; const r = (seed >>> 16) % (k + 1); [ordem[k], ordem[r]] = [ordem[r], ordem[k]]; }
+    q[1] = ordem.map(o => q[1][o]); q[2] = ordem.indexOf(q[2]);
+  })));
+
+  // ───────────────────────── TELA ─────────────────────────
+  const T = { nivel: '', prova: -1, pessoa: '', resp: [], fim: false, hist: null };
+  function ov() { return (typeof AvalEquipe !== 'undefined' && document.getElementById('aeModal')) || (function () { const o = document.createElement('div'); o.id = 'aeModal'; o.style.cssText = 'position:fixed;inset:0;background:var(--white);color:var(--ink);z-index:8990;overflow:auto'; document.body.appendChild(o); return o; })(); }
+  const pessoas = () => [...new Set([...(typeof getResps === 'function' ? getResps() : [])].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const cab = (titulo, voltar) => '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px"><button class="btn bo" onclick="' + voltar + '">‹ Voltar</button><b style="font-size:20px">' + titulo + '</b><span style="margin-left:auto"><button class="btn bo" onclick="AvalEquipe.fechar()">✕ Fechar</button></span></div>';
+  async function carregarHist() { const r = await _supaClient.from('avaliacoes_teoricas').select('*').order('criado_em', { ascending: false }).limit(500); T.hist = r.data || []; }
+  async function desenhar() {
+    const o = ov();
+    if (!T.nivel) {
+      if (!T.hist) { try { await carregarHist(); } catch (e) { T.hist = []; } }
+      const card = (k, d) => '<div onclick="AvalTeorica.nivel(\'' + k + '\')" style="cursor:pointer;border:1px solid var(--border);border-radius:12px;padding:20px;width:260px;background:var(--bg)"><div style="font-weight:700;font-size:16px;margin-bottom:4px">' + NIVEIS[k] + '</div><div style="font-size:13px;color:var(--slate)">' + d + '</div><div style="font-size:12px;margin-top:8px">10 provas · 8 questões cada</div></div>';
+      let h = '<div style="padding:22px 48px">' + cab('📚 Avaliações teóricas', 'AvalEquipe.ir(\'inicio\')')
+        + '<div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:26px">' + card('auxiliar', 'Lançamentos, conciliação, distribuição de lucros, rotina do site. Sem tributos.') + card('assistente', 'Regimes, retenções, notas, folha, obrigações e noções da reforma.') + card('analista', 'Lucro Real, CPCs, DFC, reforma tributária, dividendos 2026 e LC 224.') + '</div>'
+        + '<b style="font-size:15px">Resultados</b>';
+      h += (T.hist || []).length ? '<table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:8px"><tr style="text-align:left;color:var(--slate)"><th style="padding:6px">Data</th><th style="padding:6px">Pessoa</th><th style="padding:6px">Nível</th><th style="padding:6px">Prova</th><th style="padding:6px">Acertos</th></tr>'
+        + T.hist.map(r => { const pct = Math.round(r.acertos * 100 / (r.total || 1)); return '<tr style="border-top:1px solid var(--border)"><td style="padding:6px">' + new Date(r.criado_em).toLocaleString('pt-BR') + '</td><td style="padding:6px">' + E(r.pessoa) + '</td><td style="padding:6px">' + E(NIVEIS[r.nivel] || r.nivel) + '</td><td style="padding:6px">Avaliação ' + r.prova + '</td><td style="padding:6px;font-weight:700;color:' + (pct >= 70 ? '#15803d' : '#b91c1c') + '">' + r.acertos + '/' + r.total + ' (' + pct + '%)</td></tr>'; }).join('') + '</table>'
+        : '<div style="color:var(--slate);font-size:13px;margin-top:8px">Nenhuma prova feita ainda.</div>';
+      o.innerHTML = h + '</div>'; return;
+    }
+    if (T.prova < 0) {
+      const lst = B[T.nivel].map((q, i) => '<div onclick="AvalTeorica.prova(' + i + ')" style="cursor:pointer;border:1px solid var(--border);border-radius:10px;padding:14px 18px;width:180px;background:var(--bg)"><b>Avaliação ' + (i + 1) + '</b><div style="font-size:12px;color:var(--slate);margin-top:4px">' + q.length + ' questões</div></div>').join('');
+      o.innerHTML = '<div style="padding:22px 48px">' + cab('📚 ' + NIVEIS[T.nivel], 'AvalTeorica.nivel(\'\')') + '<div style="display:flex;gap:14px;flex-wrap:wrap">' + lst + '</div></div>'; return;
+    }
+    const Q = B[T.nivel][T.prova], tit = NIVEIS[T.nivel] + ' — Avaliação ' + (T.prova + 1);
+    let h = '<div style="padding:22px 48px;max-width:980px">' + cab('📚 ' + E(tit), 'AvalTeorica.prova(-1)')
+      + '<div style="display:flex;gap:10px;align-items:center;margin-bottom:16px;flex-wrap:wrap"><label style="font-size:13px">Colaborador:</label><select id="avtPessoa" onchange="AvalTeorica.setPessoa(this.value)" ' + (T.fim ? 'disabled' : '') + ' style="padding:6px 10px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--ink)"><option value="">— escolha —</option>' + pessoas().map(p => '<option' + (p === T.pessoa ? ' selected' : '') + '>' + E(p) + '</option>').join('') + '</select>'
+      + '<button class="btn bsm" style="background:#dc2626;color:#fff;border-color:#dc2626" onclick="AvalTeorica.pdf(' + (T.fim ? 'true' : 'false') + ')" title="' + (T.fim ? 'Prova com gabarito comentado' : 'Prova em branco para aplicar no papel') + '">PDF</button></div>';
+    let acertos = 0;
+    Q.forEach((q, i) => {
+      const r = T.resp[i];
+      if (T.fim && r === q[2]) acertos++;
+      h += '<div style="border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin-bottom:12px;background:var(--bg)"><div style="font-weight:700;margin-bottom:8px">' + (i + 1) + '. ' + E(q[0]) + '</div>'
+        + q[1].map((a, j) => { let cor = ''; if (T.fim) cor = j === q[2] ? 'color:#15803d;font-weight:700' : (j === r ? 'color:#b91c1c;text-decoration:line-through' : ''); return '<label style="display:block;padding:3px 0;cursor:' + (T.fim ? 'default' : 'pointer') + ';' + cor + '"><input type="radio" name="avt' + i + '" ' + (r === j ? 'checked' : '') + ' ' + (T.fim ? 'disabled' : '') + ' onchange="AvalTeorica.resp(' + i + ',' + j + ')"> ' + 'abcd'[j] + ') ' + E(a) + '</label>'; }).join('')
+        + (T.fim ? '<div style="font-size:12.5px;margin-top:6px;color:var(--slate)">' + (r === q[2] ? '✅ ' : '❌ ') + E(q[3]) + '</div>' : '') + '</div>';
+    });
+    h += T.fim ? '<div style="font-size:16px;font-weight:700;margin:10px 0">Resultado: ' + acertos + ' de ' + Q.length + ' (' + Math.round(acertos * 100 / Q.length) + '%)</div><button class="btn bo" onclick="AvalTeorica.prova(' + T.prova + ')">Refazer</button>'
+      : '<button class="btn bp" onclick="AvalTeorica.finalizar()">Finalizar e corrigir</button>';
+    o.innerHTML = h + '</div>';
+  }
+  async function finalizar() {
+    const Q = B[T.nivel][T.prova];
+    if (!T.pessoa) { toast('Escolha o colaborador.', 'err'); return; }
+    const falta = Q.findIndex((q, i) => T.resp[i] == null); if (falta >= 0) { toast('Falta responder a questão ' + (falta + 1) + '.', 'err'); return; }
+    const acertos = Q.filter((q, i) => T.resp[i] === q[2]).length;
+    const autor = (typeof currentUser !== 'undefined' && currentUser && currentUser.nome) || '';
+    const { data, error } = await _supaClient.from('avaliacoes_teoricas').insert({ pessoa: T.pessoa, nivel: T.nivel, prova: T.prova + 1, acertos, total: Q.length, respostas: T.resp, autor }).select('id');
+    if (error || !data || !data.length) { toast('Não consegui gravar o resultado: ' + ((error && error.message) || 'sem confirmação'), 'err'); return; }
+    T.fim = true; T.hist = null; toast('Resultado salvo ✓', 'ok'); desenhar();
+  }
+  function pdf(comGabarito) {
+    const Q = B[T.nivel][T.prova], tit = 'Avaliação teórica — ' + NIVEIS[T.nivel] + ' — Avaliação ' + (T.prova + 1);
+    const w = window.open('', '_blank'); if (!w) { toast('Libere pop-ups para gerar o PDF.', 'err'); return; }
+    const corpo = Q.map((q, i) => '<div class="q"><b>' + (i + 1) + '. ' + E(q[0]) + '</b>' + q[1].map((a, j) => '<div class="a' + (comGabarito && j === q[2] ? ' ok' : '') + '">( ' + (comGabarito && j === q[2] ? 'X' : '&nbsp;') + ' ) ' + 'abcd'[j] + ') ' + E(a) + '</div>').join('') + (comGabarito ? '<div class="e">' + E(q[3]) + '</div>' : '') + '</div>').join('');
+    w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>' + E(tit) + '</title><style>body{font-family:Arial,sans-serif;font-size:12.5px;margin:28px;color:#000}h1{font-size:18px;margin:0}h2{font-size:14px;font-weight:normal;margin:4px 0 14px}.q{margin-bottom:12px;page-break-inside:avoid}.a{margin:3px 0 0 14px}.ok{font-weight:bold}.e{margin:4px 0 0 14px;font-style:italic;color:#333}.l{margin:10px 0 18px;border-bottom:1px solid #000;width:60%}</style></head><body><h1>JJR</h1><h2>' + E(tit) + '</h2>'
+      + (comGabarito ? '' : '<div class="l">Nome:</div><div class="l" style="width:30%">Data:</div>') + corpo + '<script>window.onload=function(){window.print()}<\/script></body></html>');
+    w.document.close();
+  }
+  root.AvalTeorica = {
+    abrir: () => { T.nivel = ''; T.prova = -1; T.hist = null; desenhar(); },
+    nivel: k => { T.nivel = k; T.prova = -1; desenhar(); },
+    prova: i => { T.prova = i; T.resp = []; T.fim = false; desenhar(); },
+    resp: (i, j) => { T.resp[i] = j; },
+    setPessoa: p => { T.pessoa = p; },
+    finalizar, pdf, _B: B
+  };
+})(window);
