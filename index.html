@@ -1150,7 +1150,7 @@ html.dark-mode span.af-sem-txt-badge, :root[data-theme="dark"] span.af-sem-txt-b
 })();
 </script>
 <script src="calendario-intervalo.js?v=2"></script>
-<script src="fastlube.js?v=101"></script>
+<script src="fastlube.js?v=102"></script>
 <script src="apuracao-presumido.js?v=32"></script>
 <script src="analises.js?v=7"></script>
 <script>
@@ -36505,6 +36505,9 @@ async function abrirLancctbVerComposicaoKarater(extratoId){
 // Pedido do usuário 21/10/2026 (Kajuna): conciliar e IDENTIFICAR são etapas diferentes. Se sabemos QUEM é e QUAL título do Fluxo é, a pendência não pode voltar a ser "genérica" só porque falta a NF: o Registro mostra
 // "FLUXO IDENTIFICADO — <o que falta>" + fornecedor, CNPJ, NF/duplicata e parcela informadas pelo Fluxo, data e valor. Só texto da coluna "Informação" das PENDÊNCIAS de saída (nada contábil, nenhuma baixa); o texto original (ex.: "Separada pelo Fluxo…")
 // fica depois de " || ". Rodar de novo troca a marca (idempotente).
+// Marca do Passo 0.9 (soma dos comprovantes do dia não fecha com o banco) na Informação da linha — o texto original fica depois de " || "
+const LANCCTB_MARCA_GRUPO='SOMA DOS COMPROVANTES NÃO FECHA';
+function _lancctbInfoSemMarcaGrupo(info){ const t=String(info||''); if(!t.startsWith(LANCCTB_MARCA_GRUPO+' — ')) return t; const i=t.indexOf(' || '); return i>=0?t.slice(i+4):''; }
 function _lancctbInfoSemMarcaFluxo(info){ const t=String(info||''); if(!/^(FLUXO IDENTIFICADO|SEM FLUXO LIGADO) — /.test(t)) return t; const i=t.indexOf(' || '); return i>=0?t.slice(i+4):''; }
 async function _lancctbMarcarIdentificacaoFluxo(eid,contaId){
   const fmt=v=>Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -36517,6 +36520,8 @@ async function _lancctbMarcarIdentificacaoFluxo(eid,contaId){
       const { data: velhas } = await _lancctbFetchTudo(()=>_supaClient.from('lancamentos_extrato').select('id,informacao').eq('empresa_eid',eid).eq('conta_bancaria_id',contaId).neq('status_conciliacao','pendente').like('informacao',pre).order('id'));
       for(const v of (velhas||[])) await _supaClient.from('lancamentos_extrato').update({informacao:_lancctbInfoSemMarcaFluxo(v.informacao)||null}).eq('id',v.id);
     }
+    { const { data: velhasG } = await _lancctbFetchTudo(()=>_supaClient.from('lancamentos_extrato').select('id,informacao').eq('empresa_eid',eid).eq('conta_bancaria_id',contaId).neq('status_conciliacao','pendente').like('informacao',LANCCTB_MARCA_GRUPO+'%').order('id'));
+      for(const v of (velhasG||[])) await _supaClient.from('lancamentos_extrato').update({informacao:_lancctbInfoSemMarcaGrupo(v.informacao)||null}).eq('id',v.id); }
   }catch(e){ console.warn('Limpeza das marcas antigas do Fluxo:',e); }
   const alvo=(pend||[]).filter(l=>!/^\[/.test(String(l.historico_bancario||''))&&!/^AMBÍGUO REAL/.test(String(l.informacao||'')));
   if(!alvo.length) return 0;
@@ -37581,7 +37586,7 @@ async function _lancctbRodarMatchingInterno(eid,contaId,statusCb,modo='completo'
   // salvar uma Regra nova (linha ~22522), que precisa mesmo varrer a conta
   // inteira pra aplicar a regra recém-criada em qualquer mês pendente.
   let { data: lancamentos } = await _lancctbFetchTudoParalelo(()=>_lancctbAplicarFiltroPeriodoSe(restringirPeriodo,_supaClient.from('lancamentos_extrato')
-    .select('id,data_pagamento,valor_saida,valor_entrada,historico_bancario')
+    .select('id,data_pagamento,valor_saida,valor_entrada,historico_bancario,informacao')
     .eq('empresa_eid',eid).eq('conta_bancaria_id',contaId).eq('status_conciliacao','pendente')
     .order('data_pagamento',{ascending:true})));
   try{ if(NASA_IDENT_EIDS.includes(String(eid))&&modo!=='recebimentos_so_regras'){ log('Nasa: lendo nome e CPF/CNPJ no extrato…'); const _nNasa=await _nasaIdentPreencher(eid,contaId,lancamentos||[]); if(_nNasa) console.info('Nasa: '+_nNasa+' linha(s) do Fluxo com nome/CPF/CNPJ do extrato'); } }catch(e){ console.warn('Nasa ident extrato:',e); }
@@ -37617,7 +37622,7 @@ async function _lancctbRodarMatchingInterno(eid,contaId,statusCb,modo='completo'
     { data: fluxoCaixa },
   ] = await Promise.all([
     _lancctbFetchTudoParalelo(()=>{ let q=_supaClient.from('comprovantes_bancarios')
-      .select('id,data_pagamento,cliente_fornecedor_nome,cnpj_cpf,valor_pago,valor_documento,juros,multa,desconto')
+      .select('id,data_pagamento,cliente_fornecedor_nome,cnpj_cpf,valor_pago,valor_documento,juros,multa,desconto,documento_numero,payment_reference,conta_bancaria_id')
       .eq('empresa_eid',eid).eq('status_conciliacao','pendente');
       if(_mDmin) q=q.gte('data_pagamento',_mDmin);
       if(_mDmax) q=q.lte('data_pagamento',_mDmax);
@@ -38339,6 +38344,52 @@ async function _lancctbRodarMatchingInterno(eid,contaId,statusCb,modo='completo'
       return txt.includes(g);
     })||null;
   };
+  // Passo 0.9 — ver comentário no laço. Devolve 'resolvido' | 'pendente' (soma não fecha: nada lançado) | null (não se aplica; segue o caminho de sempre)
+  const _gdNorm=t=>String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+  const _gdRegras=(regras||[]).filter(r=>r.tipo_regra==='historico'&&r.historico_gatilho&&r.comprovante_gatilho&&r.dc==='D'&&r.plano_contas&&!(linhasRateioPorRegra[r.id]&&linhasRateioPorRegra[r.id].length));
+  const _gdRegrasDaLinha=l=>_gdRegras.filter(r=>(!r.agencia_bancaria_id||String(r.agencia_bancaria_id)===String(contaId))&&_gdNorm(l.historico_bancario).includes(_gdNorm(r.historico_gatilho))&&_lancctbExcecaoOk(r,l.historico_bancario));
+  const _gdTextoComp=c=>[c.cliente_fornecedor_nome,c.documento_numero,c.payment_reference].filter(Boolean).join(' ');
+  const _gdCompsDaLinha=(l,rs)=>{
+    const wd=new Date(l.data_pagamento+'T00:00:00').getDay();
+    const mesmaData=c=>c.data_pagamento===l.data_pagamento||(wd===1&&c.data_pagamento<l.data_pagamento&&_lancctbDiffDias(c.data_pagamento,l.data_pagamento)<=2); // agendado no fim de semana, debitado na segunda
+    return (comprovantesPag||[]).filter(c=>!comprovantesUsadosPag.has(c.id)&&c.valor_pago>0&&(!c.conta_bancaria_id||String(c.conta_bancaria_id)===String(contaId))&&mesmaData(c)
+      &&rs.some(r=>_lancctbTerceiroGatilhosOk({comprovante_gatilho:r.comprovante_gatilho},[],_gdTextoComp(c))));
+  };
+  async function _lancctbGrupoDoDia(l,valor){
+    if(!_gdRegras.length) return null;
+    const rs=_gdRegrasDaLinha(l); if(!rs.length) return null;
+    const comps=_gdCompsDaLinha(l,rs); if(!comps.length) return null;
+    const cents=x=>Math.round(Number(x)*100), soma=comps.reduce((a,c)=>a+cents(c.valor_pago),0), dif=(cents(valor)-soma)/100;
+    const fmt=v=>Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+    if(soma!==cents(valor)){
+      // outro pagamento pendente do mesmo dia (mesmo gatilho) fecha exato com esses comprovantes? então esta linha não é do grupo — segue o caminho de sempre
+      if(lancamentos.some(o=>o.id!==l.id&&o.valor_saida>0&&o.data_pagamento===l.data_pagamento&&cents(o.valor_saida)===soma&&_gdRegrasDaLinha(o).length)) return null;
+      const base=_lancctbInfoSemMarcaGrupo(l.informacao);
+      const marca=`${LANCCTB_MARCA_GRUPO} — ${comps.length} comprovante(s) "${rs.map(r=>r.comprovante_gatilho).join('/')}" de ${String(l.data_pagamento).split('-').reverse().join('/').slice(0,5)} somam R$ ${fmt(soma/100)}; banco R$ ${fmt(valor)}; diferença R$ ${fmt(dif)} (${comps.map(c=>(c.cliente_fornecedor_nome||'?')+' '+fmt(c.valor_pago)).join(' + ')})`;
+      const nova=base?marca+' || '+base:marca;
+      if(nova!==String(l.informacao||'')){ await _supaClient.from('lancamentos_extrato').update({informacao:nova}).eq('id',l.id).eq('status_conciliacao','pendente'); l.informacao=nova; }
+      return 'pendente';
+    }
+    // cada comprovante: UMA conta possível (se 2 Regras do grupo apontam contas diferentes para o mesmo comprovante, não arrisca)
+    const itens=[];
+    for(const c of comps){
+      const rc=rs.filter(r=>_lancctbTerceiroGatilhosOk({comprovante_gatilho:r.comprovante_gatilho},[],_gdTextoComp(c)));
+      if(new Set(rc.map(r=>String(r.conta_contabil_id))).size!==1) return null;
+      itens.push({c,r:rc[0]});
+    }
+    const histBanco=new Set(itens.map(x=>x.r.historico_fixo||'')).size===1&&itens[0].r.historico_fixo?itens[0].r.historico_fixo:'Pagamentos Diversos';
+    const linhas=[{ empresa_eid:eid, data:l.data_pagamento, classificacao:contaBanco.classificacao, conta_contabil_id:contaBanco.id, tipo:'C', valor, historico:histBanco, cliente_fornecedor_nome:null, cnpj_cpf:null, lancamento_extrato_id:l.id, origem_match:'automatico_triangular' }];
+    itens.forEach(({c,r})=>linhas.push({ empresa_eid:eid, data:l.data_pagamento, classificacao:r.plano_contas.classificacao, conta_contabil_id:r.conta_contabil_id, tipo:'D', valor:cents(c.valor_pago)/100,
+      historico:`${r.historico_fixo||'Pagamento a'} - ${c.cliente_fornecedor_nome||''}`.trim(), cliente_fornecedor_nome:c.cliente_fornecedor_nome||null, cnpj_cpf:c.cnpj_cpf||null, comprovante_id:c.id, lancamento_extrato_id:l.id, regra_matching_id:r.id, origem_match:'regra' }));
+    const { error } = await _supaClient.rpc('criar_lancamento_partida_dobrada',{ linhas });
+    if(error){ erros.push(`Lançamento de ${l.data_pagamento} (R$ ${_fmt(valor)}): ${error.message}`); return 'pendente'; }
+    const upd={status_conciliacao:'conciliado'}; if(String(l.informacao||'').startsWith(LANCCTB_MARCA_GRUPO)) upd.informacao=_lancctbInfoSemMarcaGrupo(l.informacao)||null;
+    await _supaClient.from('lancamentos_extrato').update(upd).eq('id',l.id);
+    const ids=itens.map(x=>x.c.id); ids.forEach(id=>comprovantesUsadosPag.add(id));
+    await _supaClient.from('comprovantes_bancarios').update({status_conciliacao:'conciliado',lancamento_extrato_id:l.id}).in('id',ids);
+    try{ await checarAlertaAutomatico(linhas,l,valor,histBanco,null); }catch(eA){}
+    return 'resolvido';
+  }
   for(let i=0;i<lancamentos.length;i++){
     const _agora=Date.now();
     if(_agora-_ultimoYield>30){ await new Promise(r=>setTimeout(r,0)); _ultimoYield=Date.now(); }
@@ -38692,6 +38743,15 @@ async function _lancctbRodarMatchingInterno(eid,contaId,statusCb,modo='completo'
     }
     if(resolvido) continue;
 
+    // Passo 0.9 (pedido do usuário 08/12/2026, Sispag Salários que paga ALUGUEL DE MOTO aos motoboys, 2x por mês, 2 a N pessoas por pagamento): Regra de "grupo do dia" =
+    // Regra de histórico com gatilho do banco (ex.: "SISPAG SALARIOS") + "Comprovante contém" com o texto da REFERÊNCIA do comprovante (ex.: "ALUGUEL MOTO" — também vale nome).
+    // Junta TODOS os comprovantes pendentes da mesma data (segunda-feira: também os do fim de semana) que batem com a Regra; se a soma FECHA exato com o banco, abre 1 débito por
+    // pessoa (conta da Regra, histórico da Regra + nome). Não fecha: NÃO lança, deixa pendente e grava a diferença na Informação da linha para o usuário decidir.
+    if(!resolvido&&ehSaida&&modo!=='notas_fiscais'&&modo!=='ia'&&modo!=='recebimentos_so_regras'){
+      const rG=await _lancctbGrupoDoDia(l,valor);
+      if(rG==='resolvido'){ resolvRegra++; continue; }
+      if(rG==='pendente'){ aindaPendente++; continue; }
+    }
     // Passo 1: comprovante por valor+data (pulado nos modos 'notas_fiscais'
     // e 'ia' — não devem usar comprovante como âncora). Saída usa
     // comprovantes_bancarios (Pagamento), entrada usa comprovantes_recebimento.
@@ -49529,7 +49589,8 @@ async function confirmarLancctbFluxoImport(){
       const fin=cel(col(/finalizadora/)), loc=cel(col(/local pag/)), forn=cel(col(/^fornecedor$/)), docP=cel(col(/^documento$/)), dupP=cel(col(/^duplicata$/)), parP=cel(col(/^parcela$/)), contaP=cel(col(/^conta$/));
       if(/cart/i.test(fin)){ papCartao++; continue; }
       if(!/itau/i.test(loc)||/sicoob|safra/i.test(fin)){ papOutroBanco++; continue; }
-      descricao=[forn||clienteNome, docP?'Documento ('+docP+')':'', (parP?'Parcela '+parP:'')+(dupP?' (Duplicata '+dupP+')':''), contaP?'('+contaP+')':''].filter(x=>String(x).trim()).join(' - ');
+      const docD=(docP instanceof Date)?docP:(/^[A-Z][a-z]{2} [A-Z][a-z]{2} d{2} d{4}/.test(String(docP))?new Date(String(docP)):null); const docT=(docD&&!isNaN(docD))?String(docD.getDate()).padStart(2,'0')+'/'+String(docD.getMonth()+1).padStart(2,'0')+'/'+docD.getFullYear():docP; /* Excel com o nº do documento em formato data (08/12/2026) */
+      descricao=[forn||clienteNome, docT?'Documento ('+docT+')':'', (parP?'Parcela '+parP:'')+(dupP?' (Duplicata '+dupP+')':''), contaP?'('+contaP+')':''].filter(x=>String(x).trim()).join(' - ');
       if(!papItauId){ const ag=(_lancctbUltimasAgencias||[]).find(a=>String(a.empresa_eid||'156')==='156'&&/ita[uú]/i.test(String(a.banco_nome||''))); papItauId=ag?ag.id:11; }
     }
     const parcelaStr=pegar(row,'parcela');

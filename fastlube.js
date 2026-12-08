@@ -1038,7 +1038,7 @@
     const usados = new Set(), out = [];
     for (const r of rows) {
       const h = norm(r.historico_bancario);
-      const g = (Number(r.valor_saida) > 0 && h) ? cps.filter(c => !usados.has(c.id) && c.data_pagamento === r.data_pagamento && (!c.conta_bancaria_id || Number(c.conta_bancaria_id) === Number(r.conta_bancaria_id)) && ident(c) === h) : [];
+      const g = (Number(r.valor_saida) > 0 && h && String(r.data_pagamento) >= '2026-12-01') ? /* vale de 12/2026 em diante (novembro: o FOPAG já classificou) */ cps.filter(c => !usados.has(c.id) && c.data_pagamento === r.data_pagamento && (!c.conta_bancaria_id || Number(c.conta_bancaria_id) === Number(r.conta_bancaria_id)) && ident(c) === h) : [];
       if (g.length >= 2 && g.reduce((a, c) => a + cents(c.valor_pago), 0) === cents(r.valor_saida)) {
         g.forEach(c => { usados.add(c.id); out.push({ ...r, valor_saida: Number(c.valor_pago), historico_bancario: [r.historico_bancario, c.cliente_fornecedor_nome, String(c.payment_reference || '').toUpperCase()].filter(Boolean).join(' - '), informacao: c.cliente_fornecedor_nome || r.informacao, hash_dedup: r.hash_dedup + '#c' + c.id }); });
       } else out.push(r);
