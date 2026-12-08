@@ -270,7 +270,11 @@
       + '» A Demonstração dos Fluxos de Caixa separa os movimentos em atividades operacionais, de investimento e de financiamento (CPC 03), o que depende de saber a natureza de cada pagamento e recebimento.\n'
       + '» Com a identificação correta, evitamos lançamentos em contas "a classificar", precisamos fazer menos perguntas depois e entregamos demonstrações mais confiáveis para as suas decisões, para bancos e para eventuais consultas do fisco.';
     const precisa = 'Para classificar cada movimentação com segurança, ajudam muito estas informações: data, histórico do banco, fornecedor ou cliente (com CNPJ/CPF), número da nota fiscal quando houver, valor, tipo de gasto ou de recebimento, indicação do que for particular de sócio ou de terceiros e uma breve descrição.';
-    const lista = 'Modelos em anexo:\n' + chaves.map((k, i) => (i + 1) + '. ' + VARIANTES[k].nome + ': ' + EXPLICA[k]).join('\n') + '\nEm todos eles há o saldo inicial e o cálculo automático do saldo, para conferência com o extrato. Basta escolher o que melhor se adapta à sua rotina.';
+    // pedido 08/12/2026: "Só pagamentos" + "Só recebimentos" viram UM item (duas planilhas)
+    const itens = []; const par = chaves.includes('pag') && chaves.includes('rec');
+    chaves.forEach(k => { if (par && k === 'rec') return; if (par && k === 'pag') itens.push('Só pagamentos e Só recebimentos (duas planilhas): para quem prefere enviar uma planilha só com o que foi pago e outra com o que foi recebido.'); else itens.push(VARIANTES[k].nome + ': ' + EXPLICA[k]); });
+    const lista = 'Modelos em anexo:\n' + itens.map((t, i) => (i + 1) + '. ' + t).join('\n') + '\nEm todos eles há o saldo inicial e o cálculo automático do saldo, para conferência com o extrato. Basta escolher o que melhor se adapta à sua rotina.'
+      + '\n\nImportante: qualquer que seja o modelo escolhido, o fluxo de caixa deve ser o espelho do extrato bancário, ou seja, cada valor que entrou ou saiu do banco, na mesma data e com o mesmo valor do extrato.';
     const abre = jaEnvia
       ? 'Estamos revisando, junto com nossos clientes, as informações que acompanham o extrato bancário, para que a contabilidade da ' + emp.nome + ' fique cada vez mais completa.'
       : 'Gostaríamos de convidar a ' + emp.nome + ' a nos enviar, todo mês, o fluxo de caixa. Ele complementa o extrato bancário, que mostra quanto entrou e saiu, contando para a contabilidade do que se trata cada valor.';
