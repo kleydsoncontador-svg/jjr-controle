@@ -94,30 +94,32 @@
     const td = 'padding:4px 10px;text-align:right;font-family:var(--mono);white-space:nowrap';
     ultimo = { ano, emps: [] };
     let h = '<div style="color:var(--ink)"><div style="display:flex;align-items:center;gap:10px;margin-bottom:4px"><span style="font-weight:700;font-size:14px;color:var(--teal)">Trava Anual / ' + ano + '</span><button class="btn" style="margin-left:auto;background:#dc2626;color:#fff;padding:3px 10px;font-size:11px" onclick="LucProlabore.travaPdf()">PDF</button></div>'
-      + '<div style="font-size:12px;color:var(--slate);margin-bottom:12px">Para cada sócio: <b>pró-labore</b> e <b>lucro creditado</b> de cada mês, e o <b>acumulado desde janeiro</b> (acumulado do mês anterior + o mês). Se o total do ano passar de <b>R$ 600.000,00</b>, há IR mínimo na declaração (em vermelho). <b>IR que incidiria</b>: no mês = retenção de 10% se o lucro do mês passar de R$ 50 mil; no acumulado = IR mínimo anual sobre o total até o mês, sem o redutor do art. 16-B e antes de abater o IR já retido. Só leitura.</div>';
+      + '<div style="font-size:12px;color:var(--slate);margin-bottom:12px"><b>Saldo acumulado</b> = acumulado do mês anterior + pró-labore + lucro creditado do mês. <b>IR sobre o acumulado</b> = IR mínimo anual (art. 16-A) calculado sobre o saldo acumulado até o mês, sem o redutor do art. 16-B e antes de abater o IR já retido. Mês em <span style="background:#fde68a;color:#78350f;padding:0 4px">amarelo</span>: acumulado acima de R$ 600.000,00. Só leitura.</div>';
+    const thm = 'padding:7px 8px;font-size:11px;font-weight:700;white-space:nowrap;background:var(--ink2);color:#fff;text-align:right';
     emps.forEach(e => {
       const eid = e.eid, d = dados(ano, eid), pe = { nome: eid + ' - ' + e.nome, socios: [] }; ultimo.emps.push(pe);
       h += '<div style="border:1px solid var(--border);border-radius:var(--r2);margin-bottom:10px;overflow:hidden"><div style="padding:8px 14px;background:var(--bg);font-weight:600;font-size:13px"><span class="idtag" style="margin-right:8px">' + eid + '</span>' + esc(e.nome) + '</div>';
       lucSocGet(eid).filter(s => !/tesouraria/i.test(String(s.nome || ''))).forEach(s => {
-        let acPro = 0, acLuc = 0; const ps = { nome: s.nome, meses: [] }; pe.socios.push(ps);
-        h += '<div style="padding:6px 14px;font-weight:600;font-size:12.5px;border-top:1px solid var(--border)">' + esc(s.nome) + '</div>'
-          + '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th style="' + th + ';text-align:left;width:1%">Mês</th><th style="' + th + ';text-align:left;width:1%">Item</th><th style="' + th + '">No mês</th><th style="' + th + '">Acumulado do início</th><th style="' + th + '">Falta para R$ 600 mil</th></tr></thead><tbody>';
+        let ac = 0; const ms = [];
         MM.forEach((m, i) => {
           let pro = d[s.id] && d[s.id][m];
           if (pro === undefined && usaFolha(ano, m)) { const x = daFolha(linhas, eid, s, ano, m); if (x !== null) pro = x; }
           pro = Number(pro) || 0;
           const luc = Math.round((Number(lucCalcCreditoEfetivo(eid, ano, m, s.id)) || 0) * 100) / 100;
-          acPro += pro; acLuc += luc;
-          const tot = acPro + acLuc, falta = LIMITE - tot, cor = tot > LIMITE ? 'var(--red)' : 'var(--ink)';
-          const bg = i % 2 ? 'var(--bg)' : 'var(--white)';
-          const irm = irMes(luc), ira = irAnual(tot);
-          ps.meses.push({ mes: LUC_MESES_FULL[i], pro, luc, acPro, acLuc, tot, falta, irm, ira });
-          h += '<tr style="background:' + bg + '"><td style="padding:4px 10px;font-weight:600' + (tot > LIMITE ? ';background:#fde68a;color:#78350f' : '') + '" rowspan="4" title="' + (tot > LIMITE ? 'Acumulado passou de R$ 600 mil' : '') + '">' + LUC_MESES_FULL[i] + '</td><td style="padding:4px 10px">Pró-labore</td><td style="' + td + '">' + lucFmtBRL(pro) + '</td><td style="' + td + '">' + lucFmtBRL(acPro) + '</td><td style="' + td + '"></td></tr>'
-            + '<tr style="background:' + bg + '"><td style="padding:4px 10px">Lucro creditado</td><td style="' + td + '">' + lucFmtBRL(luc) + '</td><td style="' + td + '">' + lucFmtBRL(acLuc) + '</td><td style="' + td + '"></td></tr>'
-            + '<tr style="background:' + bg + '"><td style="padding:4px 10px;font-weight:700">Total</td><td style="' + td + ';font-weight:700">' + lucFmtBRL(pro + luc) + '</td><td style="' + td + ';font-weight:700;color:' + cor + '">' + lucFmtBRL(tot) + '</td><td style="' + td + ';font-weight:700;color:' + cor + '">' + (falta >= 0 ? lucFmtBRL(falta) : 'passou ' + lucFmtBRL(-falta)) + '</td></tr>'
-            + '<tr style="background:' + bg + ';border-bottom:2px solid var(--border)"><td style="padding:4px 10px;color:var(--red)" title="No mês: retenção de 10% na fonte (lucro do mês acima de R$ 50 mil). Acumulado: IR mínimo anual sobre o total acumulado, sem redutor.">IR que incidiria</td><td style="' + td + ';color:var(--red)">' + (irm ? lucFmtBRL(irm) : '—') + '</td><td style="' + td + ';color:var(--red)">' + (ira ? lucFmtBRL(ira) : '—') + '</td><td style="' + td + '"></td></tr>';
+          ac = Math.round((ac + pro + luc) * 100) / 100;
+          ms.push({ mes: LUC_MLABELS[i], pro, luc, ac, ir: irAnual(ac), passou: ac > LIMITE });
         });
-        h += '</tbody></table></div>';
+        pe.socios.push({ nome: s.nome, meses: ms });
+        const am = x => x.passou ? ';background:#fde68a;color:#78350f' : '';
+        const cel = (x, v, ex) => '<td style="' + td + am(x) + (ex || '') + '">' + v + '</td>';
+        h += '<div style="padding:6px 14px;font-weight:600;font-size:12.5px;border-top:1px solid var(--border)">' + esc(s.nome) + '</div>'
+          + '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th style="' + thm + ';text-align:left"></th>'
+          + ms.map(x => '<th style="' + thm + (x.passou ? ';background:#fde68a;color:#78350f' : '') + '">' + x.mes + '</th>').join('') + '</tr></thead><tbody>'
+          + '<tr><td style="padding:4px 8px;white-space:nowrap">Pró-labore</td>' + ms.map(x => cel(x, lucFmtBRL(x.pro))).join('') + '</tr>'
+          + '<tr style="background:var(--bg)"><td style="padding:4px 8px;white-space:nowrap">Lucro creditado</td>' + ms.map(x => cel(x, lucFmtBRL(x.luc))).join('') + '</tr>'
+          + '<tr><td style="padding:4px 8px;white-space:nowrap;font-weight:700">Saldo acumulado</td>' + ms.map(x => cel(x, lucFmtBRL(x.ac), ';font-weight:700')).join('') + '</tr>'
+          + '<tr style="background:var(--bg)"><td style="padding:4px 8px;white-space:nowrap;color:var(--red)">IR sobre o acumulado</td>' + ms.map(x => cel(x, x.ir ? lucFmtBRL(x.ir) : '—', ';color:var(--red)')).join('') + '</tr>'
+          + '</tbody></table></div>';
       });
       h += '</div>';
     });
@@ -126,29 +128,25 @@
   let ultimo = null;
   function travaPdf() {
     if (!window.jspdf || !ultimo) { toast('PDF indisponível.', 'err'); return; }
-    const doc = new jspdf.jsPDF({ orientation: 'portrait' }), F = v => lucFmtBRL(v);
+    const doc = new jspdf.jsPDF({ orientation: 'landscape' }), F = v => lucFmtBRL(v).replace('R$ ', '');
     let y = 14;
-    doc.setFontSize(14); doc.text('Trava Anual / ' + ultimo.ano, 14, y); y += 6;
+    doc.setFontSize(14); doc.text('Trava Anual / ' + ultimo.ano, 14, y); y += 4;
     ultimo.emps.forEach(e => e.socios.forEach(so => {
-      if (y > 250) { doc.addPage(); y = 14; }
-      doc.setFontSize(10); doc.text(e.nome + '  —  ' + so.nome, 14, y + 4);
-      const body = [], amarelo = [];
-      so.meses.forEach(m => {
-        const passou = m.tot > LIMITE;
-        if (passou) amarelo.push(body.length);
-        body.push([{ content: m.mes, rowSpan: 4 }, 'Pró-labore', F(m.pro), F(m.acPro), '']);
-        body.push(['Lucro creditado', F(m.luc), F(m.acLuc), '']);
-        body.push([{ content: 'Total', styles: { fontStyle: 'bold' } }, { content: F(m.pro + m.luc), styles: { fontStyle: 'bold' } }, { content: F(m.tot), styles: { fontStyle: 'bold', textColor: passou ? [200, 0, 0] : [0, 0, 0] } }, { content: m.falta >= 0 ? F(m.falta) : 'passou ' + F(-m.falta), styles: { fontStyle: 'bold', textColor: passou ? [200, 0, 0] : [0, 0, 0] } }]);
-        body.push([{ content: 'IR que incidiria', styles: { textColor: [200, 0, 0] } }, { content: m.irm ? F(m.irm) : '-', styles: { textColor: [200, 0, 0] } }, { content: m.ira ? F(m.ira) : '-', styles: { textColor: [200, 0, 0] } }, '']);
-      });
-      doc.autoTable({ startY: y + 6, head: [['Mês', 'Item', 'No mês', 'Acumulado do início', 'Falta para R$ 600 mil']], body, styles: { fontSize: 7.5, cellPadding: 1 }, columnStyles: { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } },
-        didParseCell: c => { if (c.section === 'body' && c.column.index === 0 && amarelo.includes(c.row.index)) c.cell.styles.fillColor = [253, 230, 138]; } });
-      y = doc.lastAutoTable.finalY + 6;
+      if (y > 170) { doc.addPage(); y = 10; }
+      doc.setFontSize(10); doc.text(e.nome + '  —  ' + so.nome, 14, y + 5);
+      const ms = so.meses, vermelho = { textColor: [200, 0, 0] };
+      doc.autoTable({ startY: y + 7, head: [[''].concat(ms.map(x => x.mes))],
+        body: [['Pró-labore'].concat(ms.map(x => F(x.pro))), ['Lucro creditado'].concat(ms.map(x => F(x.luc))),
+          [{ content: 'Saldo acumulado', styles: { fontStyle: 'bold' } }].concat(ms.map(x => ({ content: F(x.ac), styles: { fontStyle: 'bold' } }))),
+          [{ content: 'IR s/ acumulado', styles: vermelho }].concat(ms.map(x => ({ content: x.ir ? F(x.ir) : '-', styles: vermelho })))],
+        styles: { fontSize: 7, cellPadding: 1, halign: 'right' }, columnStyles: { 0: { halign: 'left', cellWidth: 26 } },
+        didParseCell: c => { if (c.column.index > 0 && ms[c.column.index - 1].passou) { c.cell.styles.fillColor = [253, 230, 138]; if (c.section === 'head') c.cell.styles.textColor = [120, 53, 15]; } } });
+      y = doc.lastAutoTable.finalY + 4;
     }));
     const tmp = document.createElement('div'); tmp.innerHTML = BASE_LEGAL;
     const txt = Array.from(tmp.querySelectorAll('p')).map(x => x.textContent);
     doc.addPage(); y = 14; doc.setFontSize(11); doc.text('Base legal (resumo)', 14, y); y += 6; doc.setFontSize(9);
-    txt.forEach(t => { const l = doc.splitTextToSize(t, 180); doc.text(l, 14, y); y += l.length * 4.5 + 3; });
+    txt.forEach(t => { const l = doc.splitTextToSize(t, 265); doc.text(l, 14, y); y += l.length * 4.5 + 3; });
     doc.save('Trava Anual ' + ultimo.ano + '.pdf');
   }
   root.LucProlabore = { render, salvar, trava, travaPdf };
