@@ -276,7 +276,7 @@
     const lista = 'Modelos em anexo:\n' + itens.map((t, i) => (i + 1) + '. ' + t).join('\n') + '\nEm todos eles há o saldo inicial e o cálculo automático do saldo, para conferência com o extrato. Basta escolher o que melhor se adapta à sua rotina.'
       + '\n\nImportante: qualquer que seja o modelo escolhido, o fluxo de caixa deve ser o espelho do extrato bancário, ou seja, cada valor que entrou ou saiu do banco, na mesma data e com o mesmo valor do extrato.';
     const abre = jaEnvia
-      ? 'Estamos revisando, junto com nossos clientes, as informações que acompanham o extrato bancário, para que a contabilidade da ' + emp.nome + ' fique cada vez mais completa.'
+      ? 'Estamos revisando as informações que acompanham o extrato bancário, para que a contabilidade da ' + emp.nome + ' fique cada vez mais completa.'
       : 'Gostaríamos de convidar a ' + emp.nome + ' a nos enviar, todo mês, o fluxo de caixa. Ele complementa o extrato bancário, que mostra quanto entrou e saiu, contando para a contabilidade do que se trata cada valor.';
     const ponte = jaEnvia
       ? 'O fluxo de caixa que vocês enviam hoje ainda não traz as informações da forma que precisamos para classificar cada movimentação. Por isso, preparamos alguns modelos.\n\n' + precisa
