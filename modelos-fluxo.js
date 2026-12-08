@@ -257,9 +257,9 @@
   }
   // 03/12/2026 (pedido do dono): e-mail ao cliente sobre o Fluxo de Caixa, com os modelos anexados
   const EXPLICA = {
-    pag: 'indicado quando a contabilidade precisa detalhar apenas as saídas do banco (pagamentos).',
-    rec: 'indicado quando é preciso detalhar apenas as entradas do banco (recebimentos).',
-    abas: 'pagamentos em uma aba e recebimentos em outra, com o saldo do dia somando as duas.',
+    pag: 'para quem prefere enviar só o que foi pago (saídas do banco).',
+    rec: 'para quem prefere enviar só o que foi recebido (entradas do banco).',
+    abas: 'para quem prefere separar: pagamentos em uma aba e recebimentos em outra, com o saldo do dia somando as duas.',
     mesma: 'uma única coluna de valor: entradas positivas e saídas com sinal de menos.',
     col: 'uma coluna para o valor de saída e outra para o valor de entrada, lado a lado.'
   };
@@ -272,10 +272,10 @@
     const precisa = 'Para classificar cada movimentação com segurança, ajudam muito estas informações: data, histórico do banco, fornecedor ou cliente (com CNPJ/CPF), número da nota fiscal quando houver, valor, tipo de gasto ou de recebimento, indicação do que for particular de sócio ou de terceiros e uma breve descrição.';
     const lista = 'Modelos em anexo:\n' + chaves.map((k, i) => (i + 1) + '. ' + VARIANTES[k].nome + ': ' + EXPLICA[k]).join('\n') + '\nEm todos eles há o saldo inicial e o cálculo automático do saldo, para conferência com o extrato. Basta escolher o que melhor se adapta à sua rotina.';
     const abre = jaEnvia
-      ? 'Antes de tudo, muito obrigado pelo fluxo de caixa que vocês já nos enviam. Ele é muito importante para a contabilidade da ' + emp.nome + ' e faz diferença na qualidade do nosso trabalho.'
+      ? 'Estamos revisando, junto com nossos clientes, as informações que acompanham o extrato bancário, para que a contabilidade da ' + emp.nome + ' fique cada vez mais completa.'
       : 'Gostaríamos de convidar a ' + emp.nome + ' a nos enviar, todo mês, o fluxo de caixa. Ele complementa o extrato bancário, que mostra quanto entrou e saiu, contando para a contabilidade do que se trata cada valor.';
     const ponte = jaEnvia
-      ? 'Para deixá-lo ainda melhor, notamos que o formato atual não reúne todas as informações necessárias para a classificação contábil.\n\n' + precisa
+      ? 'O fluxo de caixa que vocês enviam hoje ainda não traz todas as informações de que precisamos para classificar cada movimentação. Por isso, preparamos alguns modelos.\n\n' + precisa
       : precisa;
     const fim = jaEnvia
       ? 'Se for mais prático, vocês podem continuar aproveitando a planilha de hoje: é só copiar e colar as informações no nosso modelo e completar o que faltar.'
