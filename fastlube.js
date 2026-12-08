@@ -11,7 +11,7 @@
     '163': { nome: 'Fast Lube', nomes: { '1': 'Itaú', '4': 'Banco do Brasil' }, port: [[/ITAU/, 1], [/BANCO DO BRASIL|^BB\b/, 4]], semFluxo: [], desde: '', corrigeSentido: false },
     '4': { nome: 'Rufato', nomes: { '23': 'Bradesco', '25': 'Itaú', '26': 'Banco do Brasil', '28': 'Mercado Pago ...4235' }, port: [[/BRADESCO/, 23], [/ITAU/, 25], [/BANCO DO BRASIL|^BB\b/, 26], [/MERCADO\s*PAGO|\bMP\b/, 28]], semFluxo: ['93543986564'], desde: '2026-10-01', corrigeSentido: true, fluxoLancamento: true },
     // Nasa Truck (250): modelo da Fast Lube — Fluxo sobe pelo Registro Contábil (Excel com 1 aba por banco; portador = nome do banco), extrato vira referência. Início 01/07/2026.
-    '250': { nome: 'Nasa Truck', nomes: { '73': 'Sicoob', '74': 'Mercado Pago', '65': 'Bradesco', '66': 'Itaú', '67': 'Inter' }, port: [[/SICOOB/, 73], [/MERCADO\s*PAGO/, 74], [/BRADESCO/, 65], [/ITAU/, 66], [/\bINTER\b/, 67]], semFluxo: [], desde: '2026-07-01', corrigeSentido: false, pareiaEntradas: true }
+    '250': { nome: 'Nasa Truck', nomes: { '73': 'Sicoob', '74': 'Mercado Pago', '65': 'Bradesco', '66': 'Itaú', '67': 'Inter' }, port: [[/SICOOB/, 73], [/MERCADO\s*PAGO/, 74], [/BRADESCO/, 65], [/ITAU/, 66], [/\bINTER\b/, 67]], semFluxo: [], desde: '2026-07-01', corrigeSentido: false, pareiaEntradas: true },
     // Peixoto Auto Peças (156): modelo da Fast Lube SÓ no Itaú (conta 11), a partir de 01/11/2026 (pedido 08/12/2026). Sicoob e Safra seguem só com o extrato. Fluxo sobe pelo importador comum (regras da PAP: só Local pagto ITAU, sem CARTAO).
     '156': { nome: 'Peixoto Auto Peças', nomes: { '11': 'Itaú' }, port: [[/ITAU/, 11]], semFluxo: [], desde: '2026-11-01', corrigeSentido: false }
   };
