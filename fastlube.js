@@ -591,9 +591,9 @@
     const diasFechados = new Set((ant.data || []).filter(x => noPer(x) && (x.status_conciliacao === 'conciliado' || x.status_conciliacao === 'parcial')).map(x => x.data_pagamento));
     // O que já está no Registro e NÃO será refeito (classificado, ou fora dos dias escolhidos): conta como presente e não é trazido de novo — mas o dia continua sendo processado (novas diferenças são tratadas).
     const apagarSet = new Set(apagar), presentes = (ant.data || []).filter(x => !apagarSet.has(x.id) && x.status_conciliacao !== 'ignorado');
-    const trazidas = new Set(presentes.map(x => x.hash_dedup)), presenteDia = {};
+    const trazidas = new Set(presentes.map(x => String(x.hash_dedup || '').split('#')[0])), presenteDia = {}; // 'flc123#c456' = pedaço (por pessoa) da linha 123 do extrato
     presentes.forEach(x => { presenteDia[x.data_pagamento] = (presenteDia[x.data_pagamento] || 0) + cents(x.valor_saida) - cents(x.valor_entrada); });
-    const rejeitadas = new Set((ant.data || []).filter(x => x.status_conciliacao === 'ignorado').map(x => x.hash_dedup));
+    const rejeitadas = new Set((ant.data || []).filter(x => x.status_conciliacao === 'ignorado').map(x => String(x.hash_dedup || '').split('#')[0]));
     // 2) Fluxo (Registro) por dia, e saídas do extrato por dia
     const fxr = await todosPorId(() => {
       let q = _supaClient.from('lancamentos_extrato').select('id,data_pagamento,valor_saida,historico_bancario,status_conciliacao').eq('empresa_eid', EID()).eq('conta_bancaria_id', conta).eq('fonte', 'fluxo').gt('valor_saida', 0).not('status_conciliacao', 'in', '(ignorado,reabsorvido,referencia)');
@@ -1028,6 +1028,24 @@
     toast(n + ' entrada(s) duplicada(s) do extrato tirada(s) (o Fluxo já tem).', 'ok'); renderLancctbRegistroContabil(); return n;
   };
   // faixa de andamento (a mesma dos botões Processar): mostra o que está fazendo + segundos decorridos, e some ao terminar
+  async function abrirLotePorComprovantes(rows) {
+    const saidas = rows.filter(r => Number(r.valor_saida) > 0 && r.historico_bancario); if (!saidas.length) return rows;
+    const dias = [...new Set(saidas.map(r => r.data_pagamento))];
+    const cps = [];
+    for (let i = 0; i < dias.length; i += 50) { const q = await _supaClient.from('comprovantes_bancarios').select('id,data_pagamento,valor_pago,cliente_fornecedor_nome,payment_reference,raw_text,conta_bancaria_id').eq('empresa_eid', EID()).in('data_pagamento', dias.slice(i, i + 50)).is('lancamento_extrato_id', null); if (q.data) cps.push(...q.data); }
+    if (!cps.length) return rows;
+    const ident = c => { const m = String(c.raw_text || '').match(/Identifica[çc][ãa]o no extrato:\s*([^\n]+)/i); return m ? norm(m[1]) : ''; };
+    const usados = new Set(), out = [];
+    for (const r of rows) {
+      const h = norm(r.historico_bancario);
+      const g = (Number(r.valor_saida) > 0 && h) ? cps.filter(c => !usados.has(c.id) && c.data_pagamento === r.data_pagamento && (!c.conta_bancaria_id || Number(c.conta_bancaria_id) === Number(r.conta_bancaria_id)) && ident(c) === h) : [];
+      if (g.length >= 2 && g.reduce((a, c) => a + cents(c.valor_pago), 0) === cents(r.valor_saida)) {
+        g.forEach(c => { usados.add(c.id); out.push({ ...r, valor_saida: Number(c.valor_pago), historico_bancario: [r.historico_bancario, c.cliente_fornecedor_nome, String(c.payment_reference || '').toUpperCase()].filter(Boolean).join(' - '), informacao: c.cliente_fornecedor_nome || r.informacao, hash_dedup: r.hash_dedup + '#c' + c.id }); });
+      } else out.push(r);
+    }
+    return out;
+  }
+  root._flAbrirLotePorComprovantes = abrirLotePorComprovantes;
   root._flTrazerExtrato = async function (modo) {
     const el = () => document.getElementById('lancctbRegistroProcessarStatus'), t0 = Date.now(), nome = modo === 'pag' ? 'Trazendo pagamentos do extrato' : 'Trazendo recebimentos do extrato';
     root.__flEtapa = 'aguardando a escolha dos dias';
@@ -1090,7 +1108,9 @@
     }
     if (!novas.length) { registrarRel(comPagamentos, conta, p, 0, relatorio, 0); toast('Nada a trazer: o Registro já cobre este período. Veja o relatório em 📑 Relatórios.', 'info'); renderLancctbRegistroContabil(); return; }
     root.__flEtapa = 'gravando ' + novas.length + ' linha(s) no Registro';
-    const rows = novas.map(({ r, fonte, pref }) => ({ empresa_eid: EID(), conta_bancaria_id: Number(conta), data_pagamento: r.data_pagamento, valor_saida: r.valor_saida || 0, valor_entrada: r.valor_entrada || 0, historico_bancario: r.historico_bancario || null, documento: r.documento || null, informacao: r.informacao || null, origem_importacao: 'excel', hash_dedup: pref + r.id, fonte }));
+    let rows = novas.map(({ r, fonte, pref }) => ({ empresa_eid: EID(), conta_bancaria_id: Number(conta), data_pagamento: r.data_pagamento, valor_saida: r.valor_saida || 0, valor_entrada: r.valor_entrada || 0, historico_bancario: r.historico_bancario || null, documento: r.documento || null, informacao: r.informacao || null, origem_importacao: 'excel', hash_dedup: pref + r.id, fonte }));
+    // Pedido 08/12/2026: pagamento em lote (ex.: "SISPAG SALARIOS") cujos comprovantes do mesmo dia somam EXATAMENTE o valor → abre uma linha por pessoa
+    try { rows = await abrirLotePorComprovantes(rows); } catch (e) { console.warn('Abrir lote por comprovantes:', e); }
     for (let i = 0; i < rows.length; i += 300) {
       const up = await _supaClient.from('lancamentos_extrato').upsert(rows.slice(i, i + 300), { onConflict: 'conta_bancaria_id,hash_dedup', ignoreDuplicates: true });
       if (up.error) { toast('Erro ao trazer do extrato: ' + up.error.message, 'err'); return; }
