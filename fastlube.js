@@ -12,7 +12,13 @@
     '4': { nome: 'Rufato', nomes: { '23': 'Bradesco', '25': 'Itaú', '26': 'Banco do Brasil', '28': 'Mercado Pago ...4235' }, port: [[/BRADESCO/, 23], [/ITAU/, 25], [/BANCO DO BRASIL|^BB\b/, 26], [/MERCADO\s*PAGO|\bMP\b/, 28]], semFluxo: ['93543986564'], desde: '2026-10-01', corrigeSentido: true, fluxoLancamento: true },
     // Nasa Truck (250): modelo da Fast Lube — Fluxo sobe pelo Registro Contábil (Excel com 1 aba por banco; portador = nome do banco), extrato vira referência. Início 01/07/2026.
     '250': { nome: 'Nasa Truck', nomes: { '73': 'Sicoob', '74': 'Mercado Pago', '65': 'Bradesco', '66': 'Itaú', '67': 'Inter' }, port: [[/SICOOB/, 73], [/MERCADO\s*PAGO/, 74], [/BRADESCO/, 65], [/ITAU/, 66], [/\bINTER\b/, 67]], semFluxo: [], desde: '2026-07-01', corrigeSentido: false, pareiaEntradas: true }
+    // Peixoto Auto Peças (156): modelo da Fast Lube SÓ no Itaú (conta 11), a partir de 01/11/2026 (pedido 08/12/2026). Sicoob e Safra seguem só com o extrato. Fluxo sobe pelo importador comum (regras da PAP: só Local pagto ITAU, sem CARTAO).
+    '156': { nome: 'Peixoto Auto Peças', nomes: { '11': 'Itaú' }, port: [[/ITAU/, 11]], semFluxo: [], desde: '2026-11-01', corrigeSentido: false }
   };
+  // data a partir da qual a conta entra no modelo (antes disso o extrato segue o normal)
+  root._flDesdeRef = eid => (({ '4': '2026-10-01', '156': '2026-11-01' })[String(eid)]) || '';
+  // empresa/conta no modelo Fluxo (Peixoto: só quando a conta aberta é o Itaú)
+  root._flModelo = eid => ['163', '4', '250'].includes(String(eid)) || (String(eid) === '156' && root._flContaRef(eid, typeof _lancctbExtratoContaSel !== 'undefined' ? _lancctbExtratoContaSel : ''));
   const EID = () => { const e = String(_lancctbEidAtual); return CFG[e] ? e : '163'; };
   const cfg = () => CFG[EID()];
   // Pedido do usuário 18/11/2026: as melhorias novas da Fast Lube valem só de OUTUBRO/2026 em diante (setembro já está fechado) — nunca mexer em meses anteriores.
@@ -57,6 +63,7 @@
   // Histórico bancário das linhas vindas do Fluxo (pedido 07/11/2026): Razão social | Número X (Parcela N) | CNPJ/CPF n | Descrição da conta | Histórico | MATRIZ/FILIAL 003
   function unidadeCurta(u) { const m = String(u || '').match(/(MATRIZ|FILIAL\s*\d+)/i); return m ? m[1].toUpperCase().replace(/FILIAL\s*/, 'FILIAL ') : ''; }
   function histFluxo(f) {
+    if (EID() === '156') return String(f.descricao || '').trim() || null; // Peixoto: histórico já montado na importação (Fornecedor - Documento - Parcela - (Conta))
     const p = [];
     const nome = String(f.cliente_fornecedor_nome || '').trim(); if (nome) p.push(nome);
     const num = String(f.numero || f.documento_numero || '').trim();
