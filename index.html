@@ -46292,7 +46292,53 @@ async function _sicoobProcessarPdfSisbr(pdf, onProgresso){
   if(atual) regs.push(atual);
   return regs.map(function(x){ return _sicoobParsearBloco(x.t,x.p); });
 }
+// Banco Safra (Pix "Comprovante de transferência" e "Comprovante de Pagamento | TED"), 1 página = 1 comprovante — Peixoto Auto Peças 11/2026
+function _safraParsearPagina(texto, numeroPagina){
+  var L=String(texto).split('\n').map(function(s){return s.replace(/\s+/g,' ').trim();}).filter(Boolean);
+  var prox=function(re,de){ for(var i=(de||0);i<L.length-1;i++){ if(re.test(L[i])) return L[i+1]; } return null; };
+  var idx=function(re){ for(var i=0;i<L.length;i++) if(re.test(L[i])) return i; return -1; };
+  var r={warnings:[]}, ok=false, tipo;
+  var vl=function(s){ var m=String(s||'').match(/([\d.]+,\d{2})/); return m?_itauParseValorBR(m[1]):null; };
+  if(/Comprovante\s+de\s+Pagamento\s*\|\s*TED/i.test(texto)){
+    tipo='SAFRA_TED';
+    var lOp=prox(/^Data de Pagamento/i)||'', lFav=prox(/^Favorecido/i)||'';
+    var mOp=lOp.match(/^(\d{2}\/\d{2}\/\d{4})\s+(\S+)/); r.data_pagamento=mOp?_itauParseDataBR(mOp[1]):null; r.documento_numero=mOp?mOp[2]:null;
+    r.valor_pago=vl(lOp.split(/R\s*\$/).pop());
+    var mFav=lFav.match(/^(.+?)\s+(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}|\d{3}\.\d{3}\.\d{3}-\d{2})/); r.cliente_fornecedor_nome=mFav?mFav[1].trim():null; r.cnpj_cpf=mFav?mFav[2]:null;
+    ok=idx(/^AUTENTICA[ÇC][ÃA]O$/i)>=0;
+  } else {
+    tipo='SAFRA_PIX';
+    var iPara=idx(/^Para$/i), iDe=idx(/^De$/i);
+    r.cliente_fornecedor_nome=prox(/^Nome$/i,iPara>=0?iPara:0);
+    r.cnpj_cpf=prox(/^CPF\s*\/\s*CNPJ$/i,iPara>=0?iPara:0);
+    r.data_pagamento=_itauParseDataBR(String(prox(/^Data da transfer[êe]ncia$/i)||'').slice(0,10));
+    r.valor_pago=vl(prox(/^Valor$/i));
+    var desc=prox(/^Descri[çc][ãa]o$/i); r.payment_reference=(desc&&desc!=='-')?desc:null;
+    r.transaction_id=prox(/^ID da Transa[çc][ãa]o$/i);
+    r.documento_numero=r.payment_reference||prox(/^N[úu]mero do documento$/i);
+    ok=/Pix\s+realizad[ao]/i.test(texto);
+  }
+  var w=r.warnings;
+  if(!r.cliente_fornecedor_nome) w.push('CLIENTE_FORNECEDOR_NOT_FOUND');
+  if(!r.valor_pago) w.push('VALUE_NOT_FOUND');
+  if(!r.data_pagamento) w.push('PAYMENT_DATE_NOT_FOUND');
+  var status=(ok&&r.valor_pago>0)?'PAGO':'VERIFICAR'; if(status==='VERIFICAR') w.push('STATUS_NAO_CONFIRMADO');
+  return { data_pagamento:r.data_pagamento||null, cliente_fornecedor_nome:r.cliente_fornecedor_nome||null, cnpj_cpf:r.cnpj_cpf||null,
+    documento_numero:r.documento_numero||null, data_vencimento:null, valor_pago:r.valor_pago||null, observacao:tipo, status:status,
+    page_number:numeroPagina, parser_type:tipo, warnings:w, raw_text:texto, transaction_id:r.transaction_id||null, ctrl:null, barcode:null,
+    barcode_normalized:null, payment_reference:r.payment_reference||null, beneficiary_name:r.cliente_fornecedor_nome||null,
+    beneficiary_document:r.cnpj_cpf||null, final_beneficiary_name:null, final_beneficiary_document:null, qr_code_identifier:null,
+    expiration_at:null, hash_dedup:_itauHashComprovante(tipo, r) };
+}
 async function _itauProcessarPdfDeterministico(pdf, onProgresso){
+  try{
+    var amostraSaf=(await (await pdf.getPage(1)).getTextContent()).items.map(function(it){return it.str;}).join(' ');
+    if(/Banco Safra|Safrapay/i.test(amostraSaf)&&/Comprovante\s+de\s+(transfer[êe]ncia|Pagamento)/i.test(amostraSaf)){
+      var regsSaf=[];
+      for(var ps=1;ps<=pdf.numPages;ps++){ if(onProgresso) onProgresso(ps,pdf.numPages); var exS=await _itauExtrairLinhasPagina(await pdf.getPage(ps)); regsSaf.push(_safraParsearPagina(exS.linhas&&exS.linhas.length?exS.linhas.join('\n'):exS.texto,ps)); }
+      return regsSaf;
+    }
+  }catch(eSaf){ console.warn('Safra:',eSaf); }
   var registros=[];
   var paginasJuntadas=0;
   try{
