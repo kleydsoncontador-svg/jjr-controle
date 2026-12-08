@@ -49455,7 +49455,7 @@ async function confirmarLancctbFluxoImport(){
   const mesAtualYM=S.fechAtual();
   const pegar=(row,key)=>mapa[key]>=0?String(row[mapa[key]]??'').trim():'';
   const registros=[];
-  let foraDoMes=0, tipoNaoReconhecido=0;
+  let foraDoMes=0, tipoNaoReconhecido=0, papCartao=0, papOutroBanco=0, papItauId=null;
   const _tn=_lancctbNormalizarHeader; const _lista=v=>String(v||'').split(/[;,|]/).map(x=>_tn(x)).filter(Boolean);
   const txtSaida=_lista(document.getElementById('lancctbFluxoTipoSaidaTxt')?.value), txtEntrada=_lista(document.getElementById('lancctbFluxoTipoEntradaTxt')?.value);
   const _bate=(t,lista)=>lista.some(x=>t===x||(x.length>=4&&t.includes(x)));
@@ -49506,13 +49506,24 @@ async function confirmarLancctbFluxoImport(){
     const docNumero=_lancctbNfDaDescricaoGuia(_lancctbEidAtual,descricao)||_lancctbExtrairNumeroNF(pegar(row,'documento_numero')); // guia FCP/ICMS PARTILHADO…: o número da NF vem da descrição, não o nº da guia
     if(!descricao) descricao=[descontoOrigem,clienteNome,docNumero?'Doc '+docNumero:''].filter(Boolean).join(' — ');
     if(!descricao) descricao='(sem descrição)';
+    // Peixoto Auto Peças (156), a partir de 11/2026 (pedido 08/12/2026): Fluxo só do ITAÚ; não traz finalizadora CARTÃO nem pagamento por outro banco;
+    // histórico = "FORNECEDOR - Documento (nº) - Parcela N (Duplicata nº) (CONTA)"; a linha já vem amarrada à conta do Itaú.
+    if(String(_lancctbEidAtual)==='156'&&dataIso>='2026-11-01'){
+      const H=(matriz[0]||[]).map(h=>_tn(String(h||'')));
+      const col=re=>H.findIndex(h=>re.test(h)), cel=i=>i>=0?String(row[i]??'').trim():'';
+      const fin=cel(col(/finalizadora/)), loc=cel(col(/local pag/)), forn=cel(col(/^fornecedor$/)), docP=cel(col(/^documento$/)), dupP=cel(col(/^duplicata$/)), parP=cel(col(/^parcela$/)), contaP=cel(col(/^conta$/));
+      if(/cart/i.test(fin)){ papCartao++; continue; }
+      if(!/itau/i.test(loc)||/sicoob|safra/i.test(fin)){ papOutroBanco++; continue; }
+      descricao=[forn||clienteNome, docP?'Documento ('+docP+')':'', (parP?'Parcela '+parP:'')+(dupP?' (Duplicata '+dupP+')':''), contaP?'('+contaP+')':''].filter(x=>String(x).trim()).join(' - ');
+      if(!papItauId){ const ag=(_lancctbUltimasAgencias||[]).find(a=>String(a.empresa_eid||'156')==='156'&&/ita[uú]/i.test(String(a.banco_nome||''))); papItauId=ag?ag.id:11; }
+    }
     const parcelaStr=pegar(row,'parcela');
     const parcela=parcelaStr?parseInt(parcelaStr):null;
     const unidade=pegar(row,'unidade')||null;
     const portNom=pegar(row,'port_nom')||null;
     registros.push({
       empresa_eid: _lancctbEidAtual,
-      conta_bancaria_id: contaSel,
+      conta_bancaria_id: (String(_lancctbEidAtual)==='156'&&dataIso>='2026-11-01'&&papItauId)?papItauId:contaSel,
       data: dataIso,
       descricao,
       valor_saida: valorSaida,
@@ -49559,7 +49570,7 @@ async function confirmarLancctbFluxoImport(){
   }
   _lancctbFluxoMapaSalvoSet(_lancctbEidAtual,matriz[0].map(h=>String(h||'').trim()),mapa,{ tipoSaidaTxt:document.getElementById('lancctbFluxoTipoSaidaTxt')?.value||'', tipoEntradaTxt:document.getElementById('lancctbFluxoTipoEntradaTxt')?.value||'' });
   if(tipoNaoReconhecido) toast(`${tipoNaoReconhecido} linha(s) ignorada(s): o texto da coluna Tipo não é nenhum dos informados pra saída/entrada.`,'err');
-  toast(`${importados} lançamento(s) de fluxo de caixa importado(s)`+(foraDoMes?` — ${foraDoMes} linha(s) de outro mês ignorada(s)`:'')+(duplicadas?` — ${duplicadas} duplicada(s) ignorada(s) (mesma NF, parcela e fornecedor)`:''),'ok');
+  toast(`${importados} lançamento(s) de fluxo de caixa importado(s)`+(papCartao?` — ${papCartao} de cartão não trazido(s)`:'')+(papOutroBanco?` — ${papOutroBanco} de outro banco não trazido(s)`:'')+(foraDoMes?` — ${foraDoMes} linha(s) de outro mês ignorada(s)`:'')+(duplicadas?` — ${duplicadas} duplicada(s) ignorada(s) (mesma NF, parcela e fornecedor)`:''),'ok');
   if(contaSel){
     const contaVinculada=_lancctbUltimasAgencias.find(a=>String(a.id)===String(contaSel));
     if(contaVinculada?.doc_visao_geral_fluxo_nome){
