@@ -6,6 +6,7 @@
 (function (root) {
   const E = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const J = v => JSON.stringify(v).replace(/"/g, '&quot;');
+  const SEM_RESP = 'Prefiro não responder (estou em dúvida)';
   const NIVEIS = { auxiliar: 'Auxiliar', assistente: 'Assistente', analista: 'Analista' };
   // [pergunta, [alternativas], índice da correta, explicação]
   const B = { auxiliar: [], assistente: [], analista: [] };
@@ -453,7 +454,8 @@
     const voltar = T.rowId ? (T.modo === 'colab' ? 'AvalTeorica.minhas()' : 'AvalTeorica.nivel(\'\')') : 'AvalTeorica.prova(-1)';
     let h = '<div style="padding:22px 48px;max-width:980px">' + cab('📚 ' + E(tit) + (T.rowId && T.pessoa ? ' · ' + E(T.pessoa) : ''), voltar) + '<div style="display:flex;gap:10px;align-items:center;margin-bottom:16px;flex-wrap:wrap">';
     if (T.modo === 'admin' && !T.rowId) h += '<label style="font-size:13px">Colaborador:</label>' + seletorPessoas() + '<button class="btn bp" onclick="AvalTeorica.enviar()" title="O colaborador vê a prova no botão 📚 Minhas provas, no topo do site">📤 Enviar ao colaborador</button>';
-    if (T.modo === 'admin') h += '<button class="btn bsm" style="background:#dc2626;color:#fff;border-color:#dc2626" onclick="AvalTeorica.pdf(' + (T.fim ? 'true' : 'false') + ')" title="' + (T.fim ? 'Prova com gabarito comentado' : 'Prova em branco para aplicar no papel') + '">PDF</button>';
+    if (T.fim) h += '<button class="btn bsm" style="background:#dc2626;color:#fff;border-color:#dc2626" onclick="AvalTeorica.pdfRes()">PDF</button><button class="btn bsm" style="background:#16a34a;color:#fff;border-color:#16a34a" onclick="AvalTeorica.xlsRes()">Excel</button>';
+    else if (T.modo === 'admin') h += '<button class="btn bsm" style="background:#dc2626;color:#fff;border-color:#dc2626" onclick="AvalTeorica.pdf(' + (T.fim ? 'true' : 'false') + ')" title="' + (T.fim ? 'Prova com gabarito comentado' : 'Prova em branco para aplicar no papel') + '">PDF</button>';
     h += '</div>';
     let acertos = 0; const mostra = T.fim || (T.modo === 'admin' && !T.rowId);
     Q.forEach((q, i) => {
@@ -462,7 +464,8 @@
       const adm = T.modo === 'admin' && !T.rowId;
       h += '<div style="border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin-bottom:12px;background:var(--bg);' + (adm ? 'display:flex;gap:16px;align-items:flex-start;' : '') + '"><div style="flex:1;min-width:0"><div style="font-weight:700;margin-bottom:8px">' + (i + 1) + '. ' + E(q[0]) + '</div>'
         + q[1].map((a, j) => { let cor = ''; if (T.fim) cor = j === q[2] ? 'color:#15803d;font-weight:700' : (j === r ? 'color:#b91c1c;text-decoration:line-through' : ''); return '<label style="display:block;padding:3px 0;cursor:' + (resp ? 'pointer' : 'default') + ';' + cor + '"><input type="radio" name="avt' + i + '" ' + (r === j ? 'checked' : '') + ' ' + (resp ? '' : 'disabled') + ' onchange="AvalTeorica.resp(' + i + ',' + j + ')"> ' + 'abcd'[j] + ') ' + E(a) + '</label>'; }).join('')
-        + (T.fim ? '<div style="font-size:12.5px;margin-top:6px;color:var(--slate)">' + (r === q[2] ? '✅ ' : '❌ ') + E(q[3]) + '</div>' : '') + '</div>'
+        + '<label style="display:block;padding:3px 0;cursor:' + (resp ? 'pointer' : 'default') + ';' + (T.fim && r === 4 ? 'color:#64748b;font-style:italic;font-weight:700' : 'color:var(--slate)') + '"><input type="radio" name="avt' + i + '" ' + (r === 4 ? 'checked' : '') + ' ' + (resp ? '' : 'disabled') + ' onchange="AvalTeorica.resp(' + i + ',4)"> e) ' + SEM_RESP + '</label>'
+        + (T.fim ? '<div style="font-size:12.5px;margin-top:6px;color:var(--slate)">' + (r === q[2] ? '✅ ' : (r === 4 ? '⚪ Não respondida. ' : '❌ ')) + E(q[3]) + '</div>' : '') + '</div>'
         + (adm ? '<div style="width:230px;flex:none;font-size:12.5px;border-left:3px solid #16a34a;padding:2px 0 2px 10px"><div style="color:#15803d;font-weight:700">✅ Resposta correta: ' + 'abcd'[q[2]] + ')</div><div style="margin:2px 0 6px">' + E(q[1][q[2]]) + '</div><div style="color:var(--slate)">' + E(q[3]) + '</div><button class="btn bo bsm" style="margin-top:8px;color:#dc2626;border-color:#dc2626" onclick="AvalTeorica.excluir(' + i + ')">🗑 Excluir pergunta</button></div></div>' : '</div>');
       void mostra;
     });
@@ -521,10 +524,37 @@
     if (error) { toast('Erro: ' + error.message, 'err'); return; }
     T.hist = null; desenhar();
   }
+  // Resultado da prova (de quem fez e do administrador): PDF e Excel com a resposta dada, a correta e a explicação (pedido 09/12/2026)
+  function dadosResultado() {
+    const Q = B[T.nivel][T.prova]; const L = 'abcde';
+    const linhas = Q.map((q, i) => { const r = T.resp[i]; const st = r === q[2] ? 'Certa' : (r === 4 || r == null ? 'Não respondida' : 'Errada');
+      return { n: i + 1, pergunta: q[0], dada: r == null ? '—' : L[r] + ') ' + (r === 4 ? SEM_RESP : q[1][r]), certa: L[q[2]] + ') ' + q[1][q[2]], st, expl: q[3], alts: q[1], r, c: q[2] }; });
+    const ac = linhas.filter(x => x.st === 'Certa').length, er = linhas.filter(x => x.st === 'Errada').length, br = linhas.filter(x => x.st === 'Não respondida').length;
+    return { linhas, ac, er, br, tot: Q.length, tit: NIVEIS[T.nivel] + ' — Avaliação ' + (T.prova + 1), pessoa: T.pessoa || ((typeof currentUser !== 'undefined' && currentUser && currentUser.nome) || '') };
+  }
+  function pdfRes() {
+    const d = dadosResultado(), w = window.open('', '_blank'); if (!w) { toast('Libere pop-ups para gerar o PDF.', 'err'); return; }
+    const cor = { Certa: '#15803d', Errada: '#b91c1c', 'Não respondida': '#64748b' };
+    const corpo = d.linhas.map(x => '<div class="q"><b>' + x.n + '. ' + E(x.pergunta) + '</b>' + x.alts.map((a, j) => '<div class="a' + (j === x.c ? ' ok' : '') + '">( ' + (x.r === j ? 'X' : '&nbsp;') + ' ) ' + 'abcd'[j] + ') ' + E(a) + (j === x.c ? ' ✔' : '') + '</div>').join('') + '<div class="a">( ' + (x.r === 4 ? 'X' : '&nbsp;') + ' ) e) ' + SEM_RESP + '</div><div class="e" style="color:' + cor[x.st] + '"><b>' + x.st + '.</b> ' + E(x.expl) + '</div></div>').join('');
+    w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Resultado — ' + E(d.tit) + '</title><style>body{font-family:Arial,sans-serif;font-size:12.5px;margin:28px;color:#000}h1{font-size:18px;margin:0}h2{font-size:14px;font-weight:normal;margin:4px 0 14px}.q{margin-bottom:12px;page-break-inside:avoid}.a{margin:3px 0 0 14px}.ok{font-weight:bold;color:#15803d}.e{margin:4px 0 0 14px;font-style:italic}</style></head><body><h1>' + E(d.tit) + '</h1><h2>' + E(d.pessoa) + ' — ' + d.ac + ' certas, ' + d.er + ' erradas, ' + d.br + ' não respondidas, de ' + d.tot + ' (' + Math.round(d.ac * 100 / d.tot) + '%)</h2>' + corpo + '<script>window.onload=function(){window.print()}<\/script></body></html>');
+    w.document.close();
+  }
+  async function xlsRes() {
+    if (typeof ExcelJS === 'undefined') { toast('Biblioteca ExcelJS não carregada.', 'err'); return; }
+    const d = dadosResultado(), wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('Resultado');
+    ws.addRow(['Avaliação teórica — ' + d.tit]).font = { bold: true, size: 14 };
+    ws.addRow(['Colaborador', d.pessoa]); ws.addRow(['Certas', d.ac]); ws.addRow(['Erradas', d.er]); ws.addRow(['Não respondidas', d.br]); ws.addRow(['Total', d.tot]); ws.addRow(['Aproveitamento', d.ac / d.tot]).getCell(2).numFmt = '0%'; ws.addRow([]);
+    const h = ws.addRow(['Nº', 'Pergunta', 'Resposta dada', 'Resposta correta', 'Situação', 'Explicação']); h.font = { bold: true, color: { argb: 'FFFFFFFF' } }; h.eachCell(c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } }; });
+    const COR = { Certa: 'FFDCFCE7', Errada: 'FFFEE2E2', 'Não respondida': 'FFE2E8F0' };
+    d.linhas.forEach(x => { const r = ws.addRow([x.n, x.pergunta, x.dada, x.certa, x.st, x.expl]); r.alignment = { wrapText: true, vertical: 'top' }; r.getCell(5).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: COR[x.st] } }; });
+    [6, 60, 40, 40, 16, 60].forEach((wd, i) => { ws.getColumn(i + 1).width = wd; });
+    const buf = await wb.xlsx.writeBuffer(), a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = ('Resultado ' + d.tit + ' - ' + d.pessoa + '.xlsx').replace(/[\\/:*?"<>|]/g, ''); document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  }
   function pdf(comGabarito) {
     const Q = B[T.nivel][T.prova], tit = 'Avaliação teórica — ' + NIVEIS[T.nivel] + ' — Avaliação ' + (T.prova + 1);
     const w = window.open('', '_blank'); if (!w) { toast('Libere pop-ups para gerar o PDF.', 'err'); return; }
-    const corpo = Q.map((q, i) => '<div class="q"><b>' + (i + 1) + '. ' + E(q[0]) + '</b>' + q[1].map((a, j) => '<div class="a' + (comGabarito && j === q[2] ? ' ok' : '') + '">( ' + (comGabarito && j === q[2] ? 'X' : '&nbsp;') + ' ) ' + 'abcd'[j] + ') ' + E(a) + '</div>').join('') + (comGabarito ? '<div class="e">' + E(q[3]) + '</div>' : '') + '</div>').join('');
+    const corpo = Q.map((q, i) => '<div class="q"><b>' + (i + 1) + '. ' + E(q[0]) + '</b>' + q[1].map((a, j) => '<div class="a' + (comGabarito && j === q[2] ? ' ok' : '') + '">( ' + (comGabarito && j === q[2] ? 'X' : '&nbsp;') + ' ) ' + 'abcd'[j] + ') ' + E(a) + '</div>').join('') + '<div class="a">( &nbsp; ) e) ' + SEM_RESP + '</div>' + (comGabarito ? '<div class="e">' + E(q[3]) + '</div>' : '') + '</div>').join('');
     w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>' + E(tit) + '</title><style>body{font-family:Arial,sans-serif;font-size:12.5px;margin:28px;color:#000}h1{font-size:18px;margin:0}h2{font-size:14px;font-weight:normal;margin:4px 0 14px}.q{margin-bottom:12px;page-break-inside:avoid}.a{margin:3px 0 0 14px}.ok{font-weight:bold}.e{margin:4px 0 0 14px;font-style:italic;color:#333}.l{margin:10px 0 18px;border-bottom:1px solid #000;width:60%}</style></head><body><h1>JJR</h1><h2>' + E(tit) + '</h2>'
       + (comGabarito ? '' : '<div class="l">Nome:</div><div class="l" style="width:30%">Data:</div>') + corpo + '<script>window.onload=function(){window.print()}<\/script></body></html>');
     w.document.close();
@@ -553,6 +583,6 @@
     setPessoa: (p, on) => { T.sel = T.sel.filter(x => x !== p); if (on) T.sel.push(p); T.pessoa = T.sel[0] || ''; },
     excluirRow,
     verRow: id => abrirRow(id, false), fazerRow: id => abrirRow(id, true), cancelarRow,
-    enviar: () => enviar(), excluir: excluirPergunta, liberarMarcadas, iniciar, concluir, pdf, fechar, atualizarBotao, _B: B
+    enviar: () => enviar(), excluir: excluirPergunta, pdfRes, xlsRes, liberarMarcadas, iniciar, concluir, pdf, fechar, atualizarBotao, _B: B
   };
 })(window);
