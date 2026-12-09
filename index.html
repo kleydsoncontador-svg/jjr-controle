@@ -45842,6 +45842,8 @@ function _itauDetectarTipoPagamento(texto){
   if(t.indexOf('sefaz-sp/dare')>=0||t.indexOf('sefaz-sp / dare')>=0||t.indexOf('controle do dare')>=0) return 'DARE_SP';
   if(t.indexOf('comprovante de pagamento - darf')>=0||t.indexOf('pagamento - darf')>=0) return 'DARF';
   if(t.indexOf('arrecadacao do e-social')>=0||t.indexOf('arrecadacao do esocial')>=0) return 'ESOCIAL';
+  if(t.indexOf('comprovante de pagamento - simples nacional')>=0||t.indexOf('pagamento - simples nacional')>=0) return 'SIMPLES_NACIONAL'; // DAS: mesmo layout do DARF (09/12/2026, RodaCentro)
+  if(/dados da ted\s*:/.test(t)&&/valor da ted\s*:/.test(t)) return 'TED'; // "Comprovante de Pagamento — TED C outra titularidade" (09/12/2026, RodaCentro)
   if(t.indexOf('comprovante de pagamento de boleto')>=0) return 'BOLETO_NOVO';
   if(t.indexOf('comprovante de pagamento qr code')>=0||t.indexOf('tipo da transacao: pix qr code')>=0) return 'PIX_QR_CODE';
   if(t.indexOf('tipo de pagamento: pix transferencia')>=0||(t.indexOf('comprovante de transferencia')>=0&&t.indexOf('nome do recebedor')>=0)) return 'PIX_TRANSFERENCIA';
@@ -45940,6 +45942,23 @@ function _itauParsearBoletoNovo(linhas, texto){
 }
 
 // ── 2. TRANSFERÊNCIA CONTA CORRENTE → CONTA CORRENTE ────────────────────
+// TED "Comprovante de Pagamento — TED C outra titularidade": favorecido, CPF/CNPJ, valor da TED, data da solicitação, controle.
+function _itauParsearTed(texto){
+  var r=_itauRegistroVazio();
+  var t=String(texto||'');
+  var mn=t.match(/Nome do favorecido\s*:\s*(.+)/i); if(mn) r.cliente_fornecedor_nome=mn[1].replace(/\s+/g,' ').trim();
+  var md=t.match(/CPF\s*\/\s*CNPJ\s*:\s*([\d.\/-]+)/i); r.cnpj_cpf=md?md[1].replace(/\D/g,''):null;
+  var mv=t.match(/Valor da TED\s*:\s*R\$\s*([\d.]+,\d{2})/i); r.valor_pago=mv?_itauValorReais(mv[1]):null;
+  var mdt=t.match(/TED\s+solicitada\s+em\s+(\d{2}\/\d{2}\/\d{4})/i); r.data_pagamento=mdt?_itauParseDataBR(mdt[1]):_itauDataConfirmacao(t);
+  var mr=t.match(/Informa[çc][õo]es fornecidas pelo pagador\s*:\s*(.*)/i); var ref=mr?mr[1].replace(/\s+/g,' ').trim():'';
+  r.payment_reference=ref||null;
+  r.ctrl=(t.match(/Controle\s*:\s*(\d+)/i)||[])[1]||_itauCtrlEm(t);
+  r.documento_numero=ref||r.ctrl||null;
+  if(!r.cliente_fornecedor_nome) r.warnings.push('BENEFICIARY_NOT_FOUND');
+  if(r.valor_pago==null) r.warnings.push('VALUE_NOT_FOUND');
+  if(!r.data_pagamento) r.warnings.push('PAYMENT_DATE_NOT_FOUND');
+  return r;
+}
 function _itauParsearTransferenciaConta(linhas, texto){
   var r=_itauRegistroVazio();
   var idxCred=linhas.findIndex(function(l){ return /dados da conta (?:a ser )?creditada/i.test(l); });
@@ -46249,6 +46268,8 @@ function _itauParsearPaginaComprovante(linhas, texto, numeroPagina, sispag){
     else if(tipo==='TRANSFERENCIA_CONTA') extraido=_itauParsearTransferenciaConta(linhas,texto);
     else if(tipo==='DARF') extraido=_itauParsearTributoFederal(linhas,texto,'DARF');
     else if(tipo==='DARE_SP') extraido=_itauParsearTributoFederal(linhas,texto,'SEFAZ-SP / DARE');
+    else if(tipo==='SIMPLES_NACIONAL') extraido=_itauParsearTributoFederal(linhas,texto,'SIMPLES NACIONAL');
+    else if(tipo==='TED') extraido=_itauParsearTed(texto);
     else if(tipo==='ESOCIAL') extraido=_itauParsearTributoFederal(linhas,texto,'E-SOCIAL');
     else if(tipo==='TRIBUTO_ESTADUAL') extraido=_itauParsearBarrasFastLube(linhas,texto,/gnre/i.test(texto)?'GNRE / TRIBUTOS ESTADUAIS':'TRIBUTOS ESTADUAIS',false);
     else if(tipo==='TRIBUTO_MUNICIPAL') extraido=_itauParsearBarrasFastLube(linhas,texto,'TRIBUTOS MUNICIPAIS',false);
@@ -46274,7 +46295,7 @@ function _itauParsearPaginaComprovante(linhas, texto, numeroPagina, sispag){
   if(!extraido.warnings) extraido.warnings=[];
 
   var temConfirmacao=/(?:opera[çc][ãa]o|pagamento|transa[çc][ãa]o|transfer[êe]ncia)\s+(?:efetuad[oa]|realizad[oa])/i.test(texto)||/(?:^|\n)\s*efetuad[oa]\s+em\s+\d{2}\/\d{2}\/\d{4}/i.test(texto);
-  var status=((temConfirmacao||(tipoNovo==='BB'&&extraido.data_pagamento))&&extraido.valor_pago>0)?'PAGO':'VERIFICAR';
+  var status=((temConfirmacao||(tipoNovo==='BB'&&extraido.data_pagamento)||(tipo==='TED'&&extraido.data_pagamento&&/Autentica[çc][ãa]o/i.test(texto)))&&extraido.valor_pago>0)?'PAGO':'VERIFICAR';
   if(status==='VERIFICAR'&&extraido.warnings.indexOf('STATUS_NAO_CONFIRMADO')<0) extraido.warnings.push('STATUS_NAO_CONFIRMADO');
 
   return {
