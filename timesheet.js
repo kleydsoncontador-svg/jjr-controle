@@ -104,6 +104,12 @@
     const s = estado(eid, fech), fim = !!s.termino && (!s.inicio || s.termino.criado_em >= s.inicio.criado_em);
     return !!s.inicio && !s.pausado && !fim;
   }
+  // empresa com atividade PAUSADA (a última marcação é uma pausa e não terminou): a Visão geral pinta de lilás
+  function pausada(eid, fech) {
+    if (!cache[fech]) return false;
+    const s = estado(eid, fech), fim = !!s.termino && (!s.inicio || s.termino.criado_em >= s.inicio.criado_em);
+    return !!s.inicio && s.pausado && !fim;
+  }
   function cel(eid, fech, col) {
     const td = h => '<td onclick="event.stopPropagation()" style="text-align:center;padding:2px 1px;min-width:0;width:40px;font-size:10px">' + h + '</td>';
     if (!cache[fech]) { carregar(fech); return td(''); }
@@ -524,5 +530,5 @@
     if (error) { toast('Não consegui gravar: ' + error.message, 'err'); return; }
     toast('Nova escala salva ✓', 'ok'); JOR = null; await carregarJornada(); jornada(); desenhar();
   }
-  root.Timesheet = { emAndamento, travada, avisoTrava, visualTrava, cel, autoTermino, jornada, jornadaSalvar, marcar, abrir, mes: mudarMes, pessoa: p => { ST.pessoa = p; ST.abertos = {}; desenhar(); }, dia: d => { ST.abertos[d] = !ST.abertos[d]; desenhar(); }, filtrar, apagar, apagarLinha, desfazer, excel, pdf, tudo: v => { const D = ST.dados; ST.abertos = {}; if (v && D) for (let d = 1; d <= 31; d++) ST.abertos[d] = true; desenhar(); }, _tempo: tempo };
+  root.Timesheet = { emAndamento, pausada, travada, avisoTrava, visualTrava, cel, autoTermino, jornada, jornadaSalvar, marcar, abrir, mes: mudarMes, pessoa: p => { ST.pessoa = p; ST.abertos = {}; desenhar(); }, dia: d => { ST.abertos[d] = !ST.abertos[d]; desenhar(); }, filtrar, apagar, apagarLinha, desfazer, excel, pdf, tudo: v => { const D = ST.dados; ST.abertos = {}; if (v && D) for (let d = 1; d <= 31; d++) ST.abertos[d] = true; desenhar(); }, _tempo: tempo };
 })(window);
