@@ -1,5 +1,6 @@
 /* Lucros / Dividendos > Pró-labore (pedido do usuário 03/12/2026): por empresa, cada sócio de janeiro a dezembro e o total.
-   Valor gravado em dados_app "luc_prolabore_AAAA_eid" = { sid: { "01": valor } } (digitado ou vindo do PDF).
+   Valor gravado em dados_app "luc_prolabore_AAAA_eid" = { sid: { "01": X } }. X novo (ficha financeira, 09/12/2026) = { b: bruto, i: INSS, r: IRRF, l: líquido }.
+   X antigo = número (era o LÍQUIDO digitado). A Trava Anual e o DIRPF usam o BRUTO (se só houver o líquido antigo, usam o líquido).
    De 11/2026 em diante, mês sem valor gravado vem da aba Folha (folha_liquidos, categoria CONTRIBUTOR = líquido). */
 (function (root) {
   const dig = s => String(s || '').replace(/\D/g, '');
@@ -27,6 +28,14 @@
     return l.length ? Math.round(l.reduce((a, x) => a + (Number(x.valor) || 0), 0) * 100) / 100 : null;
   }
 
+  // detalhe de um mês: bruto (b), INSS (i), IRRF (r) e líquido (l). b = null quando só se conhece o líquido (valor antigo ou folha)
+  function det(d, linhas, eid, soc, ano, m) {
+    const v = d[soc.id] && d[soc.id][m];
+    if (v && typeof v === 'object') { const b = Number(v.b) || 0, i = Number(v.i) || 0, r = Number(v.r) || 0; return { b, i, r, l: v.l != null ? Number(v.l) : Math.round((b - i - r) * 100) / 100, completo: true }; }
+    if (v !== undefined) return { b: null, i: 0, r: 0, l: Number(v) || 0 };
+    if (usaFolha(ano, m)) { const x = daFolha(linhas || [], eid, soc, ano, m); if (x !== null) return { b: null, i: 0, r: 0, l: x, folha: true }; }
+    return { b: null, i: 0, r: 0, l: 0 };
+  }
   async function render(el) {
     const ano = lucCurrentAno || '2026', n = ++pedido;
     const busca = ((document.getElementById('lucBusca') || {}).value || '').toLowerCase().trim();
@@ -37,32 +46,43 @@
     const emps = lucEmps().filter(e => (!busca || (e.nome || '').toLowerCase().includes(busca) || (e.cnpj || '').includes(busca)) && (!e.entrada || e.entrada.substring(0, 4) <= ano) && lucSocGet(e.eid).length);
     const th = 'padding:7px 8px;font-size:11px;font-weight:700;white-space:nowrap;background:var(--ink2);color:#fff;text-align:right';
     let h = '<div style="color:var(--ink)"><div style="font-weight:700;font-size:14px;color:var(--teal);margin-bottom:4px">Pró-labore / ' + ano + '</div>'
-      + '<div style="font-size:12px;color:var(--slate);margin-bottom:12px">Valor de cada sócio por mês e total do ano. A partir de 11/2026, mês em branco é preenchido pela aba Folha (<span style="color:var(--teal)">em verde: valor líquido da folha</span>). Dá para digitar ou corrigir.</div>' + aviso;
+      + '<div style="font-size:12px;color:var(--slate);margin-bottom:12px">Por sócio e por mês: pró-labore bruto, INSS, IRRF e o líquido (bruto − INSS − IRRF), com o total do mês embaixo. Meses antigos só com o líquido ficam sem o bruto: digite o bruto para completar. A partir de 11/2026, mês em branco é preenchido pela aba Folha (<span style="color:var(--teal)">em verde: valor líquido da folha</span>). Dá para digitar ou corrigir.</div>' + aviso;
     emps.forEach(e => {
-      const eid = e.eid, d = dados(ano, eid), tot = {}; let geral = 0;
+      const eid = e.eid, d = dados(ano, eid), T = { b: {}, i: {}, r: {}, l: {} }, G = { b: 0, i: 0, r: 0, l: 0 };
       h += '<div style="border:1px solid var(--border);border-radius:var(--r2);margin-bottom:10px;overflow:hidden"><div style="padding:8px 14px;background:var(--bg);font-weight:600;font-size:13px"><span class="idtag" style="margin-right:8px">' + eid + '</span>' + esc(e.nome) + '</div>'
-        + '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th style="' + th + ';text-align:left;min-width:200px">Sócio / Acionista</th>'
+        + '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th style="' + th + ';text-align:left;min-width:170px">Sócio / Acionista</th>'
         + MM.map((m, i) => '<th style="' + th + '">' + LUC_MLABELS[i] + '</th>').join('') + '<th style="' + th + '">Total do ano</th></tr></thead><tbody>';
+      const fm = v => (v ? esc(lucFmtBRL(v)) : '');
       lucSocGet(eid).forEach(s => {
-        let soma = 0;
-        h += '<tr><td style="padding:5px 8px;white-space:nowrap">' + esc(s.nome) + '</td>' + MM.map(m => {
-          let v = d[s.id] && d[s.id][m], f = false;
-          if (v === undefined && usaFolha(ano, m)) { const x = daFolha(linhas, eid, s, ano, m); if (x !== null) { v = x; f = true; } }
-          v = Number(v) || 0; soma += v; tot[m] = (tot[m] || 0) + v;
-          return '<td style="padding:3px 4px;text-align:right"><input class="luc-brl-in" type="text" style="width:100%;min-width:78px' + (f ? ';color:var(--teal)' : '') + '" value="' + (v ? esc(lucFmtBRL(v)) : '') + '" onfocus="this.select()" onchange="LucProlabore.salvar(this,\'' + eid + '\',\'' + s.id + '\',\'' + m + '\')"></td>';
-        }).join('') + '<td style="padding:5px 8px;text-align:right;font-family:var(--mono);font-weight:700;white-space:nowrap">' + lucFmtBRL(soma) + '</td></tr>';
-        geral += soma;
+        const R = MM.map(m => det(d, linhas, eid, s, ano, m)), S4 = { b: 0, i: 0, r: 0, l: 0 };
+        const campo = (k, rotulo, cor) => '<tr><td style="padding:3px 8px 3px 22px;white-space:nowrap;color:' + (cor || 'var(--ink)') + '">' + rotulo + '</td>' + R.map((x, j) => {
+          const m = MM[j], editavel = k !== 'l' || x.b === null, v = k === 'l' ? x.l : (k === 'b' ? (x.b === null ? 0 : x.b) : x[k]);
+          S4[k] += v; T[k][m] = (T[k][m] || 0) + v; G[k] += v;
+          if (!editavel) return '<td style="padding:3px 8px;text-align:right;font-family:var(--mono);white-space:nowrap;font-weight:700">' + lucFmtBRL(v) + '</td>';
+          return '<td style="padding:2px 4px;text-align:right"><input class="luc-brl-in" type="text" style="width:100%;min-width:78px' + (x.folha && k === 'l' ? ';color:var(--teal)' : '') + '" value="' + fm(v) + '" onfocus="this.select()" onchange="LucProlabore.salvar(this,\'' + eid + '\',\'' + s.id + '\',\'' + m + '\',\'' + k + '\')"></td>';
+        }).join('') + '<td style="padding:3px 8px;text-align:right;font-family:var(--mono);font-weight:700;white-space:nowrap">' + lucFmtBRL(S4[k]) + '</td></tr>';
+        h += '<tr><td colspan="14" style="padding:6px 8px 2px;font-weight:700;border-top:1px solid var(--border)">' + esc(s.nome) + '</td></tr>'
+          + campo('b', 'Pró-labore (bruto)') + campo('i', 'INSS', 'var(--slate)') + campo('r', 'IRRF', 'var(--slate)') + campo('l', 'Líquido');
       });
-      const tf = 'padding:6px 8px;text-align:right;font-family:var(--mono);font-weight:700;border-top:2px solid var(--border);background:var(--bg);white-space:nowrap';
-      h += '</tbody><tfoot><tr><td style="' + tf + ';text-align:left">TOTAL</td>' + MM.map(m => '<td style="' + tf + '">' + lucFmtBRL(tot[m] || 0) + '</td>').join('') + '<td style="' + tf + '">' + lucFmtBRL(geral) + '</td></tr></tfoot></table></div></div>';
+      const tf = 'padding:5px 8px;text-align:right;font-family:var(--mono);font-weight:700;background:var(--bg);white-space:nowrap';
+      const lin = (k, rot, topo) => '<tr><td style="' + tf + ';text-align:left' + (topo ? ';border-top:2px solid var(--border)' : '') + '">' + rot + '</td>' + MM.map(m => '<td style="' + tf + (topo ? ';border-top:2px solid var(--border)' : '') + '">' + lucFmtBRL(T[k][m] || 0) + '</td>').join('') + '<td style="' + tf + (topo ? ';border-top:2px solid var(--border)' : '') + '">' + lucFmtBRL(G[k]) + '</td></tr>';
+      h += '</tbody><tfoot>' + lin('b', 'TOTAL pró-labore (bruto)', true) + lin('i', 'TOTAL INSS') + lin('r', 'TOTAL IRRF') + lin('l', 'TOTAL líquido') + '</tfoot></table></div></div>';
     });
     el.innerHTML = h + (emps.length ? '' : '<div style="font-size:13px;color:var(--slate)">Nenhuma empresa com sócio cadastrado no Percentual de Participação.</div>') + '</div>';
   }
 
-  function salvar(inp, eid, sid, m) {
+  function salvar(inp, eid, sid, m, campo) {
+    campo = campo || 'b';
     const ano = lucCurrentAno || '2026', d = dados(ano, eid), txt = inp.value.trim();
     d[sid] = Object.assign({}, d[sid]);
-    if (txt) d[sid][m] = lucParseBRL(txt); else delete d[sid][m]; // vazio = volta a valer a folha
+    const cur = d[sid][m];
+    if (campo === 'l') { if (txt) d[sid][m] = lucParseBRL(txt); else delete d[sid][m]; } // só líquido (valor antigo); vazio = volta a valer a folha
+    else {
+      const o = cur && typeof cur === 'object' ? Object.assign({}, cur) : { b: 0, i: 0, r: 0 };
+      o[campo] = txt ? lucParseBRL(txt) : 0;
+      if (campo === 'b' && !txt) delete d[sid][m];
+      else { o.l = Math.round(((Number(o.b) || 0) - (Number(o.i) || 0) - (Number(o.r) || 0)) * 100) / 100; d[sid][m] = o; }
+    }
     S.s(chave(ano, eid), d);
     render(document.getElementById('lucContent'));
   }
@@ -102,9 +122,7 @@
       lucSocGet(eid).filter(s => !/tesouraria/i.test(String(s.nome || ''))).forEach(s => {
         let ac = 0; const ms = [];
         MM.forEach((m, i) => {
-          let pro = d[s.id] && d[s.id][m];
-          if (pro === undefined && usaFolha(ano, m)) { const x = daFolha(linhas, eid, s, ano, m); if (x !== null) pro = x; }
-          pro = Number(pro) || 0;
+          const DT = det(d, linhas, eid, s, ano, m), pro = DT.b !== null ? DT.b : DT.l;
           const luc = Math.round((Number(lucCalcCreditoEfetivo(eid, ano, m, s.id)) || 0) * 100) / 100;
           ac = Math.round((ac + pro + luc) * 100) / 100;
           ms.push({ mes: LUC_MLABELS[i], pro, luc, ac, ir: irAnual(ac), passou: ac > LIMITE });
@@ -151,12 +169,10 @@
   }
   /* Valor do pró-labore do mês (síncrono) para outras telas (DIRPF > Apuração). Usa o valor gravado; se não houver,
      a folha já carregada em memória. carregar(ano) busca a folha e devolve uma Promise. */
-  function valor(ano, eid, sid, m) {
-    const d = dados(ano, eid);
-    let v = d[sid] && d[sid][m];
-    if (v === undefined && usaFolha(ano, m) && folhaCache[ano]) { const soc = lucSocGet(eid).find(x => x.id === sid); if (soc) { const x = daFolha(folhaCache[ano], eid, soc, ano, m); if (x !== null) v = x; } }
-    return Number(v) || 0;
-  }
+  function detSinc(ano, eid, sid, m) { const soc = lucSocGet(eid).find(x => x.id === sid); return soc ? det(dados(ano, eid), folhaCache[ano] || [], eid, soc, ano, m) : { b: null, i: 0, r: 0, l: 0 }; }
+  function valor(ano, eid, sid, m) { const x = detSinc(ano, eid, sid, m); return x.b !== null ? x.b : x.l; } // BRUTO (ou o líquido antigo, se não houver bruto)
+  function inss(ano, eid, sid, m) { return detSinc(ano, eid, sid, m).i; }
+  function irrf(ano, eid, sid, m) { return detSinc(ano, eid, sid, m).r; }
   const carregar = ano => folhaCache[ano] ? Promise.resolve(false) : folha(ano).then(() => true).catch(() => false);
-  root.LucProlabore = { render, salvar, trava, travaPdf, valor, carregar };
+  root.LucProlabore = { render, salvar, trava, travaPdf, valor, inss, irrf, carregar };
 })(window);
