@@ -63,7 +63,10 @@
     if(banco){ const nsb=ns.replace(banco.replace(/ /g,''),''); const semBanco=doCliente.filter(f=>f.pastas.some(p=>sem(p)===nsb)&&norm(f.nome).includes(banco)); if(semBanco.length) return {arquivos:semBanco}; }
     if(/^aplic /.test(n)){
       const prod=n.replace(/^aplic /,'').split(' ').filter(t=>t&&t!==banco&&!['banco','de','do'].includes(t));
-      return {arquivos:doCliente.filter(f=>{ const nf=norm(f.nome); return f.pastas.some(p=>norm(p).includes('aplicac'))&&prod.length&&prod.every(t=>(' '+nf+' ').includes(' '+t+' '))&&(!banco||!bancoDe(nf)||bancoDe(nf)===banco); })};
+      const proprios=doCliente.filter(f=>{ const nf=norm(f.nome); return f.pastas.some(p=>norm(p).includes('aplicac'))&&prod.length&&prod.every(t=>(' '+nf+' ').includes(' '+t+' '))&&(!banco||!bancoDe(nf)||bancoDe(nf)===banco); });
+      // Itaú: o extrato CONSOLIDADO da conta corrente já traz as aplicações (Fundos/Aut Mais etc.) — vale também para o item da aplicação (pedido do dono 09/12/2026)
+      const consol=banco==='itau'?doCliente.filter(f=>f.pastas.some(p=>norm(p)==='extratos de contas correntes')&&bancoDe(norm(f.nome))===banco&&/ consolidado/.test(' '+norm(f.nome))):[];
+      return {arquivos:proprios.concat(consol.filter(c=>!proprios.includes(c)))};
     }
     // pasta cujo nome está dentro do nome do item (ex.: "Comprovante Bancário Detalhado de Pagamento - Banco Itaú")
     const parecida=doCliente.filter(f=>f.pastas.some(p=>{ const np=norm(p); return np.length>12&&(' '+n+' ').includes(' '+np+' '); })&&(!banco||norm(f.nome).includes(banco)));
