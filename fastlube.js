@@ -578,7 +578,7 @@
         for (const r of lerImp()) {
           if (!partesDe(r).length || r.desde) continue;
           const ini = [r.inicio ? r.inicio + '-01' : '', DESDE_ALT() || ''].sort().pop();
-          (await idsDaRegra(partesDe(r), 'pendente', ini)).forEach(x => { if (noPerImp(x.data_pagamento)) alvoImp.push(x.id); });
+          (await idsDaRegra(partesDe(r), 'pendente', ini)).forEach(x => alvoImp.push(x.id)); // vale para TODOS os dias pendentes do Fluxo, não só os dias selecionados (09/12/2026)
         }
         if (alvoImp.length) await marcarIgnorado([...new Set(alvoImp)], true);
       } catch (e) { console.warn('Impedidos automáticos:', e); }
