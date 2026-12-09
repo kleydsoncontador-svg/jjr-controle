@@ -118,6 +118,24 @@
       toast('Término marcado (balancete concluído) ✓', 'ok'); delete cache[fech]; carregar(fech); destravar(eid);
     } catch (e) { console.warn('autoTermino', e); }
   }
+  // Início de um mês (pedido 09/12/2026): os meses ANTERIORES da empresa cujo balancete ainda não foi concluído (nem "não se aplica")
+  // também são iniciados, no mesmo instante — só se o mês ainda não tem nenhum registro no Timesheet e a empresa já existia nele.
+  async function iniciarAnteriores(eid, fech, emp) {
+    try {
+      const ent = String(emp.entrada || '').slice(0, 7), fm = emp.fechMes || {};
+      const meses = (S.meses() || []).filter(m => m < fech && (!ent || m >= ent) && !['ok', 'na'].includes((fm[m] || {}).balancete));
+      if (!meses.length) return;
+      const { data, error } = await _supaClient.from('timesheet_eventos').select('fechamento').eq('empresa_eid', String(eid)).in('fechamento', meses);
+      if (error) throw error;
+      const tem = new Set((data || []).map(x => x.fechamento));
+      const novos = meses.filter(m => !tem.has(m)).map(m => ({ empresa_eid: String(eid), empresa_nome: emp.nome || null, fechamento: m, tipo: 'inicio', motivo: 'Início automático (mês seguinte iniciado)', usuario: usuario() }));
+      if (!novos.length) return;
+      const r = await _supaClient.from('timesheet_eventos').insert(novos);
+      if (r.error) throw r.error;
+      novos.forEach(x => delete cache[x.fechamento]);
+      toast('Início também marcado em ' + novos.length + ' mês(es) anterior(es) sem balancete: ' + novos.map(x => x.fechamento.slice(5) + '/' + x.fechamento.slice(0, 4)).join(', '), 'ok');
+    } catch (e) { console.warn('iniciarAnteriores', e); toast('Não consegui marcar o início dos meses anteriores: ' + (e.message || e), 'err'); }
+  }
   async function marcar(eid, fech, tipo, anchor) {
     const emp = (S.emps() || []).find(e => String(e.eid) === String(eid)) || {};
     let motivo = null;
@@ -130,6 +148,7 @@
     const { error } = await _supaClient.from('timesheet_eventos').insert({ empresa_eid: String(eid), empresa_nome: emp.nome || null, fechamento: fech, tipo, motivo, usuario: usuario() });
     if (error) { toast('Não consegui gravar: ' + error.message, 'err'); return; }
     toast(ROT[tipo] + ' registrado ✓', 'ok'); delete cache[fech]; carregar(fech);
+    if (tipo === 'inicio') await iniciarAnteriores(eid, fech, emp);
     if (tipo === 'inicio' || tipo === 'volta') travar(eid); else destravar(eid);
   }
 
