@@ -104,7 +104,6 @@ window.AVT_BANCO = {
     ['Taxa da maquininha de cartão descontada nas vendas é:', ['Despesa financeira/comercial', 'Receita', 'Ativo', 'Capital'], 0, 'Custo de receber via cartão.'],
     ['Aluguel recebido antecipadamente pelo locador é:', ['Passivo (receita a apropriar) até o mês de competência', 'Receita do mês do recebimento', 'Ativo', 'Capital'], 0, 'Competência.'],
     ['Pagamento de boleto com juros por atraso: o principal vai contra Fornecedores e os juros contra:', ['Despesa financeira', 'Fornecedores', 'Receita', 'Estoque'], 0, 'Separar principal e encargos.'],
-    ['No site, onde ficam os arquivos de extrato do banco para importar?', ['Extrato Bancário Oficial', 'NF-e Saída', 'Plano de Contas', 'CT-e'], 0, 'Aba de extratos da empresa.']
   ],
   ass_contabil: [
     ['Regime de competência é exigido para:', ['A escrituração contábil das empresas (Lei 6.404 e CPC 00)', 'Só o Simples', 'Só pessoa física', 'Ninguém'], 0, 'Base das demonstrações.'],

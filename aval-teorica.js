@@ -344,9 +344,9 @@
     };
     const GEN = { auxiliar: ['cmv', 'pl', 'medio', 'distrib', 'bruto', 'deprec'], assistente: ['inss', 'csrf', 'irrf', 'presum', 'fgts', 'deprec', 'cmv', 'medio'], analista: ['liq', 'divid', 'lc224', 'presum', 'deprec'] };
     const MONTA = {
-      auxiliar: { n: 20, partes: [['aux_contabil', 6], ['aux_fiscal', 3], ['aux_lucro', 2], ['aux_estoque', 2]], gen: 2 },
-      assistente: { n: 20, partes: [['ass_fiscal', 9], ['ass_contabil', 7], ['ass_folha', 2]], gen: 2 },
-      analista: { n: 15, partes: [['ana_cpc', 12], ['ana_trib', 6]], gen: 2 }
+      auxiliar: { n: 15, partes: [['aux_contabil', 6], ['aux_fiscal', 3], ['aux_lucro', 2], ['aux_estoque', 2]], gen: 2 },
+      assistente: { n: 15, partes: [['ass_fiscal', 9], ['ass_contabil', 7], ['ass_folha', 2]], gen: 2 },
+      analista: { n: 15, partes: [['ana_cpc', 7], ['ana_trib', 4]], gen: 1 }
     };
     // SEM REPETIÇÃO (pedido 08/12/2026): cada questão do banco aparece em UMA única avaliação de todo o nível.
     // Cada modelo de cálculo também só entra uma vez. A quantidade de avaliações é a que o banco comporta (até o alvo).
