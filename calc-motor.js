@@ -1453,7 +1453,7 @@ const V_SEC = 'Conferida em 20/10/2026 em sites especializados (fonte SECUNDÁRI
       if (!vazio('fixasPct')) mem.n('As despesas fixas entram como % do preço; esse % = despesas fixas do mês ÷ faturamento previsto do mês. Se vender menos que o previsto, o % real é maior e o lucro cai.');
       avisos.push(AV_IMP);
       if (qNum(soma) > 0.7) avisos.push('A soma dos percentuais passa de 70% do preço: o preço fica muito acima do custo (' + nb(mult, 2) + '×). Confira se os percentuais estão corretos.');
-      return { ok: true, resultado: { metodo, preco, custo, qtd, total: preco * qtd, impostos: out[0].v, variaveis: out[1].v, fixas: out[2].v, lucro, markupMult: mult, markupPctCusto: (mult - 1) * 100, precoMinimo: minimo, somaPct: qNum(soma) * 100 }, memoria: mem.L, parametros: [], bases: [], avisos };
+      return { ok: true, resultado: { metodo, preco, custo, qtd, total: preco * qtd, impostos: out[0].v, variaveis: out[1].v, fixas: out[2].v, lucro, markupMult: mult, markupPctCusto: (mult - 1) * 100, precoMinimo: minimo, somaPct: qNum(soma) * 100, whatsapp: ['Formação de preço: por dentro (impostos, despesas e lucro como % do preço)', 'Custo: ' + R(custo), 'Impostos ' + pTxt(imp) + ' + despesas variáveis ' + pTxt(vari) + ' + despesas fixas ' + pTxt(fix) + ' + lucro ' + pTxt(luc) + ' = ' + pTxt(soma), '', 'Preço = custo ÷ (1 - ' + pTxt(soma) + ') = ' + R(preco) + (qtd > 1 ? ' por unidade (total ' + R(preco * qtd) + ' para ' + qtd + ' un.)' : ''), '', 'Resultado', 'Venda: ' + R(preco), '(-) Impostos: ' + R(out[0].v), '(-) Despesas variáveis: ' + R(out[1].v), '(-) Despesas fixas: ' + R(out[2].v), '(-) Custo: ' + R(custo), '(=) Lucro: ' + R(lucro) + ' (' + nb(lucro * 100 / preco) + '% do preço)'].concat(minimo != null ? ['', 'Preço mínimo (lucro zero): ' + R(minimo)] : []).join('\n') }, memoria: mem.L, parametros: [], bases: [], avisos };
     }
 
     if (metodo === 'por_fora') {
@@ -1476,7 +1476,7 @@ const V_SEC = 'Conferida em 20/10/2026 em sites especializados (fonte SECUNDÁRI
       const somaD = qAdd(qAdd(imp, vari), fix), alvoQ = qDiv(mk, qAdd(Q(1), mk));
       if (somaD.n > 0n) { const dn = qSub(qSub(Q(1), somaD), alvoQ); if (dn.n > 0n) mem.n('Para MANTER a margem de ' + nb(qNum(alvoQ) * 100) + '% sobre o preço depois dos impostos e despesas, o preço "por dentro" seria ' + R(qRound(qMul(Q(custo), qDiv(Q(1), dn)))) + ' (use o método "por dentro").'); }
       if (lucro < 0) avisos.push('Com esses percentuais o preço dá PREJUÍZO de ' + R(-lucro) + ' por unidade. Aumente o markup ou use o método "por dentro".');
-      return { ok: true, resultado: { metodo, preco, custo, lucro, margemReal: margem, impostos: out[0].v, variaveis: out[1].v, fixas: out[2].v }, memoria: mem.L, parametros: [], bases: [], avisos };
+      return { ok: true, resultado: { metodo, preco, custo, lucro, margemReal: margem, impostos: out[0].v, variaveis: out[1].v, fixas: out[2].v, whatsapp: ['Formação de preço: markup por fora (somado ao custo)', 'Custo: ' + R(custo) + ' | Markup de ' + pTxt(mk), '', 'Preço = ' + brl(custo) + ' x ' + nb(1 + mkN, 4) + ' = ' + R(preco), '', 'Resultado (o que sobra de verdade)', 'Venda: ' + R(preco), '(-) Custo: ' + R(custo), '(-) Impostos: ' + R(out[0].v), '(-) Despesas variáveis: ' + R(out[1].v), '(-) Despesas fixas: ' + R(out[2].v), '(=) Lucro real: ' + R(lucro) + ' (' + nb(margem) + '% do preço)'].join('\n') }, memoria: mem.L, parametros: [], bases: [], avisos };
     }
 
     if (metodo === 'hora') {
@@ -1515,7 +1515,7 @@ const V_SEC = 'Conferida em 20/10/2026 em sites especializados (fonte SECUNDÁRI
       mem.n('Os encargos da retirada são os custos extras de quem trabalha com você (ex.: INSS patronal, FGTS, férias e 13º no caso de empregado). Para pró-labore de sócio, use o percentual que valer no seu caso.');
       if (semLucro.n > 0n) mem.n('Preço mínimo da hora (lucro zero): ' + R(qRound(qMul(Q(custoHora), qDiv(Q(1), semLucro)))) + '. Abaixo disso cada hora vendida dá prejuízo.');
       avisos.push(AV_IMP);
-      return { ok: true, resultado: { metodo, custoHora, precoHora, precoProjeto: precoProj, custoMes, horas, lucro }, memoria: mem.L, parametros: [], bases: [], avisos };
+      return { ok: true, resultado: { metodo, custoHora, precoHora, precoProjeto: precoProj, custoMes, horas, lucro, whatsapp: ['Preço da hora de serviço', 'Custo mensal: ' + R(custoMes) + ' | Horas produtivas: ' + nb(horas, 2), 'Custo da hora: ' + R(custoHora), 'Impostos ' + pTxt(imp) + ' + despesas variáveis ' + pTxt(vari) + ' + lucro ' + pTxt(luc) + ' = ' + pTxt(soma), '', 'Preço da hora = ' + brl(custoHora) + ' ÷ ' + nb(qNum(denom), 6) + ' = ' + R(precoHora), 'Lucro por hora: ' + R(lucro) + ' (' + nb(lucro * 100 / precoHora) + '% do preço)'].concat(precoProj != null ? ['', 'Projeto de ' + nb(hp, 2) + ' h: ' + R(precoProj)] : []).join('\n') }, memoria: mem.L, parametros: [], bases: [], avisos };
     }
 
     if (metodo === 'analise') {
@@ -1536,7 +1536,7 @@ const V_SEC = 'Conferida em 20/10/2026 em sites especializados (fonte SECUNDÁRI
       if (minimo != null) mem.n('Preço mínimo para não ter prejuízo (lucro zero): ' + R(minimo) + (preco < minimo ? ' — o preço atual está ABAIXO dele.' : '.'));
       if (lucro < 0) avisos.push('Esse preço dá PREJUÍZO de ' + R(-lucro) + ' por unidade com os percentuais informados.');
       avisos.push(AV_IMP);
-      return { ok: true, resultado: { metodo, preco, custo, lucro, margem, markupCusto: custo > 0 ? (preco / custo - 1) * 100 : null, precoMinimo: minimo }, memoria: mem.L, parametros: [], bases: [], avisos };
+      return { ok: true, resultado: { metodo, preco, custo, lucro, margem, markupCusto: custo > 0 ? (preco / custo - 1) * 100 : null, precoMinimo: minimo, whatsapp: ['Análise do preço de venda', 'Venda: ' + R(preco), '(-) Custo: ' + R(custo), '(-) Impostos: ' + R(out[0].v), '(-) Despesas variáveis: ' + R(out[1].v), '(-) Despesas fixas: ' + R(out[2].v), '(=) ' + (lucro < 0 ? 'Prejuízo: ' : 'Lucro: ') + R(lucro) + ' (margem de ' + nb(margem) + '% sobre o preço)'].concat(custo > 0 ? ['Markup sobre o custo: ' + nb((preco / custo - 1) * 100) + '%'] : []).concat(minimo != null ? ['Preço mínimo (lucro zero): ' + R(minimo)] : []).join('\n') }, memoria: mem.L, parametros: [], bases: [], avisos };
     }
     // Markup sobre o custo LÍQUIDO (compra − créditos de ICMS e, opcional, PIS/COFINS) + impostos "por dentro" na venda.
     // Pedido 07/12/2026 (resposta à cliente Luciana): 100 compra, ICMS 12%/17%, markup 70% → 180,24.
@@ -1597,7 +1597,7 @@ const V_SEC = 'Conferida em 20/10/2026 em sites especializados (fonte SECUNDÁRI
         .concat(comPc ? ['*PIS/COFINS a recolher*', 'Débito ' + brl(pcSai) + ' - Crédito ' + brl(pcEnt) + ' = *' + Rs(pcRec) + '*'] : [])
         .concat(['', '_Simulação' + (comPc ? '' : ' sem PIS/COFINS') + '. Se houver ICMS-ST ou produto monofásico, o cálculo muda._', 'Base legal: LC 87/96, arts. 13, §1º, I, 19 e 20; CPC 16 (R1), item 11' + (comPc ? '; STF Tema 69; Lei 14.592/23' : '') + '.']);
       avisos.push('Confira a alíquota de ICMS da venda (interna ou interestadual, UF) e se o produto tem ICMS-ST ou PIS/COFINS monofásico: nesses casos o cálculo muda.');
-      return { ok: true, resultado: { metodo, preco, custo, compra, base, lucro, icmsEnt, icmsSai, icmsRec, pcEnt, pcSai, pcRec, comPc, margem: lucro * 100 / preco, whatsapp: w.join('\n') }, memoria: mem.L, parametros: [], bases: [], avisos };
+      return { ok: true, resultado: { metodo, preco, custo, compra, base, lucro, icmsEnt, icmsSai, icmsRec, pcEnt, pcSai, pcRec, comPc, margem: lucro * 100 / preco, whatsapp: w.map(x => x.replace(/[*_]/g, '')).join('\n') }, memoria: mem.L, parametros: [], bases: [], avisos };
     }
     return ERR('Método de precificação desconhecido.');
   }
