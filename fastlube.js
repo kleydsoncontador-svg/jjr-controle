@@ -13,12 +13,15 @@
     // Nasa Truck (250): modelo da Fast Lube — Fluxo sobe pelo Registro Contábil (Excel com 1 aba por banco; portador = nome do banco), extrato vira referência. Início 01/07/2026.
     '250': { nome: 'Nasa Truck', nomes: { '73': 'Sicoob', '74': 'Mercado Pago', '65': 'Bradesco', '66': 'Itaú', '67': 'Inter' }, port: [[/SICOOB/, 73], [/MERCADO\s*PAGO/, 74], [/BRADESCO/, 65], [/ITAU/, 66], [/\bINTER\b/, 67]], semFluxo: [], desde: '2026-07-01', corrigeSentido: false, pareiaEntradas: true },
     // Peixoto Auto Peças (156): modelo da Fast Lube SÓ no Itaú (conta 11), a partir de 01/11/2026 (pedido 08/12/2026). Sicoob e Safra seguem só com o extrato. Fluxo sobe pelo importador comum (regras da PAP: só Local pagto ITAU, sem CARTAO).
-    '156': { nome: 'Peixoto Auto Peças', nomes: { '11': 'Itaú' }, port: [[/ITAU/, 11]], semFluxo: [], desde: '2026-11-01', corrigeSentido: false }
+    '156': { nome: 'Peixoto Auto Peças', nomes: { '11': 'Itaú' }, port: [[/ITAU/, 11]], semFluxo: [], desde: '2026-11-01', corrigeSentido: false },
+    // RodaCentro (165) e Super Troca de Óleo 2000 (166): modelo da Fast Lube SÓ no Itaú (contas 96 e 97), a partir de 01/10/2026 (pedido 09/12/2026). Até setembro nada é tocado (conciliação e registros ficam como estão).
+    '165': { nome: 'RodaCentro', nomes: { '96': 'Itaú' }, port: [[/ITAU/, 96]], semFluxo: [], desde: '2026-10-01', corrigeSentido: false },
+    '166': { nome: 'Super Troca de Óleo 2000', nomes: { '97': 'Itaú' }, port: [[/ITAU/, 97]], semFluxo: [], desde: '2026-10-01', corrigeSentido: false }
   };
   // data a partir da qual a conta entra no modelo (antes disso o extrato segue o normal)
-  root._flDesdeRef = eid => (({ '4': '2026-10-01', '156': '2026-11-01' })[String(eid)]) || '';
+  root._flDesdeRef = eid => (({ '4': '2026-10-01', '156': '2026-11-01', '165': '2026-10-01', '166': '2026-10-01' })[String(eid)]) || '';
   // empresa/conta no modelo Fluxo (Peixoto: só quando a conta aberta é o Itaú)
-  root._flModelo = eid => ['163', '4', '250'].includes(String(eid)) || (String(eid) === '156' && root._flContaRef(eid, typeof _lancctbExtratoContaSel !== 'undefined' ? _lancctbExtratoContaSel : ''));
+  root._flModelo = eid => ['163', '4', '250'].includes(String(eid)) || (['156', '165', '166'].includes(String(eid)) && root._flContaRef(eid, typeof _lancctbExtratoContaSel !== 'undefined' ? _lancctbExtratoContaSel : ''));
   const EID = () => { const e = String(_lancctbEidAtual); return CFG[e] ? e : '163'; };
   const cfg = () => CFG[EID()];
   // Pedido do usuário 18/11/2026: as melhorias novas da Fast Lube valem só de OUTUBRO/2026 em diante (setembro já está fechado) — nunca mexer em meses anteriores.
