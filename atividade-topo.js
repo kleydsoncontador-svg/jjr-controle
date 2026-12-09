@@ -2,6 +2,12 @@
 (function(){
   const ROT = { inicio: 'Início', pausa: 'Pausa', volta: 'Volta', termino: 'Término' };
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // só o nome: se o timesheet guardou o e-mail, troca pelo nome do cadastro de colaboradores (ou pela parte antes do @, com iniciais maiúsculas)
+  function nomeDe(u){
+    u = String(u || '—'); if (u.indexOf('@') < 0) return u;
+    try { const r = (typeof _responsaveis !== 'undefined' ? _responsaveis : []).find(x => String(x.email || '').toLowerCase() === u.toLowerCase()); if (r && r.nome) return r.nome; } catch (e) {}
+    return u.split('@')[0].split(/[._-]+/).map(t => t.charAt(0).toUpperCase() + t.slice(1)).join(' ');
+  }
   function caixa(){
     let el = document.getElementById('hdrAtiv'); if (el) return el;
     const logo = document.querySelector('header .logo'); if (!logo) return null;
@@ -17,7 +23,7 @@
       const ini = new Date(); ini.setHours(0, 0, 0, 0);
       const { data, error } = await _supaClient.from('timesheet_eventos').select('usuario,tipo,empresa_nome,criado_em').gte('criado_em', ini.toISOString()).order('criado_em', { ascending: false }).limit(300);
       if (error) return;
-      const ult = {}; (data || []).forEach(r => { const u = r.usuario || '—'; if (!ult[u]) ult[u] = r; });
+      const ult = {}; (data || []).forEach(r => { const u = nomeDe(r.usuario); if (!ult[u]) ult[u] = Object.assign({}, r, { usuario: u }); });
       const linhas = Object.values(ult).sort((a, b) => String(a.usuario).localeCompare(String(b.usuario)));
       el.innerHTML = linhas.map(r => {
         const h = new Date(r.criado_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
