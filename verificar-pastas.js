@@ -40,7 +40,9 @@
     if(/^c c /.test(n)){
       if(!banco) return {motivo:'banco não identificado pelo nome'};
       let cs=contas.filter(c=>bancoDe(norm(c.banco_nome))===banco).map(c=>String(c.conta_corrente||'').replace(/\D/g,'').replace(/^0+/,'')).filter(Boolean);
-      const info=norm(item.info||'')+' '+n, porInfo=cs.filter(c=>info.replace(/ /g,'').includes(c));
+      // conta ligada ao item no cadastro de bancos (doc_visao_geral_nome) — é a que aparece embaixo do nome ("Ag. 1 / C-C 9354...")
+      const vinc=contas.filter(c=>c.doc_visao_geral_nome&&c.doc_visao_geral_nome===item.nome&&c.ativo!==false).map(c=>String(c.conta_corrente||'').replace(/\D/g,'').replace(/^0+/,'')).filter(Boolean);
+      const info=norm(item.info||'')+' '+n, porInfo=vinc.length?[...new Set(vinc)]:cs.filter(c=>info.replace(/ /g,'').includes(c));
       if(porInfo.length) cs=porInfo;
       cs=[...new Set(cs)];
       const mesmos=itens.filter(i=>/^c c /.test(norm(i.nome))&&bancoDe(norm(i.nome))===banco&&!i.fimAPartir).length;
@@ -92,7 +94,7 @@
     try{
       const doMister=await listar(mister,[],1,[]);
       const dirs={}; for await (const e of clientes.values()){ const m=e.kind==='directory'&&e.name.match(/(\d+)\s*$/); if(m) dirs[Number(m[1])]=e; }
-      const {data:contas,error}=await _lancctbFetchTudo(()=>_supaClient.from('agencias_bancarias').select('id,empresa_eid,banco_nome,agencia,conta_corrente'));
+      const {data:contas,error}=await _lancctbFetchTudo(()=>_supaClient.from('agencias_bancarias').select('id,empresa_eid,banco_nome,agencia,conta_corrente,doc_visao_geral_nome,ativo'));
       if(error) throw error;
       const fech=String(S.fechAtual()||''); // obedece o "Fechamento atual" do topo da tela (pedido do dono 03/12/2026)
       const emps=S.emps().filter(e=>eidUnico?String(e.eid)===String(eidUnico):(e.status!=='inativo'));
