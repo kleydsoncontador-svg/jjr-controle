@@ -12,6 +12,40 @@
   const usuario = () => (typeof currentUser !== 'undefined' && currentUser && currentUser.nome) || '';
   const cache = {}, carregando = {};
 
+  // ── Empresa do topo presa à atividade (pedido 09/12/2026) ──
+  // Início ou Volta: a empresa fica selecionada no topo do site e travada (não dá para trocar nem limpar) até Pausa ou Término.
+  // Guardado neste navegador (localStorage), com validade de 14 h para nunca ficar preso.
+  const LK = 'jjr_ts_trava';
+  function travada() {
+    try { const o = JSON.parse(localStorage.getItem(LK) || 'null'); if (!o) return null; if (Date.now() - o.ts > 14 * 3600e3) { localStorage.removeItem(LK); return null; } return String(o.eid); } catch (e) { return null; }
+  }
+  function visualTrava() {
+    const eid = travada(), lb = document.getElementById('gEmpLabel'), cl = document.getElementById('gEmpClear');
+    if (!lb) return;
+    if (eid) { if (cl) cl.style.display = 'none'; if (!/^🔒/.test(lb.textContent)) lb.textContent = '🔒 ' + lb.textContent; }
+    else { lb.textContent = lb.textContent.replace(/^🔒\s*/, ''); if (cl && typeof _empresaGlobal !== 'undefined' && _empresaGlobal) cl.style.display = 'inline'; }
+  }
+  function travar(eid) {
+    localStorage.removeItem(LK);
+    if (typeof selecionarEmpresaGlobal === 'function') selecionarEmpresaGlobal(eid);
+    localStorage.setItem(LK, JSON.stringify({ eid: String(eid), ts: Date.now() }));
+    visualTrava();
+  }
+  function destravar(eid) { if (travada() === String(eid)) { localStorage.removeItem(LK); visualTrava(); toast('Atividade parada: já pode trocar a empresa do topo ou ver todas.', 'ok'); } }
+  function avisoTrava() {
+    const eid = travada(), emp = (S.emps() || []).find(e => String(e.eid) === String(eid)) || {};
+    toast('Atividade em andamento em ' + (emp.nome || eid) + '. Faça Pausa ou Término para trocar de empresa.', 'err');
+  }
+  function restaurar() {
+    let n = 0; const t = setInterval(() => {
+      if (++n > 60) return clearInterval(t);
+      if (!document.getElementById('gEmpLabel') || typeof S === 'undefined' || !(S.emps() || []).length) return;
+      clearInterval(t);
+      const eid = travada(); if (eid) { selecionarEmpresaGlobal(eid); visualTrava(); }
+    }, 500);
+  }
+  restaurar();
+
   // ── coluna da Visão geral ──
   async function carregar(fech) {
     if (carregando[fech]) return; carregando[fech] = true;
@@ -81,7 +115,7 @@
       const emp = (S.emps() || []).find(e => String(e.eid) === String(eid)) || {};
       const { error } = await _supaClient.from('timesheet_eventos').insert({ empresa_eid: String(eid), empresa_nome: emp.nome || null, fechamento: fech, tipo: 'termino', motivo: 'Balancete concluído', usuario: usuario() });
       if (error) { toast('Término automático não gravou: ' + error.message, 'err'); return; }
-      toast('Término marcado (balancete concluído) ✓', 'ok'); delete cache[fech]; carregar(fech);
+      toast('Término marcado (balancete concluído) ✓', 'ok'); delete cache[fech]; carregar(fech); destravar(eid);
     } catch (e) { console.warn('autoTermino', e); }
   }
   async function marcar(eid, fech, tipo, anchor) {
@@ -96,6 +130,7 @@
     const { error } = await _supaClient.from('timesheet_eventos').insert({ empresa_eid: String(eid), empresa_nome: emp.nome || null, fechamento: fech, tipo, motivo, usuario: usuario() });
     if (error) { toast('Não consegui gravar: ' + error.message, 'err'); return; }
     toast(ROT[tipo] + ' registrado ✓', 'ok'); delete cache[fech]; carregar(fech);
+    if (tipo === 'inicio' || tipo === 'volta') travar(eid); else destravar(eid);
   }
 
   // ── módulo Timesheet (só Kleydson) ──
@@ -415,5 +450,5 @@
     if (error) { toast('Não consegui gravar: ' + error.message, 'err'); return; }
     toast('Nova escala salva ✓', 'ok'); JOR = null; await carregarJornada(); jornada(); desenhar();
   }
-  root.Timesheet = { cel, autoTermino, jornada, jornadaSalvar, marcar, abrir, mes: mudarMes, pessoa: p => { ST.pessoa = p; ST.abertos = {}; desenhar(); }, dia: d => { ST.abertos[d] = !ST.abertos[d]; desenhar(); }, filtrar, apagar, apagarLinha, desfazer, excel, pdf, tudo: v => { const D = ST.dados; ST.abertos = {}; if (v && D) for (let d = 1; d <= 31; d++) ST.abertos[d] = true; desenhar(); }, _tempo: tempo };
+  root.Timesheet = { travada, avisoTrava, visualTrava, cel, autoTermino, jornada, jornadaSalvar, marcar, abrir, mes: mudarMes, pessoa: p => { ST.pessoa = p; ST.abertos = {}; desenhar(); }, dia: d => { ST.abertos[d] = !ST.abertos[d]; desenhar(); }, filtrar, apagar, apagarLinha, desfazer, excel, pdf, tudo: v => { const D = ST.dados; ST.abertos = {}; if (v && D) for (let d = 1; d <= 31; d++) ST.abertos[d] = true; desenhar(); }, _tempo: tempo };
 })(window);
