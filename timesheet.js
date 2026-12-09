@@ -136,6 +136,24 @@
       toast('Início também marcado em ' + novos.length + ' mês(es) anterior(es) sem balancete: ' + novos.map(x => x.fechamento.slice(5) + '/' + x.fechamento.slice(0, 4)).join(', '), 'ok');
     } catch (e) { console.warn('iniciarAnteriores', e); toast('Não consegui marcar o início dos meses anteriores: ' + (e.message || e), 'err'); }
   }
+  // Pausa (pedido 09/12/2026): os meses anteriores que estão em andamento (têm Início, sem Término e não estão pausados) também pausam, com o mesmo motivo.
+  async function pausarAnteriores(eid, fech, emp, motivo) {
+    try {
+      const ent = String(emp.entrada || '').slice(0, 7), fm = emp.fechMes || {};
+      const meses = (S.meses() || []).filter(m => m < fech && (!ent || m >= ent) && !['ok', 'na'].includes((fm[m] || {}).balancete));
+      if (!meses.length) return;
+      const { data, error } = await _lancctbFetchTudo(() => _supaClient.from('timesheet_eventos').select('id,fechamento,tipo,criado_em').eq('empresa_eid', String(eid)).in('fechamento', meses).order('criado_em').order('id'));
+      if (error) throw error;
+      const por = {}; (data || []).forEach(x => (por[x.fechamento] = por[x.fechamento] || []).push(x));
+      const alvo = meses.filter(m => { const ev = por[m] || [], u = ev[ev.length - 1]; return u && (u.tipo === 'inicio' || u.tipo === 'volta'); });
+      if (!alvo.length) return;
+      const novos = alvo.map(m => ({ empresa_eid: String(eid), empresa_nome: emp.nome || null, fechamento: m, tipo: 'pausa', motivo, usuario: usuario() }));
+      const r = await _supaClient.from('timesheet_eventos').insert(novos);
+      if (r.error) throw r.error;
+      novos.forEach(x => delete cache[x.fechamento]);
+      toast('Pausa também marcada em ' + novos.length + ' mês(es) anterior(es): ' + novos.map(x => x.fechamento.slice(5) + '/' + x.fechamento.slice(0, 4)).join(', '), 'ok');
+    } catch (e) { console.warn('pausarAnteriores', e); toast('Não consegui pausar os meses anteriores: ' + (e.message || e), 'err'); }
+  }
   async function marcar(eid, fech, tipo, anchor) {
     const emp = (S.emps() || []).find(e => String(e.eid) === String(eid)) || {};
     let motivo = null;
@@ -149,6 +167,7 @@
     if (error) { toast('Não consegui gravar: ' + error.message, 'err'); return; }
     toast(ROT[tipo] + ' registrado ✓', 'ok'); delete cache[fech]; carregar(fech);
     if (tipo === 'inicio') await iniciarAnteriores(eid, fech, emp);
+    else if (tipo === 'pausa') await pausarAnteriores(eid, fech, emp, motivo);
     if (tipo === 'inicio' || tipo === 'volta') travar(eid); else destravar(eid);
   }
 
