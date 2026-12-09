@@ -9,6 +9,8 @@
   const COR = { inicio: '#0f766e', pausa: '#d97706', volta: '#2563eb', termino: '#7c3aed' };
   const hm = d => new Date(d).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   const dhm = d => new Date(d).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' + hm(d);
+  // registros antigos guardaram o e-mail: mostra só o 1º nome (matheus.cardoso@... → Matheus)
+  const nomeCurto = u => { u = String(u || ''); if (u.indexOf('@') < 0) return u; const l = u.split('@')[0].split(/[._-]/)[0]; return l.charAt(0).toUpperCase() + l.slice(1).toLowerCase(); };
   const usuario = () => (typeof currentUser !== 'undefined' && currentUser && currentUser.nome) || '';
   const cache = {}, carregando = {};
 
@@ -62,7 +64,7 @@
     const ultimo = ev[ev.length - 1];
     return { ev, inicio: ult('inicio'), termino: ult('termino'), pausa: ult('pausa'), volta: ult('volta'), pausado: !!ultimo && ultimo.tipo === 'pausa' };
   }
-  const info = (e, extra) => '<div style="font-size:10.5px;line-height:1.25;color:var(--slate)" title="' + E((e.usuario || '') + (e.motivo ? ' — ' + e.motivo : '')) + '">' + dhm(e.criado_em) + (extra ? '<br>' + E(extra) : '') + '</div>';
+  const info = (e, extra) => '<div style="font-size:10.5px;line-height:1.25;color:var(--slate)" title="' + E((e.usuario || '') + (e.motivo ? ' — ' + e.motivo : '')) + '">' + dhm(e.criado_em) + (extra ? '<br>' + E(nomeCurto(extra)) : '') + '</div>';
   const btn = (eid, fech, tipo, txt, tit) => '<button class="btn bo bsm" style="padding:1px 6px;font-size:11px" title="' + tit + '" onclick="event.stopPropagation();Timesheet.marcar(\'' + E(eid) + '\',\'' + E(fech) + '\',\'' + tipo + '\',this)">' + txt + '</button>';
   // motivos padrão (pedido do usuário 07/12/2026) — o motivo é opcional; registros antigos com texto livre continuam valendo
   const MOT_PAUSA = ['Almoço', 'Certificado Digital', 'Atendimento ao Cliente', 'Serviços Externos', 'Apoio ao DP', 'Apoio ao Fiscal', 'Apoio à Legalização', 'Aguardando Escrita Fiscal', 'Aguardando Folha de Pagamento'];
