@@ -1,6 +1,6 @@
 // Ganhos/Rendimentos > "Buscar aplicações na rede" (pedido do dono 09/12/2026):
 // para TODAS as empresas da lista, entra na pasta da rede (X:\03 - CONTABIL\CLIENTES\<empresa> <ID>), olha a subpasta
-// de Aplicações, acha o extrato de cada aplicação cadastrada no mês do "Fechamento atual" e sobe sozinho, pelo MESMO
+// de Aplicações, acha o extrato de cada aplicação cadastrada no mês escolhido e sobe sozinho, pelo MESMO
 // leitor do botão "Upload de Extrato > Extrair sem IA". Só LEITURA nas pastas. Se o modelo ainda não foi mapeado
 // (1ª vez) ou não é reconhecido, não trava: vai para a lista final para ser feito à mão.
 (function(){
@@ -23,9 +23,20 @@
     document.body.appendChild(c); return c;
   }
   const brm=m=>m.slice(5)+'/'+m.slice(0,4);
-  async function buscar(){
+  function perguntarMes(padrao){
+    return new Promise(ok=>{
+      const ov=document.createElement('div');
+      ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100000;display:flex;align-items:center;justify-content:center';
+      ov.innerHTML='<div style="background:var(--white);color:var(--ink);border-radius:10px;padding:18px;width:320px;font-size:13px"><div style="font-weight:700;margin-bottom:8px">Qual mês você quer subir?</div><input type="month" class="si" data-m value="'+padrao+'" style="width:100%;margin-bottom:12px"><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn bo" data-c>Cancelar</button><button class="btn bp" data-o>Buscar</button></div></div>';
+      document.body.appendChild(ov);
+      ov.querySelector('[data-c]').onclick=()=>{ ov.remove(); ok(''); };
+      ov.querySelector('[data-o]').onclick=()=>{ const v=ov.querySelector('[data-m]').value; ov.remove(); ok(v); };
+    });
+  }
+  async function buscar(eidUnico){
     if(rodando){ toast('A busca já está rodando (cartão no canto da tela).','err'); return; }
     if(!window.showDirectoryPicker||!window.VerificarPastas){ toast('Este navegador não permite ler pastas. Use o Chrome ou o Edge.','err'); return; }
+    const fech=await perguntarMes(String(S.fechAtual()||'')); if(!/^\d{4}-\d{2}$/.test(fech)) return;
     const clientes=await VerificarPastas._pasta('raizClientes'); if(!clientes) return;
     rodando=true;
     const card=cartao(), prog=card.querySelector('[data-prog]');
@@ -33,10 +44,9 @@
     window.alert=m=>avisos.push(String(m)); // alertas de "confira" do leitor entram no resultado, sem travar a fila
     const ok=[], mapear=[], naoRec=[], semArq=[];
     try{
-      const fech=String(S.fechAtual()||'');
       const dirs={}; for await (const e of clientes.values()){ const m=e.kind==='directory'&&e.name.match(/(\d+)\s*$/); if(m) dirs[Number(m[1])]=e; }
       const adic=ensureMenuAdicionadasMigrado('ganhos');
-      const emps=S.emps().filter(e=>adic[String(e.eid)]&&e.status!=='inativo').sort((a,b)=>Number(a.eid)-Number(b.eid));
+      const emps=S.emps().filter(e=>eidUnico?String(e.eid)===String(eidUnico):(adic[String(e.eid)]&&e.status!=='inativo')).sort((a,b)=>Number(a.eid)-Number(b.eid));
       for(let i=0;i<emps.length;i++){
         const emp=emps[i], eid=String(emp.eid);
         prog.textContent=(i+1)+' de '+emps.length+' — '+emp.nome;
