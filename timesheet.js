@@ -49,6 +49,7 @@
   restaurar();
 
   // ── coluna da Visão geral ──
+  const falhas = {};
   async function carregar(fech) {
     if (carregando[fech]) return; carregando[fech] = true;
     try {
@@ -56,7 +57,7 @@
       if (error) throw error;
       const m = {}; (data || []).forEach(e => (m[e.empresa_eid] = m[e.empresa_eid] || []).push(e)); cache[fech] = m;
       if (typeof renderEmpsTable === 'function') renderEmpsTable();
-    } catch (e) { console.warn('Timesheet:', e); } finally { carregando[fech] = false; }
+    } catch (e) { console.warn('Timesheet:', e); const n = (falhas[fech] = (falhas[fech] || 0) + 1); if (n <= 12) setTimeout(() => carregar(fech), 5000); /* banco lento: tenta de novo sozinho (09/12/2026) */ } finally { carregando[fech] = false; }
   }
   function estado(eid, fech) {
     const ev = ((cache[fech] || {})[String(eid)]) || [];
