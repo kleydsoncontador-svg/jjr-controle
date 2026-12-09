@@ -28475,6 +28475,7 @@ async function _lancctbProcessarFopag(){
     pendencias.sort((a,b)=>String(a.data_pagamento).localeCompare(String(b.data_pagamento))||(a.id-b.id));
     const _nasaFopag=NASA_IDENT_EIDS.includes(String(eid)); /* 26/11/2026: na Nasa o histórico da pendência é o texto do FLUXO; quem recebeu vem do extrato do banco (nome/CPF gravados na linha do Fluxo) */
     if(_nasaFopag){ try{ await _nasaIdentPreencher(eid,contaId,pendencias); }catch(e){ console.warn('Nasa ident (FOPAG):',e); } }
+    if(['165','166'].includes(String(eid))){ try{ const n=await _lancctbSispagPorComprovantes(eid,contaId,pendencias,statusEl); if(n) pendencias.sort((a,b)=>String(a.data_pagamento).localeCompare(String(b.data_pagamento))||(a.id-b.id)); }catch(e){ console.warn('Sispag pelos comprovantes:',e); } } // RodaCentro / Super 2000 (09/12/2026)
     // Competência de salário/adiantamento POSTERIOR ao mês do pagamento não existe ("não paga em 08/2026 salário de 09/2026").
     const _compAposPagamento=(comp,dataPag)=>{ const m=String(comp||'').match(/^(\d{2})[-\/](\d{4})$/); return !!m&&(m[2]+'-'+m[1])>String(dataPag||'').slice(0,7); };
 
@@ -36116,6 +36117,48 @@ async function _lancctbPessoasFolhaEmpresa(eid,datas){
     if(_lancctbPessoasFolhaCache[k]) out.push(..._lancctbPessoasFolhaCache[k]);
   }
   return out;
+}
+// SISPAG SALARIOS SEM FOLHA: abre o pagamento em UMA linha por pessoa usando os COMPROVANTES do dia (pedido do usuário 09/12/2026, RodaCentro 06/10 e 20/10: "tenho um crédito para vários
+// débitos, já com a linha no nome de cada um"). Só entra quando UMA única combinação de comprovantes pendentes do mesmo dia fecha o valor do banco; senão não mexe (o resto segue como diferença).
+// A linha original passa a valer o 1º comprovante; os demais viram linhas novas (cópias do extrato) com "[SISPAG ABERTO - NOME]" e cada uma já amarrada ao seu comprovante.
+async function _lancctbSispagPorComprovantes(eid,contaId,pendencias,statusEl){
+  const nrm=t=>_convMpRemoverAcentos(String(t||'').toUpperCase());
+  const jaAberto=h=>/^\s*\[(?:SISPAG ABERTO|PESSOA IDENTIFICADA|SÓCIO\/CONTRIBUINTE IDENTIFICADO)/i.test(String(h||''));
+  const alvo=(pendencias||[]).filter(l=>l.valor_saida>0&&/SISPAG/.test(nrm(l.historico_bancario))&&/SALARIO/.test(nrm(l.historico_bancario))&&!jaAberto(l.historico_bancario));
+  let abertos=0; const usadosC=new Set();
+  for(const l of alvo){
+    if(statusEl) statusEl.textContent='Sispag Salários pelos comprovantes…';
+    const { data: cs } = await _supaClient.from('comprovantes_bancarios').select('id,data_pagamento,cliente_fornecedor_nome,cnpj_cpf,valor_pago,conta_bancaria_id,lancamento_extrato_id,status_conciliacao').eq('empresa_eid',eid).eq('data_pagamento',l.data_pagamento).eq('status_conciliacao','pendente');
+    const livres=(cs||[]).filter(c=>!c.lancamento_extrato_id&&!usadosC.has(c.id)&&(!c.conta_bancaria_id||String(c.conta_bancaria_id)===String(contaId))&&Number(c.valor_pago)>0&&String(c.cliente_fornecedor_nome||'').trim());
+    if(livres.length<2) continue;
+    const alvoC=Math.round(Number(l.valor_saida)*100);
+    const { sols, estourou } = _lancctbSubconjuntosSoma(livres.map(c=>Math.round(Number(c.valor_pago)*100)),alvoC,0,200,600000);
+    if(estourou||sols.length!==1||sols[0].length<2) continue; // precisa de UMA combinação só e de 2+ pessoas
+    const itens=sols[0].map(ix=>livres[ix]);
+    const { data: orig } = await _supaClient.from('lancamentos_extrato').select('*').eq('id',l.id).eq('status_conciliacao','pendente').maybeSingle(); if(!orig) continue;
+    const base=String(orig.historico_bancario||'').replace(/^\s*\[DIFERENÇA FOLHA[^\]]*sem composição identificada\]\s*/i,'');
+    const v=c=>Math.round(Number(c.valor_pago)*100)/100;
+    const { error: eUp } = await _supaClient.from('lancamentos_extrato').update({ valor_saida:v(itens[0]), historico_bancario:`[SISPAG ABERTO - ${itens[0].cliente_fornecedor_nome}] ${base}`.trim() }).eq('id',l.id);
+    if(eUp) continue;
+    const ids=[l.id], novos=[]; let falhou=false;
+    for(let k=1;k<itens.length;k++){
+      const cp={...orig}; delete cp.id; delete cp.created_at; delete cp.updated_at;
+      Object.assign(cp,{ valor_saida:v(itens[k]), valor_entrada:0, historico_bancario:`[SISPAG ABERTO - ${itens[k].cliente_fornecedor_nome}] ${base}`.trim(), hash_dedup:`sispag_comp_${l.id}_${k}_${Date.now()}` });
+      const { data: ni, error: eIn } = await _supaClient.from('lancamentos_extrato').insert(cp).select('id').single();
+      if(eIn||!ni){ falhou=true; break; } ids.push(ni.id); novos.push(ni.id);
+    }
+    if(falhou){
+      if(novos.length) await _supaClient.from('lancamentos_extrato').delete().in('id',novos).eq('status_conciliacao','pendente');
+      await _supaClient.from('lancamentos_extrato').update({ valor_saida:orig.valor_saida, historico_bancario:orig.historico_bancario }).eq('id',l.id);
+      continue;
+    }
+    for(let k=0;k<itens.length;k++){ await _supaClient.from('comprovantes_bancarios').update({ lancamento_extrato_id:ids[k] }).eq('id',itens[k].id); usadosC.add(itens[k].id); }
+    // atualiza a lista em memória do Processar FOPAG: a linha original e as novas
+    l.valor_saida=v(itens[0]); l.historico_bancario=`[SISPAG ABERTO - ${itens[0].cliente_fornecedor_nome}] ${base}`.trim();
+    for(let k=1;k<itens.length;k++) pendencias.push({ id:ids[k], data_pagamento:l.data_pagamento, valor_saida:v(itens[k]), historico_bancario:`[SISPAG ABERTO - ${itens[k].cliente_fornecedor_nome}] ${base}`.trim(), composicao_tributo:null });
+    abertos++;
+  }
+  return abertos;
 }
 async function _lancctbAbrirSispagViaFluxo({eid,contaId,pendencias,fluxoTodo,usados,hRaiz,statusEl}){
   const nrm=t=>_convMpRemoverAcentos(String(t||'').toUpperCase());
