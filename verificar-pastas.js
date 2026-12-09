@@ -139,5 +139,5 @@
       ov.remove(); toast(n+' caixinha(s) marcada(s) ✓','ok'); refreshCurrentPage();
     };
   }
-  window.VerificarPastas={verificar,_candidatos:candidatos,_mesDe:mesDe,_mesDoArquivo:mesDoArquivo};
+  window.VerificarPastas={verificar,_pasta:pasta,_candidatos:candidatos,_mesDe:mesDe,_mesDoArquivo:mesDoArquivo};
 })();
