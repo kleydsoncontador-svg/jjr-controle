@@ -67,7 +67,7 @@
   const info = (e, extra) => '<div style="font-size:10.5px;line-height:1.25;color:var(--slate)" title="' + E((e.usuario || '') + (e.motivo ? ' — ' + e.motivo : '')) + '">' + dhm(e.criado_em) + (extra ? '<br>' + E(nomeCurto(extra)) : '') + '</div>';
   const btn = (eid, fech, tipo, txt, tit) => '<button class="btn bo bsm" style="padding:1px 6px;font-size:11px" title="' + tit + '" onclick="event.stopPropagation();Timesheet.marcar(\'' + E(eid) + '\',\'' + E(fech) + '\',\'' + tipo + '\',this)">' + txt + '</button>';
   // motivos padrão (pedido do usuário 07/12/2026) — o motivo é opcional; registros antigos com texto livre continuam valendo
-  const MOT_PAUSA = ['Almoço', 'Certificado Digital', 'Atendimento ao Cliente', 'Serviços Externos', 'Apoio ao DP', 'Apoio ao Fiscal', 'Apoio à Legalização', 'Aguardando Escrita Fiscal', 'Aguardando Folha de Pagamento'];
+  const MOT_PAUSA = ['Almoço', 'Certificado Digital', 'Atendimento ao Cliente', 'Serviços Externos', 'Apoio ao DP', 'Apoio ao Fiscal', 'Apoio à Legalização', 'Aguardando Documentos', 'Aguardando Escrita Fiscal', 'Aguardando Folha de Pagamento'];
   const MOT_VOLTA = ['Escrita Fiscal Liberada', 'Folha Liberada'];
   const SUGERE_VOLTA = { 'Aguardando Escrita Fiscal': 'Escrita Fiscal Liberada', 'Aguardando Folha de Pagamento': 'Folha Liberada' };
   // lista de escolha ao lado da empresa (na própria linha). Resolve: texto do motivo, '' = sem motivo, null = cancelado
@@ -78,8 +78,10 @@
       pop.style.cssText = 'position:fixed;z-index:9500;background:var(--white);color:var(--ink);border:1px solid var(--border);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.22);padding:8px;min-width:230px;font-size:12.5px';
       const cor = COR[tipo];
       const item = (v, txt, estilo) => '<button type="button" data-v="' + E(v) + '" style="display:block;width:100%;text-align:left;padding:5px 9px;margin:1px 0;border:1px solid transparent;border-radius:5px;background:none;color:var(--ink);cursor:pointer;font-size:12.5px;' + (estilo || '') + '" onmouseover="this.style.background=\'var(--bg)\'" onmouseout="this.style.background=\'' + (estilo && estilo.includes('background') ? '' : 'none') + '\'">' + txt + '</button>';
+      const multi = tipo === 'pausa';
+      const chk = o => '<label style="display:flex;align-items:center;gap:7px;padding:4px 9px;cursor:pointer;font-size:12.5px"><input type="checkbox" data-m="' + E(o) + '">' + E(o) + '</label>';
       pop.innerHTML = '<div style="font-weight:700;color:' + cor + ';margin:0 0 6px 2px">' + (tipo === 'pausa' ? '⏸ Motivo da pausa' : '▶ Motivo da volta') + ' <span style="color:var(--slate);font-weight:400">— ' + E(nomeEmp) + '</span></div>'
-        + opcoes.map(o => item(o, (o === sugestao ? '★ ' : '') + E(o), o === sugestao ? 'font-weight:700;border-color:' + cor : '')).join('')
+        + (multi ? '<div style="font-size:11px;color:var(--slate);margin:0 0 3px 2px">Pode marcar mais de um motivo</div>' + opcoes.map(chk).join('') + '<div style="text-align:right;margin-top:6px"><button type="button" data-ok="1" class="btn bp bsm" style="font-size:11px">Confirmar</button></div>' : opcoes.map(o => item(o, (o === sugestao ? '★ ' : '') + E(o), o === sugestao ? 'font-weight:700;border-color:' + cor : '')).join(''))
         + '<div style="border-top:1px solid var(--border);margin:6px 0 4px"></div>'
         + item('', '<i>Sem motivo</i>', 'color:var(--slate)')
         + '<div style="text-align:right;margin-top:4px"><button type="button" data-cancel="1" class="btn bo bsm" style="font-size:11px">Cancelar</button></div>';
@@ -92,7 +94,7 @@
       const fechar = v => { pop.remove(); document.removeEventListener('mousedown', fora, true); document.removeEventListener('keydown', tecla, true); resolve(v); };
       const fora = ev => { if (!pop.contains(ev.target)) fechar(null); };
       const tecla = ev => { if (ev.key === 'Escape') fechar(null); };
-      pop.addEventListener('click', ev => { ev.stopPropagation(); const b = ev.target.closest('button'); if (!b) return; if (b.dataset.cancel) fechar(null); else if (b.dataset.v != null) fechar(b.dataset.v); });
+      pop.addEventListener('click', ev => { ev.stopPropagation(); const b = ev.target.closest('button'); if (!b) return; if (b.dataset.cancel) fechar(null); else if (b.dataset.ok) fechar(Array.from(pop.querySelectorAll('input[data-m]:checked')).map(x => x.dataset.m).join(' + ')); else if (b.dataset.v != null) fechar(b.dataset.v); });
       setTimeout(() => { document.addEventListener('mousedown', fora, true); document.addEventListener('keydown', tecla, true); }, 0);
     });
   }
@@ -156,11 +158,36 @@
       toast('Pausa também marcada em ' + novos.length + ' mês(es) anterior(es): ' + novos.map(x => x.fechamento.slice(5) + '/' + x.fechamento.slice(0, 4)).join(', '), 'ok');
     } catch (e) { console.warn('pausarAnteriores', e); toast('Não consegui pausar os meses anteriores: ' + (e.message || e), 'err'); }
   }
+  async function voltarAnteriores(eid, fech, emp, motivo) {
+    try {
+      const ent = String(emp.entrada || '').slice(0, 7), fm = emp.fechMes || {};
+      const meses = (S.meses() || []).filter(m => m < fech && (!ent || m >= ent) && !['ok', 'na'].includes((fm[m] || {}).balancete));
+      if (!meses.length) return;
+      const { data, error } = await _lancctbFetchTudo(() => _supaClient.from('timesheet_eventos').select('id,fechamento,tipo,criado_em').eq('empresa_eid', String(eid)).in('fechamento', meses).order('criado_em').order('id'));
+      if (error) throw error;
+      const por = {}; (data || []).forEach(x => (por[x.fechamento] = por[x.fechamento] || []).push(x));
+      const alvo = meses.filter(m => { const ev = por[m] || [], u = ev[ev.length - 1]; return u && u.tipo === 'pausa'; });
+      if (!alvo.length) return;
+      const novos = alvo.map(m => ({ empresa_eid: String(eid), empresa_nome: emp.nome || null, fechamento: m, tipo: 'volta', motivo, usuario: usuario() }));
+      const r = await _supaClient.from('timesheet_eventos').insert(novos);
+      if (r.error) throw r.error;
+      novos.forEach(x => delete cache[x.fechamento]);
+      toast('Volta também marcada em ' + novos.length + ' mês(es) anterior(es): ' + novos.map(x => x.fechamento.slice(5) + '/' + x.fechamento.slice(0, 4)).join(', '), 'ok');
+    } catch (e) { console.warn('voltarAnteriores', e); toast('Não consegui retomar os meses anteriores: ' + (e.message || e), 'err'); }
+  }
   async function marcar(eid, fech, tipo, anchor) {
     const emp = (S.emps() || []).find(e => String(e.eid) === String(eid)) || {};
+    if (tipo === 'pausa') {
+      const ev = estado(eid, fech).ev, dono = [...ev].reverse().find(e => e.tipo === 'inicio' || e.tipo === 'volta'), eu = nomeCurto(usuario());
+      if (dono && nomeCurto(dono.usuario) !== eu) {
+        const quem = nomeCurto(dono.usuario) || 'outra pessoa';
+        if (typeof _ehKleydson !== 'function' || !_ehKleydson(currentUser)) { toast('Só ' + quem + ' pode pausar esta atividade: foi ' + quem + ' quem deu o início.', 'err'); return; }
+        if (!confirm('Esta atividade (' + (emp.nome || eid) + ') foi iniciada por ' + quem + ' em ' + dhm(dono.criado_em) + '.\n\nQuer pausar mesmo assim?')) return;
+      }
+    }
     let motivo = null;
     if (tipo === 'pausa' || tipo === 'volta') {
-      const p = estado(eid, fech).pausa, sug = tipo === 'volta' && p ? SUGERE_VOLTA[p.motivo] : null;
+      const p = estado(eid, fech).pausa, sug = tipo === 'volta' && p ? (String(p.motivo || '').split(' + ').map(x => SUGERE_VOLTA[x]).find(Boolean) || null) : null;
       const esc = await escolherMotivo(anchor, tipo, emp.nome || eid, tipo === 'pausa' ? MOT_PAUSA : MOT_VOLTA, sug);
       if (esc == null) return;
       motivo = esc.trim() || null;
@@ -170,6 +197,7 @@
     toast(ROT[tipo] + ' registrado ✓', 'ok'); delete cache[fech]; carregar(fech);
     if (tipo === 'inicio') await iniciarAnteriores(eid, fech, emp);
     else if (tipo === 'pausa') await pausarAnteriores(eid, fech, emp, motivo);
+    else if (tipo === 'volta') await voltarAnteriores(eid, fech, emp, motivo);
     if (tipo === 'inicio' || tipo === 'volta') travar(eid); else destravar(eid);
   }
 
