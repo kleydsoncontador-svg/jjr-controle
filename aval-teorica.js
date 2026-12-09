@@ -347,7 +347,7 @@
     const MONTA = {
       auxiliar: { n: 15, partes: [['aux_contabil', 5], ['aux_fiscal', 3], ['aux_lucro', 3], ['aux_estoque', 2]], gen: 2 },
       assistente: { n: 15, partes: [['ass_fiscal', 7], ['ass_contabil', 6], ['ass_folha', 2], ['ass_lucro', 3]], gen: 2 },
-      analista: { n: 15, partes: [['ana_cpc', 6], ['ana_trib', 2], ['ana_lucro', 3]], gen: 1 }
+      analista: { n: 15, partes: [['ana_cpc', 9], ['ana_trib', 6], ['ana_lucro', 3]], gen: 2 }
     };
     // SEM REPETIÇÃO (pedido 08/12/2026): cada questão do banco aparece em UMA única avaliação de todo o nível.
     // Cada modelo de cálculo também só entra uma vez. A quantidade de avaliações é a que o banco comporta (até o alvo).
