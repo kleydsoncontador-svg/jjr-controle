@@ -321,7 +321,8 @@
       ass_contabil: junta(ant.assistente, [6]).concat(X.ass_contabil || []),
       ass_folha: junta(ant.assistente, [3]).concat(X.ass_folha || []),
       ana_cpc: junta(ant.analista, [1, 2, 6]).concat(X.ana_cpc || []),
-      ana_trib: junta(ant.analista, [0, 3, 4, 5, 7, 8, 9]).concat(X.ana_trib || [])
+      ana_trib: junta(ant.analista, [0, 3, 4, 5, 7, 8, 9]).concat(X.ana_trib || []),
+      ass_lucro: (X.ass_lucro || []).slice(), ana_lucro: (X.ana_lucro || []).slice()
     };
     const R = (s, a, b) => { s.v = (s.v * 1103515245 + 12345) >>> 0; return a + ((s.v >>> 16) % (b - a + 1)); };
     const M = v => 'R$ ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -344,9 +345,9 @@
     };
     const GEN = { auxiliar: ['cmv', 'pl', 'medio', 'distrib', 'bruto', 'deprec'], assistente: ['inss', 'csrf', 'irrf', 'presum', 'fgts', 'deprec', 'cmv', 'medio'], analista: ['liq', 'divid', 'lc224', 'presum', 'deprec'] };
     const MONTA = {
-      auxiliar: { n: 15, partes: [['aux_contabil', 6], ['aux_fiscal', 3], ['aux_lucro', 2], ['aux_estoque', 2]], gen: 2 },
-      assistente: { n: 15, partes: [['ass_fiscal', 9], ['ass_contabil', 7], ['ass_folha', 2]], gen: 2 },
-      analista: { n: 15, partes: [['ana_cpc', 7], ['ana_trib', 4]], gen: 1 }
+      auxiliar: { n: 15, partes: [['aux_contabil', 5], ['aux_fiscal', 3], ['aux_lucro', 3], ['aux_estoque', 2]], gen: 2 },
+      assistente: { n: 15, partes: [['ass_fiscal', 7], ['ass_contabil', 6], ['ass_folha', 2], ['ass_lucro', 3]], gen: 2 },
+      analista: { n: 15, partes: [['ana_cpc', 6], ['ana_trib', 2], ['ana_lucro', 3]], gen: 1 }
     };
     // SEM REPETIÇÃO (pedido 08/12/2026): cada questão do banco aparece em UMA única avaliação de todo o nível.
     // Cada modelo de cálculo também só entra uma vez. A quantidade de avaliações é a que o banco comporta (até o alvo).
