@@ -71,4 +71,6 @@
     X('Ao encontrar um erro relevante em demonstração já divulgada, o contador deve:', 'Corrigir e comunicar, conforme as normas aplicáveis', 'Esconder o erro', 'Apagar o histórico', 'Culpar o banco', 'Transparência e retificação são deveres da profissão.'),
     X('A contabilidade tem como objeto principal o:', 'Patrimônio das entidades', 'Imposto de renda dos sócios', 'Mercado de ações apenas', 'Controle de ponto', 'Estuda, registra e controla o patrimônio e suas variações.')
   ]);
+  // +1 (pedido 09/12/2026): esta avaliação do Auxiliar fica com 21 questões. Aplicação financeira: reconhecimento por competência x tributação no Presumido.
+  A[12].push(X('Uma empresa do Lucro Presumido tem aplicação de renda fixa que rendeu R$ 1.000 no mês. Contabilmente o rendimento é lançado como D Aplicação Financeira / C Receita Financeira. Para a tributação de IRPJ/CSLL, o rendimento é levado à base:', 'Quando a parcela de rendimento for resgatada, e não no mês em que foi auferido', 'Todo mês, pelo rendimento auferido', 'Nunca é tributado', 'Só no fim do ano, sempre', 'A contabilidade segue a competência; a tributação da renda fixa no Presumido ocorre no resgate, sobre a parcela resgatada.'));
 })(window);
