@@ -1,6 +1,6 @@
 // AVALIAÇÕES TEÓRICAS (pedido do usuário 08/12/2026) — dentro de "Avaliação de Equipe" (só o administrador abre).
 // 3 níveis (Auxiliar, Assistente, Analista) × 10 provas × 8 questões de múltipla escolha, com gabarito comentado.
-// Auxiliar: sem tributos (lançamentos, conciliação, distribuição de lucros, módulos do site). Assistente: rotina fiscal/folha básica.
+// Auxiliar: sem tributos (lançamentos, conciliação, distribuição de lucros, rotina contábil). Assistente: rotina fiscal/folha básica.
 // Analista: Lucro Real, CPCs, Reforma Tributária (LC 214/2025), Lei 15.270/2025 (dividendos/IR) e LC 224/2025 (presumido).
 // Resultados na tabela avaliacoes_teoricas (RLS: só o administrador). Legislação conferida em 08/12/2026.
 (function (root) {
@@ -19,7 +19,6 @@
     ['Qual destas contas é do Passivo?', ['Estoques', 'Clientes', 'Fornecedores', 'Banco'], 2, 'Fornecedores é obrigação a pagar, portanto Passivo.'],
     ['O Patrimônio Líquido é igual a:', ['Ativo + Passivo', 'Ativo − Passivo', 'Receitas − Despesas', 'Caixa + Bancos'], 1, 'PL = Ativo − Passivo (o que sobra para os sócios).'],
     ['Contas de despesa têm natureza:', ['Credora', 'Devedora', 'Mista', 'Nenhuma'], 1, 'Despesas são lançadas a débito e reduzem o resultado.'],
-    ['No Registro Contábil do site, a coluna "Conta Débito" mostra:', ['Para onde foi o recurso (quem recebeu o valor)', 'De onde saiu o dinheiro sempre', 'O banco da empresa sempre', 'O fornecedor sempre'], 0, 'O débito indica a aplicação do recurso; num pagamento a fornecedor, por exemplo, o débito é Fornecedores e o crédito é o Banco.']
   ]);
   B.auxiliar.push([ // 2 — conciliação bancária
     ['Conciliação bancária é:', ['Pagar as contas do banco', 'Conferir se o saldo contábil do banco bate com o extrato', 'Abrir conta em outro banco', 'Emitir boletos'], 1, 'É a conferência, lançamento a lançamento, entre o razão do banco e o extrato.'],
@@ -28,7 +27,6 @@
     ['Rendimento de aplicação creditado no extrato é lançado como:', ['D Banco/Aplicação / C Receita financeira', 'D Despesa financeira / C Banco', 'D Fornecedores / C Banco', 'D Receita / C Banco'], 0, 'Rendimento é receita financeira.'],
     ['Por que o saldo inicial do mês precisa bater com o saldo final do mês anterior?', ['Não precisa', 'Porque é a continuidade da conta: se não bate, algo foi alterado ou ficou faltando', 'Porque o banco exige', 'Só para empresas grandes'], 1, 'A diferença indica lançamento faltando, duplicado ou mês anterior alterado.'],
     ['Transferência entre duas contas da própria empresa (Itaú para Sicoob) é:', ['Despesa', 'Receita', 'Movimento entre contas do Ativo, sem efeito no resultado', 'Empréstimo de sócio'], 2, 'D Sicoob / C Itaú: só troca o dinheiro de lugar.'],
-    ['No site, o módulo usado para conferir o saldo dia a dia contra o extrato é:', ['NF-e Saída', 'Registro Contábil (coluna Saldo / Conciliar saldo)', 'Plano de Contas', 'CT-e'], 1, 'No Registro Contábil há a coluna Saldo e o botão Conciliar saldo.'],
     ['Um lançamento aparece duas vezes no Registro, mas uma vez só no extrato. Isso indica:', ['Duplicidade, que deve ser excluída ou ignorada', 'Receita extra', 'Erro do banco', 'Nada'], 0, 'A duplicidade distorce o saldo; deve ser removida.']
   ]);
   B.auxiliar.push([ // 3 — distribuição de lucros
@@ -39,7 +37,6 @@
     ['Distribuição de lucros entra na DRE como despesa?', ['Sim', 'Não, é destinação do resultado, movimenta o Patrimônio Líquido', 'Só em empresa grande', 'Só se for em dinheiro'], 1, 'Distribuição não é despesa: é destinação do lucro.'],
     ['Sócio retirou dinheiro sem lucro apurado. Como tratar?', ['Despesa da empresa', 'Adiantamento/empréstimo ao sócio (conta a receber), até a apuração', 'Receita', 'Capital social'], 1, 'Sem lucro, a retirada não é distribuição: fica como direito da empresa contra o sócio.'],
     ['A divisão do lucro entre os sócios normalmente segue:', ['A vontade do contador', 'O contrato social (em geral, a participação de cada um no capital)', 'Quem trabalhou mais', 'Partes sempre iguais'], 1, 'O contrato social define a forma; sem cláusula diferente, segue a participação no capital.'],
-    ['Onde o site mostra o capital, as cotas e as contas de PL de cada sócio?', ['Subscrição de capital / sócios no Cadastro da empresa', 'NF-e Entrada', 'CT-e', 'Extrato bancário'], 0, 'O cadastro da empresa tem a parte de subscrição de capital e sócios.']
   ]);
   B.auxiliar.push([ // 4 — regime de competência e documentos
     ['Pelo regime de competência, a despesa é registrada quando:', ['É paga', 'Ocorre o fato gerador (quando o gasto acontece)', 'O cliente paga', 'No fim do ano'], 1, 'Competência: receitas e despesas no período em que ocorrem, independentemente do pagamento.'],
@@ -58,7 +55,6 @@
     ['No balancete, a soma dos saldos devedores deve ser:', ['Maior que a dos credores', 'Igual à soma dos saldos credores', 'Zero', 'Igual ao Ativo'], 1, 'Consequência das partidas dobradas.'],
     ['Conta Banco com saldo CREDOR no balancete indica:', ['Normal', 'Saldo negativo/cheque especial ou erro de lançamento: precisa investigar', 'Lucro', 'Receita'], 1, 'Banco é Ativo; saldo credor só se houver conta garantida/negativa — senão é erro.'],
     ['Conta "a classificar" deve:', ['Ficar com saldo para sempre', 'Ser usada só temporariamente e zerada após identificar o lançamento', 'Receber todo lançamento difícil', 'Ser receita'], 1, 'Saldo em "a classificar" é pendência que distorce as demonstrações.'],
-    ['No site, onde se confere e se mantém as contas da empresa?', ['Plano de Contas', 'CT-e', 'NFC-e Saída', 'Folha'], 0, 'O módulo Plano de Contas.'],
     ['Código reduzido de uma conta serve para:', ['Facilitar a digitação/importação do lançamento', 'Calcular imposto', 'Identificar o cliente', 'Nada'], 0, 'É um atalho numérico para a conta analítica (ex.: no TXT de importação).']
   ]);
   B.auxiliar.push([ // 6 — ativo e passivo no dia a dia
@@ -88,8 +84,6 @@
     ['Um documento repetido (mesmo arquivo duas vezes) deve:', ['Ser lançado duas vezes', 'Ser conferido e o repetido removido, mantendo o original', 'Ser ignorado sem conferir', 'Ser enviado ao cliente'], 1, 'Confere-se se é idêntico; mantém-se um.'],
     ['Antes de lançar, o auxiliar deve conferir:', ['Data, valor, favorecido e documento', 'Só o valor', 'Só a data', 'Nada'], 0, 'Os quatro elementos garantem o lançamento certo.'],
     ['Quando um valor do extrato não tem documento:', ['Lançar como despesa qualquer', 'Registrar a pendência e pedir o documento ao cliente', 'Apagar do extrato', 'Lançar como receita'], 1, 'Sem documento, pede-se ao cliente; não se inventa natureza.'],
-    ['No site, o botão "Processar Pagamentos" faz o quê?', ['Liga comprovantes/NFs aos pagamentos do Registro e sugere a classificação', 'Paga contas', 'Emite boletos', 'Gera folha'], 0, 'Faz o casamento dos documentos com os lançamentos.'],
-    ['Linha "ignorada" no Registro Contábil do site:', ['Some para sempre', 'Fica guardada e pode ser resgatada', 'Vira receita', 'Vai para outro banco'], 1, 'Ignorar não apaga: há a tela de Ignorados para resgatar.']
   ]);
   B.auxiliar.push([ // 9 — folha (sem cálculo de tributo)
     ['O salário de novembro pago em 05/12 é despesa de:', ['Novembro', 'Dezembro', 'Janeiro', 'Do mês do pagamento'], 0, 'Competência: o trabalho foi em novembro (fica Salários a pagar até o pagamento).'],
@@ -141,7 +135,6 @@
     ['NFC-e é usada em:', ['Venda ao consumidor final no varejo', 'Venda entre empresas', 'Serviços', 'Importação'], 0, 'Nota Fiscal de Consumidor eletrônica.'],
     ['Nota fiscal cancelada deve ser:', ['Lançada normalmente', 'Desconsiderada na escrituração (conferir no módulo NFs Canceladas)', 'Lançada como despesa', 'Somada à receita'], 1, 'Cancelada não gera efeito fiscal nem contábil.'],
     ['Na chave de acesso da NF-e (44 dígitos) consta, entre outros:', ['CNPJ do emitente, modelo, série e número', 'Nome do cliente', 'Valor do frete', 'Endereço'], 0, 'A chave identifica o documento de forma única.'],
-    ['No site, as notas de compra aparecem no módulo:', ['NF-e Entrada', 'NF-e Saída', 'CT-e', 'Folha'], 0, 'NF-e Entrada (importadas por XML).']
   ]);
   B.assistente.push([ // 4 — folha e encargos
     ['Alíquota do FGTS sobre a remuneração (regra geral):', ['8%', '11%', '20%', '2%'], 0, '8% (2% para menor aprendiz).'],
@@ -179,7 +172,7 @@
     ['Saldo devedor em Fornecedores pode indicar:', ['Pagamento sem nota lançada ou adiantamento', 'Situação normal', 'Lucro', 'Imposto'], 0, 'Fornecedores tem natureza credora.'],
     ['Imposto apurado no mês e pago no mês seguinte:', ['D Despesa de imposto / C Imposto a recolher; depois D Imposto a recolher / C Banco', 'Só no pagamento', 'D Banco / C Imposto', 'No PL'], 0, 'Competência na apuração; baixa no pagamento.'],
     ['Juros/multa pagos junto de imposto em atraso:', ['Despesas (multa e juros), separados do principal', 'Somados ao imposto a recolher', 'Ativo', 'Receita'], 0, 'O principal baixa o passivo; encargos vão para despesa.'],
-    ['Composição de saldo de uma conta serve para:', ['Mostrar de quais itens o saldo é formado', 'Pagar contas', 'Emitir nota', 'Nada'], 0, 'No site há o módulo de composição de saldos.'],
+    ['Composição de saldo de uma conta serve para:', ['Mostrar de quais itens o saldo é formado', 'Pagar contas', 'Emitir nota', 'Nada'], 0, 'Detalha, item a item, o que forma o saldo de uma conta contábil.'],
     ['Saldo antigo e parado em "Adiantamento a fornecedores" deve ser:', ['Analisado: recebeu a mercadoria e faltou baixar?', 'Mantido sempre', 'Lançado como receita', 'Ignorado'], 0, 'Saldo antigo geralmente é baixa esquecida.'],
     ['Depreciação mensal: lançamento?', ['D Despesa de depreciação / C Depreciação acumulada', 'D Imobilizado / C Banco', 'D Banco / C Depreciação', 'D Depreciação acumulada / C Despesa'], 0, 'A depreciação acumulada é retificadora do imobilizado.']
   ]);
@@ -209,7 +202,6 @@
     ['Alíquota básica do IRPJ:', ['15% (+ adicional de 10% sobre o que passar de R$ 20 mil/mês)', '25% fixa', '9%', '34%'], 0, 'Adicional sobre a base acima de R$ 60 mil/trimestre.'],
     ['Alíquota geral da CSLL:', ['9%', '15%', '20%', '1%'], 0, 'Instituições financeiras têm alíquotas maiores.'],
     ['Nota de serviço tomado com ISS retido: o ISS retido fica como:', ['Obrigação a recolher do tomador', 'Despesa do prestador', 'Receita', 'Ativo'], 0, 'O tomador retém e recolhe ao município.'],
-    ['No site, as guias de impostos ligadas aos pagamentos são tratadas no botão:', ['Processar Tributos', 'Processar Fluxo', 'Gerar TXT', 'Importar XMLs'], 0, 'Busca as guias da pasta Tributos e liga aos pagamentos.'],
     ['Juros sobre capital próprio (JCP) são calculados sobre:', ['O PL, limitados à TJLP', 'A receita', 'A folha', 'O estoque'], 0, 'Dedutíveis no Lucro Real, com retenção de IR.'],
     ['Simples Nacional: a alíquota efetiva depende de:', ['Receita bruta dos últimos 12 meses e anexo da atividade', 'Número de sócios', 'Capital social', 'Folha apenas'], 0, 'RBT12 e anexo determinam a alíquota efetiva.']
   ]);
@@ -439,7 +431,7 @@
         return '<div onclick="AvalTeorica.filtro(' + J(p) + ')" style="cursor:pointer;border:1px solid ' + (T.pessoa === p ? '#14b8a6' : 'var(--border)') + ';border-radius:10px;padding:10px 14px;background:var(--bg);min-width:170px"><b>' + E(p) + '</b><div style="font-size:12px;color:var(--slate)">' + c.length + ' feita(s)' + (pend ? ' · ' + pend + ' aguardando' : '') + '</div><div style="font-size:15px;font-weight:700;color:' + (tt && ac * 100 / tt >= 70 ? '#15803d' : '#b91c1c') + '">' + (tt ? ac + '/' + tt + ' (' + Math.round(ac * 100 / tt) + '%)' : '—') + '</div></div>'; }).join('');
       const lista = (T.hist || []).filter(r => !T.pessoa || r.pessoa === T.pessoa);
       o.innerHTML = '<div style="padding:22px 48px">' + cab('📚 Avaliações teóricas', 'AvalEquipe.ir(\'inicio\')')
-        + '<div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:26px">' + card('auxiliar', 'Lançamentos, conciliação, distribuição de lucros, rotina do site. Sem tributos.') + card('assistente', 'Regimes, retenções, notas, folha, obrigações e noções da reforma.') + card('analista', 'Lucro Real, CPCs, DFC, reforma tributária, dividendos 2026 e LC 224.') + '</div>'
+        + '<div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:26px">' + card('auxiliar', 'Lançamentos, conciliação, distribuição de lucros, rotina contábil. Sem tributos.') + card('assistente', 'Regimes, retenções, notas, folha, obrigações e noções da reforma.') + card('analista', 'Lucro Real, CPCs, DFC, reforma tributária, dividendos 2026 e LC 224.') + '</div>'
         + '<b style="font-size:15px">Acompanhamento por colaborador</b>' + (T.pessoa ? ' <button class="btn bo bsm" onclick="AvalTeorica.filtro(\'\')">Mostrar todos</button>' : '')
         + '<div style="display:flex;gap:10px;flex-wrap:wrap;margin:8px 0 20px">' + (resumo || '<span style="color:var(--slate);font-size:13px">Nenhuma prova ainda.</span>') + '</div>'
         + '<b style="font-size:15px">Provas' + (T.pessoa ? ' de ' + E(T.pessoa) : '') + '</b>' + tabelaHist(lista, true) + '</div>';
