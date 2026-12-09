@@ -1730,6 +1730,27 @@
     if (!box) { box = document.createElement('div'); box.id = 'flSaldoDia'; box.style.cssText = 'margin:6px 0;padding:6px 10px;border:1px solid var(--border);border-radius:8px;display:flex;flex-wrap:wrap;align-items:center;gap:2px'; slot.insertAdjacentElement('afterend', box); }
     if (box.innerHTML !== diaCache.h) box.innerHTML = diaCache.h;
   }
+  // ── "Diferença" logo depois do Saldo final (pedido 09/12/2026): saldo final do Registro − saldo final do extrato no fim do mês, em caixinha amarela ──
+  let difBusy = false, difCache = { k: '', ts: 0, h: '' };
+  async function injetarDifFinal() {
+    const slot = document.getElementById('lancctbSaldoRegSlot'); if (!slot || difBusy) return;
+    const mes = (typeof _lancctbRegistroMes !== 'undefined' ? _lancctbRegistroMes : ''); const alvoDiv = slot.firstElementChild;
+    if (!alvoDiv || !/^\d{4}-\d{2}$/.test(mes || '')) return;
+    const conta = contaAtual(), ate = mes + '-' + String(new Date(+mes.slice(0, 4), +mes.slice(5), 0).getDate()).padStart(2, '0'), k = conta + '|' + ate;
+    if (!(difCache.k === k && Date.now() - difCache.ts < 6000)) {
+      difBusy = true;
+      try {
+        const { data: ag } = await agSaldo(conta, 'saldo_inicial');
+        const ref = await carregarRef(conta, { de: '', ate }), reg = await carregarRegistro(conta, '', ate);
+        const liq = l => l.reduce((a, x) => a + cents(x.valor_entrada) - cents(x.valor_saida), 0), ini = cents((ag && ag.saldo_inicial) || 0);
+        const dif = (ini + liq(reg)) - (ini + liq(ref));
+        difCache = { k, ts: Date.now(), h: '<span style="color:var(--slate)">Diferença (Registro − extrato):</span><span style="padding:5px 10px;border-radius:6px;background:#fde047;color:#422006;border:1px solid #eab308;font-weight:700;font-variant-numeric:tabular-nums" title="Saldo final do Registro Contábil (Fluxo + extrato) menos o saldo final do extrato bancário no fim do mês. Zero = bateu.">R$ ' + fmt(dif / 100) + '</span>' };
+      } finally { difBusy = false; }
+    }
+    let el = document.getElementById('flDifFinal');
+    if (!el || !alvoDiv.contains(el)) { if (el) el.remove(); el = document.createElement('span'); el.id = 'flDifFinal'; el.style.cssText = 'display:contents'; alvoDiv.appendChild(el); }
+    if (el.innerHTML !== difCache.h) el.innerHTML = difCache.h;
+  }
   let obs = null, tmr = null;
   (function () { const st = document.createElement('style'); st.textContent = 'body[data-fl="1"] #lancctbRegraBuscaFluxoWrap{display:none !important}'; document.head.appendChild(st); })();
   root._flPosRender = function () {
@@ -1740,7 +1761,7 @@
     const alvo = document.getElementById('lancctbConteudoAba'); if (!alvo) return;
     // a barra de saldo (saldo inicial / entradas / saídas / saldo final) às vezes era apagada por uma atualização da tela que chegava depois: se ficar vazia, preenche de novo
     const garantirBarraSaldo = () => { const slot = document.getElementById('lancctbSaldoRegSlot'); if (!slot || slot.innerHTML.trim() !== '') return; const agora = Date.now(); if (agora - (root.__flSaldoTs || 0) < 3000) return; root.__flSaldoTs = agora; _lancctbRegistroSaldoPreencher(0).catch(() => {}); };
-    const rodar = () => { clearTimeout(tmr); tmr = setTimeout(() => { injetarSaldo().catch(e => console.warn('Saldo (Fast Lube):', e)); injetarSaldoDia().catch(e => console.warn('Saldo do dia:', e)); garantirBarraSaldo(); try { const bf = document.querySelector('.action-bar-sticky [data-etapa="fluxo"]'); if (bf) bf.style.display = 'none'; } catch (e) {} }, 250); };
+    const rodar = () => { clearTimeout(tmr); tmr = setTimeout(() => { injetarSaldo().catch(e => console.warn('Saldo (Fast Lube):', e)); injetarSaldoDia().catch(e => console.warn('Saldo do dia:', e)); injetarDifFinal().catch(e => console.warn('Diferença final:', e)); garantirBarraSaldo(); try { const bf = document.querySelector('.action-bar-sticky [data-etapa="fluxo"]'); if (bf) bf.style.display = 'none'; } catch (e) {} }, 250); };
     if (!obs) { obs = new MutationObserver(rodar); }
     obs.disconnect(); obs.observe(alvo, { childList: true, subtree: true });
     rodar();

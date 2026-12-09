@@ -356,17 +356,29 @@
       assistente: { n: 20, partes: [['ass_fiscal', 9], ['ass_contabil', 7], ['ass_folha', 2]], gen: 2 },
       analista: { n: 15, partes: [['ana_cpc', 12], ['ana_trib', 6]], gen: 2 }
     };
+    // SEM REPETIÇÃO (pedido 08/12/2026): cada questão do banco aparece em UMA única avaliação de todo o nível.
+    // Cada modelo de cálculo também só entra uma vez. A quantidade de avaliações é a que o banco comporta (até o alvo).
+    const vistos = new Set();
+    Object.keys(P).forEach(cat => { P[cat] = P[cat].filter(q => { const k = String(q[0]).trim().toLowerCase(); if (vistos.has(k)) return false; vistos.add(k); return true; }); });
     Object.keys(MONTA).forEach(nv => {
-      const m = MONTA[nv], provas = [];
+      const m = MONTA[nv], provas = [], tam = m.partes.reduce((a, x) => a + x[1], 0) + m.gen;
+      const fila = {}; m.partes.forEach(([cat]) => { fila[cat] = P[cat].slice(); });
+      const gens = GEN[nv].slice();
       for (let t = 0; t < m.n; t++) {
         const qs = [];
-        m.partes.forEach(([cat, k]) => { const p = P[cat]; if (!p.length) return; for (let j = 0; j < Math.min(k, p.length); j++) qs.push(p[(t * k + j) % p.length].slice()); });
+        m.partes.forEach(([cat, k]) => { for (let j = 0; j < k && fila[cat].length; j++) qs.push(fila[cat].shift()); });
         const s = { v: (nv.length * 7919 + t * 104729) >>> 0 };
-        for (let g = 0; g < m.gen; g++) qs.push(G[GEN[nv][(t * m.gen + g) % GEN[nv].length]](s));
+        for (let g = 0; g < m.gen && gens.length; g++) qs.push(G[gens.shift()](s));
+        // faltou de algum assunto: completa com os outros assuntos do mesmo nível (ainda sem repetir)
+        for (const [cat] of m.partes) { while (qs.length < tam && fila[cat].length) qs.push(fila[cat].shift()); }
+        if (qs.length < tam) break; // o banco acabou: não monta avaliação incompleta
         provas.push(qs.map(q => [q[0], q[1].slice(), q[2], q[3]]));
       }
       B[nv] = provas;
     });
+    // +5 questões em cada avaliação de Auxiliar e de Assistente (pedido 09/12/2026): grupo t vai para a avaliação t+1 (dificuldade crescente)
+    const EX = root.AVT_EXTRA || {};
+    ['auxiliar', 'assistente'].forEach(nv => (EX[nv] || []).forEach((g, t) => { if (B[nv][t]) B[nv][t] = B[nv][t].concat(g.map(q => [q[0], q[1].slice(), q[2], q[3]])); }));
   })();
 
   // embaralha as alternativas de forma fixa (mesma ordem sempre, para a prova e o PDF baterem), espalhando a correta entre a/b/c/d
@@ -375,6 +387,18 @@
     const ordem = [0, 1, 2, 3]; for (let k = 3; k > 0; k--) { seed = (seed * 1103515245 + 12345) >>> 0; const r = (seed >>> 16) % (k + 1); [ordem[k], ordem[r]] = [ordem[r], ordem[k]]; }
     q[1] = ordem.map(o => q[1][o]); q[2] = ordem.indexOf(q[2]);
   })));
+
+  // EXCLUSÃO DE PERGUNTAS (pedido 09/12/2026): o administrador exclui uma pergunta da avaliação; a numeração fecha sozinha (a 3 vira 2).
+  // Guardada em dados_app 'avt_excl' = { "texto da pergunta": 1 }. Vale para todas as telas e PDFs daqui para frente.
+  const B0 = {}; Object.keys(B).forEach(nv => { B0[nv] = B[nv].map(p => p.slice()); });
+  const lerExcl = () => { try { const v = S.g('avt_excl'); const o = typeof v === 'string' ? JSON.parse(v) : v; return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } };
+  function aplicarExcl() { const ex = lerExcl(); Object.keys(B0).forEach(nv => { B[nv] = B0[nv].map(p => p.filter(q => !ex[q[0]])); }); }
+  function excluirPergunta(i) {
+    if (!ehAdmin()) return; const q = (B[T.nivel] || [])[T.prova] && B[T.nivel][T.prova][i]; if (!q) return;
+    if (!confirm('Excluir esta pergunta da avaliação? ' + q[0] + ' — As seguintes sobem uma posição.')) return;
+    const ex = lerExcl(); ex[q[0]] = 1; S.s('avt_excl', ex); aplicarExcl(); desenhar(); toast('Pergunta excluída. Numeração reajustada.', 'ok');
+  }
+  aplicarExcl(); setTimeout(aplicarExcl, 3000); // de novo depois que os dados do servidor chegam
 
   // ───────────────────────── TELA ─────────────────────────
   // modo 'admin' (Avaliação de Equipe) ou 'colab' (botão 📚 Minhas provas no topo, para cada colaborador ver/fazer as provas enviadas a ele)
@@ -436,9 +460,11 @@
     Q.forEach((q, i) => {
       const r = T.resp[i]; if (T.fim && r === q[2]) acertos++;
       const resp = T.modo === 'colab' && !T.fim;
-      h += '<div style="border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin-bottom:12px;background:var(--bg)"><div style="font-weight:700;margin-bottom:8px">' + (i + 1) + '. ' + E(q[0]) + '</div>'
+      const adm = T.modo === 'admin' && !T.rowId;
+      h += '<div style="border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin-bottom:12px;background:var(--bg);' + (adm ? 'display:flex;gap:16px;align-items:flex-start;' : '') + '"><div style="flex:1;min-width:0"><div style="font-weight:700;margin-bottom:8px">' + (i + 1) + '. ' + E(q[0]) + '</div>'
         + q[1].map((a, j) => { let cor = ''; if (T.fim) cor = j === q[2] ? 'color:#15803d;font-weight:700' : (j === r ? 'color:#b91c1c;text-decoration:line-through' : ''); return '<label style="display:block;padding:3px 0;cursor:' + (resp ? 'pointer' : 'default') + ';' + cor + '"><input type="radio" name="avt' + i + '" ' + (r === j ? 'checked' : '') + ' ' + (resp ? '' : 'disabled') + ' onchange="AvalTeorica.resp(' + i + ',' + j + ')"> ' + 'abcd'[j] + ') ' + E(a) + '</label>'; }).join('')
-        + (T.fim ? '<div style="font-size:12.5px;margin-top:6px;color:var(--slate)">' + (r === q[2] ? '✅ ' : '❌ ') + E(q[3]) + '</div>' : '') + '</div>';
+        + (T.fim ? '<div style="font-size:12.5px;margin-top:6px;color:var(--slate)">' + (r === q[2] ? '✅ ' : '❌ ') + E(q[3]) + '</div>' : '') + '</div>'
+        + (adm ? '<div style="width:230px;flex:none;font-size:12.5px;border-left:3px solid #16a34a;padding:2px 0 2px 10px"><div style="color:#15803d;font-weight:700">✅ Resposta correta: ' + 'abcd'[q[2]] + ')</div><div style="margin:2px 0 6px">' + E(q[1][q[2]]) + '</div><div style="color:var(--slate)">' + E(q[3]) + '</div><button class="btn bo bsm" style="margin-top:8px;color:#dc2626;border-color:#dc2626" onclick="AvalTeorica.excluir(' + i + ')">🗑 Excluir pergunta</button></div></div>' : '</div>');
       void mostra;
     });
     if (T.fim) h += '<div style="font-size:16px;font-weight:700;margin:10px 0">Resultado: ' + acertos + ' de ' + Q.length + ' acertos (' + Math.round(acertos * 100 / Q.length) + '%)</div>';
@@ -515,6 +541,6 @@
     resp: (i, j) => { T.resp[i] = j; },
     setPessoa: p => { T.pessoa = p; },
     verRow: id => abrirRow(id, false), fazerRow: id => abrirRow(id, true), cancelarRow,
-    enviar: () => enviar(), liberarMarcadas, iniciar, concluir, pdf, fechar, atualizarBotao, _B: B
+    enviar: () => enviar(), excluir: excluirPergunta, liberarMarcadas, iniciar, concluir, pdf, fechar, atualizarBotao, _B: B
   };
 })(window);
