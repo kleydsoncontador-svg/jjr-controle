@@ -38,15 +38,40 @@
     const eid = travada(), emp = (S.emps() || []).find(e => String(e.eid) === String(eid)) || {};
     toast('Atividade em andamento em ' + (emp.nome || eid) + '. Faça Pausa ou Término para trocar de empresa.', 'err');
   }
+  // O vínculo vale em QUALQUER navegador/computador do usuário (pedido do dono 10/12/2026): quem manda é o registro da Evolução no
+  // banco, não só o navegador onde o botão foi clicado. Início/Volta sem Pausa/Término depois = empresa presa no topo.
+  let sincronizando = false;
+  async function sincTrava() {
+    const eu = nomeCurto(usuario());
+    if (!eu || sincronizando || !(S.emps() || []).length || !document.getElementById('gEmpLabel')) return;
+    sincronizando = true;
+    try {
+      const desde = new Date(Date.now() - 14 * 3600e3).toISOString();
+      const { data, error } = await _lancctbFetchTudo(() => _supaClient.from('timesheet_eventos').select('id,empresa_eid,fechamento,tipo,motivo,usuario,criado_em').gte('criado_em', desde).order('criado_em').order('id'));
+      if (error) throw error;
+      const ultimo = new Map();
+      (data || []).forEach(e => ultimo.set(e.empresa_eid + '|' + e.fechamento, e));
+      const ativa = [...ultimo.values()].filter(e => (e.tipo === 'inicio' || e.tipo === 'volta') && nomeCurto(e.usuario) === eu && !/^Início automático/.test(e.motivo || ''))
+        .sort((a, b) => (a.criado_em < b.criado_em ? 1 : -1))[0];
+      const atual = travada();
+      if (!ativa) { if (atual) destravar(atual); return; }
+      const eid = String(ativa.empresa_eid);
+      if (atual !== eid || String(typeof _empresaGlobal !== 'undefined' ? _empresaGlobal : '') !== eid) travar(eid); else visualTrava();
+    } catch (e) { console.warn('Timesheet: não conferi o vínculo da empresa', e); }
+    finally { sincronizando = false; }
+  }
   function restaurar() {
     let n = 0; const t = setInterval(() => {
       if (++n > 60) return clearInterval(t);
-      if (!document.getElementById('gEmpLabel') || typeof S === 'undefined' || !(S.emps() || []).length) return;
+      if (!document.getElementById('gEmpLabel') || typeof S === 'undefined' || !(S.emps() || []).length || !usuario()) return;
       clearInterval(t);
       const eid = travada(); if (eid) { selecionarEmpresaGlobal(eid); visualTrava(); }
+      sincTrava();
     }, 500);
+    setInterval(() => { if (typeof S !== 'undefined' && document.visibilityState === 'visible') sincTrava(); }, 30000);
+    document.addEventListener('visibilitychange', () => { if (typeof S !== 'undefined' && document.visibilityState === 'visible') sincTrava(); });
   }
-  restaurar();
+  if (typeof document !== 'undefined') restaurar();
 
   // ── coluna da Visão geral ──
   const falhas = {};
