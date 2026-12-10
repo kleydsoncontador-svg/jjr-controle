@@ -196,7 +196,7 @@
     let ov = document.getElementById('atModal');
     if (!ov) {
       ov = document.createElement('div'); ov.id = 'atModal';
-      ov.style.cssText = 'position:fixed;inset:0;background:var(--white);color:var(--ink);z-index:8990;overflow:auto';
+      ov.style.cssText = 'position:fixed;top:52px;left:0;right:0;bottom:0;background:var(--white);color:var(--ink);z-index:900;overflow:auto';
       ov.addEventListener('click', clique);
       document.body.appendChild(ov);
     }
@@ -258,8 +258,9 @@
   // ───────── janelas ─────────
   function janela(titulo, corpo) {
     const w = document.createElement('div');
-    w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:8995;display:flex;align-items:center;justify-content:center';
-    w.innerHTML = '<div style="background:var(--white);color:var(--ink);border:1px solid var(--border);border-radius:10px;padding:16px;width:min(900px,94vw);max-height:90vh;overflow:auto;font-size:13px">'
+    w.dataset.atJanela = '1';
+    w.style.cssText = 'position:fixed;top:52px;left:0;right:0;bottom:0;background:rgba(0,0,0,.55);z-index:905;display:flex;align-items:center;justify-content:center';
+    w.innerHTML = '<div style="background:var(--white);color:var(--ink);border:1px solid var(--border);border-radius:10px;padding:16px;width:min(900px,94vw);max-height:calc(100vh - 80px);overflow:auto;font-size:13px">'
       + '<div style="display:flex;gap:10px;align-items:center;margin-bottom:10px"><button class="btn bo bsm" data-x>‹ Voltar</button><b style="font-size:16px">' + E(titulo) + '</b></div><div data-corpo>' + corpo + '</div></div>';
     w.querySelector('[data-x]').onclick = () => w.remove();
     overlay().parentNode.appendChild(w); return w;
@@ -476,6 +477,7 @@
       + '<label data-blnome style="display:none">Nome que a NIBO e o Mister vão procurar <input class="fi" data-nome maxlength="60"></label></div>'
       + ls.map(l => '<label style="display:flex;gap:6px"><input type="checkbox" data-id="' + E(l.id) + '" checked>' + E(l.nome) + '</label>').join('')
       + '<div style="margin-top:10px">' + b('rodar', '▶ Abrir no computador', '', 'bp') + '</div>'
+      + '<div data-aviso style="display:none;margin-top:8px;padding:8px 10px;border:2px solid #d97706;border-radius:8px;font-weight:700">Não apareceu a janela preta? Falta instalar neste computador (só 1 vez): dê dois cliques no atalho “Instalar botão NIBO no site”, na área de trabalho, e clique de novo aqui.</div>'
       + '<div style="color:var(--slate);margin:8px 0 14px">Rodam numa janela preta, um depois do outro (pode minimizar). Tributos: o mês é o do pagamento das guias. Portal Nacional: baixa tudo o que houver de novo. Se o navegador perguntar, permita. Não abriu? Neste computador, rode uma vez o atalho “Instalar botão NIBO no site” da área de trabalho.</div>'
       + '<div style="border-top:1px solid var(--border);padding-top:10px;display:flex;gap:8px;flex-wrap:wrap">' + b('pronto', '✓ Terminaram: marcar concluído e verificar pastas') + b('conferir', 'Comando para o Claude conferir') + '</div>');
     const sel = w.querySelector('[data-emp]');
@@ -501,6 +503,7 @@
           emp = { nome, eid: String(e.eid), cnpj: cnpj.length === 14 ? cnpj : '' };
         }
         window.location.href = linkRobos(de, ate, marcados.map(id => ROBOS[id]), emp);
+        w.querySelector('[data-aviso]').style.display = '';
         return;
       }
       // com uma empresa só, não dá para dizer que o mês inteiro foi concluído
@@ -518,7 +521,9 @@
     };
   }
 
-  const fechar = () => { const ov = document.getElementById('atModal'); if (ov) ov.remove(); };
+  const fechar = () => { document.querySelectorAll('#atModal,[data-at-janela]').forEach(x => x.remove()); };
+  // o botão 🏠 e o título do topo navegam por trás do módulo: fecha junto
+  if (typeof document !== 'undefined') document.addEventListener('click', ev => { if (ev.target.closest && ev.target.closest('[onclick*="_irTelaInicial"]')) fechar(); }, true);
   async function clique(ev) {
     const el = ev.target.closest('[data-a]'); if (!el) return;
     const { a, c, l, m, n } = el.dataset;
