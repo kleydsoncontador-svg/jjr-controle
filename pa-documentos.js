@@ -38,6 +38,14 @@
   const linhaTxt = l => '» ' + l.data + ', R$ ' + l.valor + ' (' + l.tipo + ')' + (l.hist ? ': ' + l.hist : '');
   const DOC_PADRAO = 'nota fiscal, contrato ou outro documento hábil';
 
+  // pedido que é de conta corrente (extrato): aí vale oferecer a automação
+  const ehConta = t => /extrato|conta corrente|\bc\/c\b/i.test(String(t || ''));
+  // 10/12/2026 (pedido do dono): o cliente pode informar agência e conta para habilitarmos a captação automática (Mister Contador)
+  function textoAutomacao(bancos) {
+    return 'Opção de automação: para não precisar enviar os extratos manualmente todo mês, informe a agência e a conta corrente com dígito. Com esses dados, habilitamos a captação automática pelo Mister Contador (https://mistercontador.com.br/), via Open Finance, com autorização do Banco Central do Brasil. É uma cortesia da JJR, sem custo adicional, e o sistema apenas consulta as entradas e saídas, sem movimentar valores. Na sequência, enviamos um link personalizado para a sua autorização.\n\n'
+      + (bancos.length ? bancos.map(b => '» ' + b + ': agência ______  conta corrente com dígito ______________').join('\n') : '» Banco: ______  agência ______  conta corrente com dígito ______________') + '\n\n';
+  }
+
   // o.contas = extratos/outros documentos a pedir; o.linhas = lançamentos escolhidos (com .doc quando se pede um documento para ele)
   function montarTexto(o) {
     const temContas = o.contas.length > 0;
@@ -56,6 +64,7 @@
     t += 'Por que esses documentos são necessários: a escrituração contábil deve registrar todas as operações da empresa com base em documentação hábil, como extratos, notas fiscais, contratos e recibos (ITG 2000 (R1), itens 5, 14, 26 e 27, do Conselho Federal de Contabilidade), e o Código Civil determina que ela acompanhe a respectiva documentação (art. 1.179). Sem esses documentos, os saldos ficam incompletos e receitas ou despesas podem deixar de ser registradas ou ser registradas em duplicidade.\n\n'
       + 'Reflexos tributários, em qualquer regime: valores creditados em conta cuja origem não seja comprovada com documentação hábil, quando houver intimação, são considerados omissão de receita (Lei 9.430/1996, art. 42), com cobrança dos tributos, juros e multa de ofício de 75% (art. 44). A escrituração que não permita identificar a movimentação bancária também pode levar ao arbitramento do lucro (Lei 8.981/1995, art. 47, II) e, no Simples Nacional, à exclusão do regime (Lei Complementar 123/2006, art. 29, VIII). Já os pagamentos sem comprovação podem ser questionados pela fiscalização.\n\n'
       + 'Os arquivos podem ser enviados em PDF e, no caso de extratos, se possível, também em OFX ou Excel.' + (temContas ? ' Caso alguma dessas contas não pertença à empresa, já tenha sido encerrada ou seja de uso pessoal, por gentileza nos informe.' : '') + '\n\n'
+      + (o.automacao ? textoAutomacao(o.bancos || []) : '')
       + 'Agradecemos a atenção e ficamos à disposição.';
     return t;
   }
@@ -97,8 +106,9 @@
       + '<div style="font-size:12.5px;margin-bottom:6px"><b>Contas encontradas no histórico e nas respostas</b> <span style="color:var(--slate)">(marque as que devem ser cobradas)</span></div>'
       + '<div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:6px;font-size:13px">' + (citados.length ? citados.map(b => '<label style="display:flex;gap:5px;align-items:center"><input type="checkbox" data-banco="' + E(b) + '"' + (faltam.includes(b) ? ' checked' : '') + '>' + E(b) + (faltam.includes(b) ? '' : ' <span style="color:var(--slate)">(já recebemos)</span>') + '</label>').join('') : '<span style="color:var(--slate)">Nenhuma identificada. Escreva abaixo.</span>') + '</div>'
       + (comExtrato === null ? '<div style="color:var(--red);font-size:12px;margin-bottom:6px">Não consegui conferir quais contas já têm extrato. Confira as marcações antes de enviar.</div>' : '')
-      + '<input class="fi" data-outros placeholder="Outros documentos (separe com ponto e vírgula)" style="width:100%;margin-bottom:10px">'
-      + '<datalist id="paDocTipos">' + ['Nota fiscal', 'Contrato', 'Nota fiscal e contrato', 'Recibo', 'Boleto ou fatura', 'Comprovante de pagamento', 'Contrato de empréstimo ou mútuo', 'Contrato social ou alteração (aporte de capital)'].map(d => '<option value="' + d + '">').join('') + '</datalist>'
+      + '<input class="fi" data-outros placeholder="Outros documentos (separe com ponto e vírgula)" style="width:100%;margin-bottom:6px">'
+      + '<label style="display:flex;gap:6px;align-items:center;font-size:12.5px;margin-bottom:10px"><input type="checkbox" data-auto>Oferecer a automação do extrato (o cliente informa agência e conta) <span style="color:var(--slate)">marca sozinho quando o pedido é de conta corrente</span></label>'
+      + '<datalist id="paDocTipos">' +  ['Extrato da conta corrente', 'Nota fiscal', 'Contrato', 'Nota fiscal e contrato', 'Recibo', 'Boleto ou fatura', 'Comprovante de pagamento', 'Contrato de empréstimo ou mútuo', 'Contrato social ou alteração (aporte de capital)'].map(d => '<option value="' + d + '">').join('') + '</datalist>'
       + '<details open style="margin-bottom:10px"><summary style="cursor:pointer;font-size:12.5px;font-weight:700">Lançamentos citados no e-mail (<span data-n></span>) <span style="font-weight:400;color:var(--slate)">para pedir nota, contrato etc., escreva ou escolha ao lado</span></summary><div style="max-height:210px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:6px;margin-top:4px">'
       + linhas.map(l => '<div style="display:flex;gap:6px;align-items:center;font-size:12px;padding:2px 0;flex-wrap:wrap"><label style="display:flex;gap:6px;flex:1 1 320px"><input type="checkbox" data-linha="' + l.i + '"' + (escolhidas.has(l.i) ? ' checked' : '') + '><span>' + E(l.data + ' · R$ ' + l.valor + ' · ' + l.tipo + (l.hist ? ' · ' + l.hist : '')) + (l.resp ? ' <span style="color:var(--slate)">[' + E(l.resp) + ']</span>' : '') + '</span></label><input class="fi" list="paDocTipos" data-doc="' + l.i + '" placeholder="Documento a pedir" style="width:190px;padding:2px 6px;font-size:12px"></div>').join('')
       + '</div></details>'
@@ -107,6 +117,7 @@
       + '<div class="ma"><button type="button" class="btn bp" data-a="email">📧 Abrir no Outlook</button><button type="button" class="btn bo" data-a="copiar">📋 Copiar mensagem</button><button type="button" class="btn bo" data-a="fechar">Fechar</button></div>';
 
     const dest = _destinatariosEmpresa(emp);
+    let autoNaMao = false; // depois que o usuário mexe na caixinha, vale a escolha dele
     const atualizar = () => {
       const sel = new Set([...m.querySelectorAll('[data-linha]:checked')].map(c => Number(c.dataset.linha)));
       const usadas = linhas.filter(l => sel.has(l.i)).map(l => Object.assign({}, l, { doc: m.querySelector('[data-doc="' + l.i + '"]').value.trim() }));
@@ -115,10 +126,14 @@
       const per = periodo(exemplos.length ? exemplos : linhas, fechAteh());
       const contas = [...m.querySelectorAll('[data-banco]:checked')].map(c => 'Extrato completo da conta ' + c.dataset.banco + (per ? ', ' + per : ''))
         .concat(m.querySelector('[data-outros]').value.split(';').map(s => s.trim()).filter(Boolean));
-      m.querySelector('[data-txt]').value = montarTexto({ saudacao: dest.saudacao, bemEstar: dest.bemEstar, empresa: emp.nome, contas, linhas: usadas, respondeu: alertas.some(a => a.resp) });
+      const bancos = [...m.querySelectorAll('[data-banco]:checked')].map(c => c.dataset.banco);
+      const auto = m.querySelector('[data-auto]');
+      if (!autoNaMao) auto.checked = bancos.length > 0 || ehConta(m.querySelector('[data-outros]').value) || usadas.some(l => ehConta(l.doc));
+      m.querySelector('[data-txt]').value = montarTexto({ saudacao: dest.saudacao, bemEstar: dest.bemEstar, empresa: emp.nome, contas, linhas: usadas, respondeu: alertas.some(a => a.resp), automacao: auto.checked, bancos });
     };
     m.onchange = ev => {
       if (ev.target.matches('[data-txt]')) return;
+      if (ev.target.matches('[data-auto]')) autoNaMao = true;
       // escreveu o documento: o lançamento já entra no e-mail
       if (ev.target.matches('[data-doc]') && ev.target.value.trim()) m.querySelector('[data-linha="' + ev.target.dataset.doc + '"]').checked = true;
       atualizar();
