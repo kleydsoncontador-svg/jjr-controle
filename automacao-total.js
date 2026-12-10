@@ -242,6 +242,9 @@
   }
   // linhas que abrem um robô neste computador: id da linha → nome do robô no link
   const ROBOS = { nibo: 'nibo', rmister: 'mister', ronvio: 'onvio', rnfse: 'nfse' };
+  // Mister, ONVIO e Portal Nacional: só o Kleydson roda, da máquina dele (pedido de 10/12/2026). A NIBO a equipe também roda.
+  const ROBOS_SO_DO_DONO = ['rmister', 'ronvio', 'rnfse'];
+  const podeRodar = id => !ROBOS_SO_DO_DONO.includes(id) || ehAdmin();
 
   // ───────── situação que vem do que JÁ ESTÁ no site (10/12/2026), tenha ou não usado o botão Processar ─────────
   // Verificar pastas: documentos pedidos × recebidos (✓/S/M). Importações: documentos pedidos × dados importados.
@@ -415,7 +418,7 @@
       h += '<div style="overflow-x:auto"><table style="width:100%;min-width:1060px;table-layout:fixed;border-collapse:collapse">' + COLS + '<thead><tr><th style="' + th + ';text-align:left;padding-left:4px">Tarefa</th>' + MES3.map(m => '<th style="' + th + '">' + m + '</th>').join('') + '<th style="' + th + '"></th></tr></thead><tbody>';
       c.linhas.forEach((l, i) => {
         h += '<tr><td style="padding:5px 4px;border-bottom:1px solid var(--border);font-size:13px"><span style="color:var(--slate);margin-right:6px">' + (i + 1) + '.</span>' + E(l.nome)
-          + '<div style="font-size:10.5px;color:var(--slate);margin-left:18px">' + E([NO_SITE.includes(l.id) ? MODOS.site : ROBOS[l.id] ? MODOS.robo : l.modo === 'site' ? 'No site (ainda não roda sozinha: o ▶ gera o comando)' : MODOS[l.modo || 'claude'], nomeTela(l.onde) ? 'em ' + nomeTela(l.onde) : '', l.filtro.length ? 'vinculada a: ' + l.filtro.join(' · ') : ''].filter(Boolean).join(' · ')) + '</div>'
+          + '<div style="font-size:10.5px;color:var(--slate);margin-left:18px">' + E([NO_SITE.includes(l.id) ? MODOS.site : !podeRodar(l.id) ? 'Só o Kleydson roda este robô' : ROBOS[l.id] ? MODOS.robo : l.modo === 'site' ? 'No site (ainda não roda sozinha: o ▶ gera o comando)' : MODOS[l.modo || 'claude'], nomeTela(l.onde) ? 'em ' + nomeTela(l.onde) : '', l.filtro.length ? 'vinculada a: ' + l.filtro.join(' · ') : ''].filter(Boolean).join(' · ')) + '</div>'
           + (PASTAS_DA_LINHA[l.id] ? '<div style="margin:3px 0 0 18px;display:flex;gap:6px;flex-wrap:wrap">' + PASTAS_DA_LINHA[l.id].map(k => b('pasta', '🔑 ' + PASTAS[k].nome, 'data-p="' + k + '" style="font-size:11px;padding:2px 8px"')).join('') + '</div>' : '') + '</td>';
         TODOS.forEach(n => {
           const mes = AT.ano + '-' + String(n).padStart(2, '0'), s = situacao(l, mes);
@@ -423,7 +426,7 @@
           const v = VIS[s.st];
           h += '<td style="padding:5px 0;text-align:center;border-bottom:1px solid var(--border)"><span data-a="rel" data-l="' + l.id + '" data-m="' + mes + '" title="' + E(v[3] + ' — ' + mmaa(mes) + (s.manual ? ' (marcado à mão)' : '') + (s.falhas ? ': ' + s.falhas + ' empresa(s)' : '')) + '" style="cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:6px;border:1px solid var(--border);font-weight:700;background:' + v[0] + ';color:' + v[1] + '">' + v[2] + '</span></td>';
         });
-        h += '<td style="text-align:right;white-space:nowrap;border-bottom:1px solid var(--border)">' + (l.id === 'pastas' ? b('pastasAqui', '▶ aqui', 'title="Roda agora, no próprio site, o Verificar pastas do fechamento atual"') + ' ' : b('um', '▶', 'data-l="' + l.id + '" title="' + (NO_SITE.includes(l.id) ? 'Roda agora, no próprio site' : 'Processar só esta tarefa') + '"') + ' ') + (l.onde ? b('abrirTela', '↗', 'data-l="' + l.id + '" title="Abrir a tela onde é feita"') + ' ' : '') + (ehAdmin() ? b('gear', '⚙️', 'data-l="' + l.id + '" title="Nome, meses, vínculo e instrução"') : '') + '</td></tr>';
+        h += '<td style="text-align:right;white-space:nowrap;border-bottom:1px solid var(--border)">' + (!podeRodar(l.id) ? '' : l.id === 'pastas' ? b('pastasAqui', '▶ aqui', 'title="Roda agora, no próprio site, o Verificar pastas do fechamento atual"') + ' ' : b('um', '▶', 'data-l="' + l.id + '" title="' + (NO_SITE.includes(l.id) ? 'Roda agora, no próprio site' : 'Processar só esta tarefa') + '"') + ' ') + (l.onde ? b('abrirTela', '↗', 'data-l="' + l.id + '" title="Abrir a tela onde é feita"') + ' ' : '') + (ehAdmin() ? b('gear', '⚙️', 'data-l="' + l.id + '" title="Nome, meses, vínculo e instrução"') : '') + '</td></tr>';
       });
       h += '</tbody></table></div></div>';
     });
@@ -662,12 +665,12 @@
   }
   function processar(cid, lid, lids) {
     const so = lids || (lid ? [lid] : null);
-    const cadeias = AT.cfg.cadeias.filter(c => (so ? c.linhas.some(l => so.includes(l.id)) : (!cid || c.id === cid)) && c.linhas.some(l => !TELA[l.id])), f = fechAtual();
+    const cadeias = AT.cfg.cadeias.filter(c => (so ? c.linhas.some(l => so.includes(l.id)) : (!cid || c.id === cid)) && c.linhas.some(l => !TELA[l.id] && podeRodar(l.id))), f = fechAtual();
     const es = empresas(f);
     const w = janela('▶ Processar ' + (lid ? acharLinha(lid).nome : lids ? 'tarefas escolhidas' : cid ? titulo(cadeias[0]) : 'os ' + cadeias.length + ' processos'),
       '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px"><label>De <input type="month" class="fi" data-de value="' + f + '"></label><label>até <input type="month" class="fi" data-ate value="' + f + '"></label>'
       + '<label>Empresa <select class="fi" data-emp style="max-width:320px"><option value="">Todas</option>' + es.map(e => '<option value="' + E(e.eid) + '"' + (String(e.eid) === empSel() ? ' selected' : '') + '>' + E(e.eid + ' - ' + e.nome) + '</option>').join('') + '</select></label></div>'
-      + cadeias.map(c => '<div style="margin-bottom:6px"><b>' + E(titulo(c)) + '</b>' + c.linhas.filter(l => !TELA[l.id] && (!so || so.includes(l.id))).map(l => '<label style="display:flex;gap:6px"><input type="checkbox" data-id="' + E(l.id) + '" checked>' + E(l.nome) + '</label>').join('') + '</div>').join('')
+      + cadeias.map(c => '<div style="margin-bottom:6px"><b>' + E(titulo(c)) + '</b>' + c.linhas.filter(l => !TELA[l.id] && podeRodar(l.id) && (!so || so.includes(l.id))).map(l => '<label style="display:flex;gap:6px"><input type="checkbox" data-id="' + E(l.id) + '" checked>' + E(l.nome) + '</label>').join('') + '</div>').join('')
       + '<div style="margin:10px 0">' + b('gerar', 'Gerar comando', '', 'bp') + '</div><div data-saida></div>');
     w.querySelector('[data-corpo]').onclick = async ev => {
       const bt = ev.target.closest('[data-a]'); if (!bt) return;
@@ -770,7 +773,8 @@
   // trecho do nome que a NIBO e o Mister procuram
   const nomeRobo = e => String(e.nome || '').replace(/[^\p{L}\p{N} &'\-.]/gu, ' ').trim().split(/\s+/).slice(0, 2).join(' ');
   function robosAqui(ids) {
-    const ls = ids.map(acharLinha).filter(l => l && ROBOS[l.id]), f = fechAtual(), es = empresas(f);
+    const ls = ids.map(acharLinha).filter(l => l && ROBOS[l.id] && podeRodar(l.id)), f = fechAtual(), es = empresas(f);
+    if (!ls.length) { toast('Este robô é só do Kleydson.', 'err'); return; }
     const w = janela(ls.length > 1 ? '▶ Processar robôs' : '▶ ' + ls[0].nome, '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px"><label>De <input type="month" class="fi" data-de value="' + f + '"></label><label>até <input type="month" class="fi" data-ate value="' + f + '"></label>'
       + '<label>Empresa <select class="fi" data-emp style="max-width:300px"><option value="">Todas</option>' + es.map(e => '<option value="' + E(e.eid) + '"' + (String(e.eid) === empSel() ? ' selected' : '') + '>' + E(e.eid + ' - ' + e.nome) + '</option>').join('') + '</select></label>'
       + '<label data-blnome style="display:none">Nome que a NIBO e o Mister vão procurar <input class="fi" data-nome maxlength="60"></label></div>'
@@ -966,13 +970,13 @@
     const e = S.emps().find(x => String(x.eid) === eid); if (!e) { toast('Empresa não encontrada.', 'err'); return; }
     const item = (l, i, mes) => {
       const s = situacao(l, mes), v = VIS[s.st === 'fora' ? '' : s.st];
-      return '<label style="display:flex;gap:6px;align-items:center;padding:2px 0 2px 20px"><input type="checkbox" data-id="' + E(l.id) + '"' + (s.st === 'ok' || s.st === 'fora' ? '' : ' checked') + '><span style="color:var(--slate)">' + (i + 1) + '.</span> ' + E(l.nome)
+      return '<label style="display:flex;gap:6px;align-items:center;padding:2px 0 2px 20px"><input type="checkbox" data-id="' + E(l.id) + '"' + (s.st === 'ok' || s.st === 'fora' || ROBOS[l.id] ? '' : ' checked') + '><span style="color:var(--slate)">' + (i + 1) + '.</span> ' + E(l.nome)
         + ' <span style="font-size:11px;color:var(--slate)">(' + (s.st === 'fora' ? 'não se aplica' : v[3].toLowerCase()) + ' · ' + comoTexto(l) + ')</span></label>';
     };
     const lista = mes => AT.cfg.cadeias.filter(c => c.linhas.length).map(c => '<div style="margin:10px 0 4px"><label style="display:flex;gap:6px;align-items:center" title="Marca ou desmarca o processo inteiro"><input type="checkbox" data-proc><b>' + E(titulo(c)) + '</b></label>'
-      + c.linhas.map((l, i) => item(l, i, mes)).join('') + '</div>').join('');
+      + c.linhas.filter(l => podeRodar(l.id)).map((l, i) => item(l, i, mes)).join('') + '</div>').join('');
     const w = janela('▶ Processar ' + eid + ' - ' + e.nome, '<label>Mês <input type="month" class="fi" data-mes value="' + fechAtual() + '"></label>'
-      + '<div style="color:var(--slate);margin-top:6px">Marque o que quer processar. Já concluído vem desmarcado.</div><div data-lista></div><div data-saida></div>'
+      + '<div style="color:var(--slate);margin-top:6px">Marque o que quer processar. Já concluído vem desmarcado, e os robôs também: marque só se quiser baixar.</div><div data-lista></div><div data-saida></div>'
       + '<div style="position:sticky;bottom:-16px;background:var(--white);border-top:1px solid var(--border);margin-top:10px;padding:10px 0;display:flex;gap:8px;flex-wrap:wrap">'
       + b('robos', '▶ Rodar os robôs marcados', '', 'bp') + b('site', '▶ Importar no site os marcados', '', 'bp') + b('comando', 'Comando para o Claude (os demais marcados)') + '</div>');
     const elMes = w.querySelector('[data-mes]');
