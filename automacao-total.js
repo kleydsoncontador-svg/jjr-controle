@@ -939,45 +939,84 @@
   }
 
   // ───────── Processar por empresa: a escolhida no topo ─────────
+  // todos os processos aparecem, cada tarefa com a sua caixinha (pedido do dono 10/12/2026: "faltou os demais processos")
+  const comoRoda = id => ROBOS[id] ? 'robo' : NO_SITE.includes(id) ? 'site' : 'claude';
+  const COMO = { robo: 'robô', site: 'no site', claude: 'pelo Claude' };
+  // NF só da empresa: mesma janela do lote, já com o mês escolhido, e importa direto
+  async function nfDaEmpresa(mes, eid) {
+    window._impSoEid = eid; await abrirLancctbImportarMesTodasModal();
+    if (!document.getElementById('mLancctbImportMes').classList.contains('open')) return; // sem pasta/permissão: a janela já avisou
+    document.getElementById('lancctbImportMesInput').value = mes;
+    await confirmarLancctbImportarMesTodas();
+  }
   function porEmpresa() {
     const eid = empSel();
     if (!eid) { toast('Escolha a empresa no campo “Empresa” lá no topo e clique de novo.', 'err'); return; }
     const e = S.emps().find(x => String(x.eid) === eid); if (!e) { toast('Empresa não encontrada.', 'err'); return; }
-    const mes = fechAtual();
-    const SITE = ['pastas', 'extratos', 'imp_folha', 'imp_trib'];
-    const item = id => {
-      const l = acharLinha(id); if (!l) return '';
+    const item = (l, i, mes) => {
       const s = situacao(l, mes), v = VIS[s.st === 'fora' ? '' : s.st];
-      return '<label style="display:flex;gap:6px;align-items:center;padding:2px 0"><input type="checkbox" data-id="' + id + '"' + (s.st === 'ok' || s.st === 'fora' ? '' : ' checked') + '>' + E(l.nome)
-        + ' <span style="font-size:11px;color:var(--slate)">(' + (s.st === 'fora' ? 'não se aplica' : v[3].toLowerCase()) + ')</span></label>';
+      return '<label style="display:flex;gap:6px;align-items:center;padding:2px 0 2px 20px"><input type="checkbox" data-id="' + E(l.id) + '"' + (s.st === 'ok' || s.st === 'fora' ? '' : ' checked') + '><span style="color:var(--slate)">' + (i + 1) + '.</span> ' + E(l.nome)
+        + ' <span style="font-size:11px;color:var(--slate)">(' + (s.st === 'fora' ? 'não se aplica' : v[3].toLowerCase()) + ' · ' + COMO[comoRoda(l.id)] + ')</span></label>';
     };
-    const w = janela('▶ Processar ' + eid + ' - ' + e.nome, '<label>Mês <input type="month" class="fi" data-mes value="' + mes + '"></label>'
-      + '<div style="margin:10px 0 4px"><b>1. Robôs</b> <span style="color:var(--slate)">(rodam neste computador; o aviso no canto diz quando terminarem)</span></div>' + Object.keys(ROBOS).map(item).join('')
-      + '<div style="margin:6px 0">' + b('robos', '▶ Rodar os robôs marcados', '', 'bp') + '</div>'
-      + '<div style="margin:12px 0 4px"><b>2. No site</b> <span style="color:var(--slate)">(rode depois que os robôs terminarem)</span></div>' + SITE.map(item).join('')
-      + '<div style="margin:6px 0">' + b('site', '▶ Importar os marcados', '', 'bp') + '</div>'
-      + '<div style="margin:12px 0 4px"><b>3. Demais tarefas</b></div><div style="color:var(--slate);margin-bottom:6px">NF, UneCont e livros fiscais: use o ▶ de cada linha (já vem só com esta empresa). Documentos, lançamentos, relatórios e o restante vão pelo comando.</div>' + b('comando', 'Comando para o Claude'));
+    const lista = mes => AT.cfg.cadeias.filter(c => c.linhas.length).map(c => '<div style="margin:10px 0 4px"><label style="display:flex;gap:6px;align-items:center" title="Marca ou desmarca o processo inteiro"><input type="checkbox" data-proc><b>' + E(titulo(c)) + '</b></label>'
+      + c.linhas.map((l, i) => item(l, i, mes)).join('') + '</div>').join('');
+    const w = janela('▶ Processar ' + eid + ' - ' + e.nome, '<label>Mês <input type="month" class="fi" data-mes value="' + fechAtual() + '"></label>'
+      + '<div style="color:var(--slate);margin-top:6px">Marque o que quer processar. Já concluído vem desmarcado.</div><div data-lista></div><div data-saida></div>'
+      + '<div style="position:sticky;bottom:-16px;background:var(--white);border-top:1px solid var(--border);margin-top:10px;padding:10px 0;display:flex;gap:8px;flex-wrap:wrap">'
+      + b('robos', '▶ Rodar os robôs marcados', '', 'bp') + b('site', '▶ Importar no site os marcados', '', 'bp') + b('comando', 'Comando para o Claude (os demais marcados)') + '</div>');
+    const elMes = w.querySelector('[data-mes]');
+    const pintarProcessos = () => w.querySelectorAll('[data-proc]').forEach(p => {
+      const f = [...p.closest('div').querySelectorAll('[data-id]')], n = f.filter(c => c.checked).length;
+      p.checked = n === f.length; p.indeterminate = n > 0 && n < f.length;
+    });
+    const mostrar = async () => {
+      const m = elMes.value; if (!m) return;
+      try { if (!AT.run[m]) { AT.ano = +m.slice(0, 4); await carregar(); desenhar(); } } catch (err) { erro(err); return; }
+      if (elMes.value !== m) return;
+      w.querySelector('[data-lista]').innerHTML = lista(m); w.querySelector('[data-saida]').innerHTML = ''; pintarProcessos();
+    };
+    mostrar();
+    w.querySelector('[data-corpo]').onchange = ev => {
+      if (ev.target === elMes) return mostrar();
+      if (ev.target.matches('[data-proc]')) ev.target.closest('div').querySelectorAll('[data-id]').forEach(c => { c.checked = ev.target.checked; });
+      pintarProcessos();
+    };
     w.querySelector('[data-corpo]').onclick = async ev => {
       const bt = ev.target.closest('[data-a]'); if (!bt) return;
-      const a = bt.dataset.a, m = w.querySelector('[data-mes]').value;
+      const a = bt.dataset.a, m = elMes.value;
       if (!m) { toast('Escolha o mês.', 'err'); return; }
-      const marcados = grupo => [...w.querySelectorAll('[data-id]:checked')].map(c => c.dataset.id).filter(id => grupo.includes(id));
-      if (a === 'comando') { w.remove(); processar('', '', linhas().filter(l => !ROBOS[l.id] && !SITE.includes(l.id) && !TELA[l.id]).map(l => l.id)); return; }
+      const marcados = como => [...w.querySelectorAll('[data-id]:checked')].map(c => c.dataset.id).filter(id => comoRoda(id) === como);
+      if (a === 'copiar') {
+        const tx = w.querySelector('[data-txt]');
+        try { await navigator.clipboard.writeText(tx.value); } catch (err) { tx.select(); document.execCommand('copy'); }
+        toast('Comando copiado ✓', 'ok'); return;
+      }
+      if (a === 'comando') {
+        const ids = marcados('claude'); if (!ids.length) { toast('Marque ao menos uma tarefa “pelo Claude”.', 'err'); return; }
+        const saida = w.querySelector('[data-saida]');
+        saida.innerHTML = '<textarea class="fi" data-txt rows="12" style="width:100%;margin-top:10px;font-family:var(--mono);font-size:11.5px"></textarea><div style="margin-top:6px">' + b('copiar', '📋 Copiar comando', '', 'bp') + ' <span style="color:var(--slate)">Cole na conversa JJR Controle do Claude Code e envie.</span></div>';
+        w.querySelector('[data-txt]').value = montarComando(AT.cfg.cadeias, m, m, eid, ids);
+        saida.scrollIntoView({ block: 'center' }); return;
+      }
       if (a === 'robos') {
-        const ids = marcados(Object.keys(ROBOS)); if (!ids.length) { toast('Marque ao menos um robô.', 'err'); return; }
+        const ids = marcados('robo'); if (!ids.length) { toast('Marque ao menos um robô.', 'err'); return; }
         const cnpj = String(e.cnpjNum || e.cnpj || '').replace(/\D/g, '');
         window.location.href = linkRobos(m, m, ids.map(id => ROBOS[id]), { nome: nomeRobo(e), eid, cnpj: cnpj.length === 14 ? cnpj : '' });
         pedirPermissaoAviso(); liberarLeituraDoRecado();
         toast('Robôs chamados para ' + eid + ' - ' + e.nome + ' ✓', 'ok');
         return;
       }
-      const ids = marcados(SITE); if (!ids.length) { toast('Marque ao menos uma importação.', 'err'); return; }
+      const ids = marcados('site'); if (!ids.length) { toast('Marque ao menos uma tarefa “no site”.', 'err'); return; }
       pedirPermissaoAviso(); w.remove();
       try {
-        if (ids.includes('pastas') && window.VerificarPastas) await VerificarPastas.verificar(eid);
+        if (ids.includes('pastas') && window.VerificarPastas) await VerificarPastas.verificar(eid); // usa o Fechamento atual do topo
+        if (ids.includes('imp_nf')) await nfDaEmpresa(m, eid);
         if (ids.includes('imp_folha')) await rodarDaPasta('imp_folha', m, eid);
         if (ids.includes('imp_trib')) await rodarDaPasta('imp_trib', m, eid);
         if (ids.includes('extratos')) await rodarExtratos(m, m, eid);
+        // estas duas perguntam antes de gravar: abrem a janela delas por último
+        if (ids.includes('imp_une')) { window._impSoEid = eid; abrirLancctbUnecontModal(); const c = document.getElementById('lancctbUnecontMes'); if (c) c.value = m; }
+        if (ids.includes('imp_livros')) await EscFis.importarLote(eid);
       } catch (err) { erro(err); }
     };
   }
