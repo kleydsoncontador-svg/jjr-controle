@@ -262,13 +262,14 @@
     const k = ini + '|' + fim; IMP.ganhos.clear();
     if (IMP.anos[k] && Date.now() - IMP.anos[k] < 5 * 60000) return;
     try {
-      const [r, c] = await Promise.all([
+      const [r, c, lc] = await Promise.all([
         _supaClient.rpc('autot_importados', { p_ini: ini, p_fim: fim }),
-        _supaClient.from('agencias_bancarias').select('id,empresa_eid,banco_nome,doc_visao_geral_comprovantes_nome,doc_visao_geral_fluxo_nome').range(0, 4999)
+        _supaClient.from('agencias_bancarias').select('id,empresa_eid,banco_nome,doc_visao_geral_comprovantes_nome,doc_visao_geral_fluxo_nome').range(0, 4999),
+        _supaClient.rpc('autot_lancamentos', { p_ini: ini, p_fim: fim })
       ]);
-      if (r.error) throw r.error; if (c.error) throw c.error;
+      if (r.error) throw r.error; if (c.error) throw c.error; if (lc.error) console.warn('Automação Total: sem a contagem de lançamentos', lc.error); // não derruba o resto
       [...IMP.linhas.keys()].forEach(x => { const mes = x.split('|')[2] + '-01'; if (mes >= ini && mes < fim) IMP.linhas.delete(x); });
-      (r.data || []).forEach(l => { const id = l.tipo + '|' + l.eid + '|' + l.mes; if (!IMP.linhas.has(id)) IMP.linhas.set(id, []); IMP.linhas.get(id).push(l); });
+      (r.data || []).concat(lc.data || []).forEach(l => { const id = l.tipo + '|' + l.eid + '|' + l.mes; if (!IMP.linhas.has(id)) IMP.linhas.set(id, []); IMP.linhas.get(id).push(l); });
       IMP.contas = c.data || []; IMP.anos[k] = Date.now();
     } catch (e) { console.warn('Automação Total: não li o que já foi importado', e); }
   }
@@ -295,8 +296,18 @@
     ids = minhas.filter(c => bancoDe(c.banco_nome) === banco).map(c => String(c.id));
     return v.some(r => r.conta == null || ids.includes(String(r.conta)));
   }
+  // lançamentos: quantas linhas do extrato do mês ainda estão sem classificação (pedido do dono 10/12/2026)
+  function situacaoLanc(eid, mes, x) {
+    const l = (IMP.linhas.get('lanc|' + eid + '|' + mes) || [])[0];
+    if (!l) return null;                                   // sem extrato no site: segue a anotação / marcação à mão
+    const tot = +l.total, falta = +l.pendentes;
+    if (!falta) return { st: 'ok', conta: 'Todos os ' + tot + ' lançamentos classificados', msg: 'Todos os ' + tot + ' lançamentos do extrato estão classificados' };
+    const conta = 'Faltam ' + falta + ' de ' + tot + ' lançamentos', r = x && x.empresas && x.empresas[eid];
+    return { st: falta < tot || r ? 'parcial' : '', conta, msg: conta };
+  }
   // devolve null quando a linha não é conferida assim (segue a anotação dos robôs / marcação à mão)
   function situacaoReal(linha, eid, mes, x) {
+    if (linha.id === 'lanc') return situacaoLanc(String(eid), mes, x);
     const tipo = IMPORTADAS[linha.id], pastas = linha.id === 'pastas';
     if (!pastas && !tipo) return null;
     eid = String(eid);
@@ -336,7 +347,7 @@
     const x = AT.run[mes].linhas[linha.id];
     if (empSel()) return situacaoDaEmpresa(linha, mes, x, empSel());
     if (x && x.manual) return { st: x.manual, manual: true };
-    if (linha.id === 'pastas' || IMPORTADAS[linha.id]) {
+    if (linha.id === 'pastas' || linha.id === 'lanc' || IMPORTADAS[linha.id]) {
       const v = aplicaveis(linha, mes).map(e => { const p = situacaoReal(linha, e.eid, mes, x); if (p) return p.st; const r = x && x.empresas && x.empresas[String(e.eid)]; return (r && r.st) || ''; }).filter(st => st !== 'fora');
       if (!v.length) return { st: '' };
       const falhas = v.filter(st => st === 'falha').length;
@@ -360,7 +371,7 @@
   }
   function situacaoDaEmpresa(linha, mes, x, eid) {
     const real = situacaoReal(linha, eid, mes, x);
-    if (real) return { st: real.st, manual: real.manual };
+    if (real) return { st: real.st, manual: real.manual, conta: real.conta };
     if (linha.id === 'nibo' && AT.nibo[mes]) {
       const y = niboEmpresas(mes).find(r => r.eid === eid), mapa = { falha: 'falha', ok: 'ok', nada: 'parcial', parte: 'parcial' };
       if (y && mapa[y.st]) return { st: mapa[y.st] };
@@ -400,6 +411,12 @@
   const temFalha = c => c.linhas.some(l => TODOS.some(n => situacao(l, AT.ano + '-' + String(n).padStart(2, '0')).st === 'falha'));
   // larguras iguais em todos os processos: os meses ficam alinhados uns embaixo dos outros
   const COLS = '<colgroup><col>' + TODOS.map(() => '<col style="width:48px">').join('') + '<col style="width:170px"></colgroup>';
+  function contaDaEmpresa(l) {
+    const eid = empSel(), mes = S.fechAtual();
+    if (!eid || !AT.run[mes]) return '';
+    const p = situacaoReal(l, eid, mes, AT.run[mes].linhas[l.id]);
+    return p && p.conta ? '<div style="font-size:11.5px;margin:2px 0 0 18px;font-weight:600;color:' + (p.st === 'ok' ? 'var(--teal)' : '#d97706') + '">' + mmaa(mes) + ': ' + E(p.conta) + '</div>' : '';
+  }
   function desenhar() {
     const ov = overlay(), y = ov.scrollTop;
     const rec = fechados();
@@ -423,6 +440,7 @@
       c.linhas.forEach((l, i) => {
         h += '<tr><td style="padding:5px 4px;border-bottom:1px solid var(--border);font-size:13px"><span style="color:var(--slate);margin-right:6px">' + (i + 1) + '.</span>' + E(l.nome)
           + '<div style="font-size:10.5px;color:var(--slate);margin-left:18px">' + E([NO_SITE.includes(l.id) ? MODOS.site : !podeRodar(l.id) ? 'Só o Kleydson roda este robô' : ROBOS[l.id] ? MODOS.robo : l.modo === 'site' ? 'No site (ainda não roda sozinha: o ▶ gera o comando)' : MODOS[l.modo || 'claude'], nomeTela(l.onde) ? 'em ' + nomeTela(l.onde) : '', l.filtro.length ? 'vinculada a: ' + l.filtro.join(' · ') : ''].filter(Boolean).join(' · ')) + '</div>'
+          + contaDaEmpresa(l)
           + (PASTAS_DA_LINHA[l.id] ? '<div style="margin:3px 0 0 18px;display:flex;gap:6px;flex-wrap:wrap">' + PASTAS_DA_LINHA[l.id].map(k => b('pasta', '🔑 ' + PASTAS[k].nome, 'data-p="' + k + '" style="font-size:11px;padding:2px 8px"')).join('') + '</div>' : '') + '</td>';
         TODOS.forEach(n => {
           const mes = AT.ano + '-' + String(n).padStart(2, '0'), s = situacao(l, mes);
