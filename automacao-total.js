@@ -270,10 +270,11 @@
     const umMes = async mes => {
       const [a, n] = mes.split('-').map(Number), p = { p_ini: mes + '-01', p_fim: n === 12 ? (a + 1) + '-01-01' : a + '-' + String(n + 1).padStart(2, '0') + '-01' };
       const [r, lc] = await Promise.all([_supaClient.rpc('autot_importados', p), _supaClient.rpc('autot_lancamentos', p)]);
+      const erroContagem = lc.error; // os dois erros são lidos aqui: é só leitura, não é “gravação que falhou”
       if (r.error) throw r.error;
       [...IMP.linhas.keys()].forEach(x => { if (x.split('|')[2] === mes) IMP.linhas.delete(x); });
       (r.data || []).concat(lc.data || []).forEach(l => { const id = l.tipo + '|' + l.eid + '|' + l.mes; if (!IMP.linhas.has(id)) IMP.linhas.set(id, []); IMP.linhas.get(id).push(l); });
-      if (lc.error) console.warn('Automação Total: sem a contagem de lançamentos de ' + mes, lc.error); else IMP.anos[mes] = Date.now();
+      if (erroContagem) console.warn('Automação Total: sem a contagem de lançamentos de ' + mes, erroContagem); else IMP.anos[mes] = Date.now();
     };
     try {
       const c = await _supaClient.from('agencias_bancarias').select('id,empresa_eid,banco_nome,doc_visao_geral_comprovantes_nome,doc_visao_geral_fluxo_nome').range(0, 4999);
