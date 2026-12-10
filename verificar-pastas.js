@@ -110,13 +110,14 @@
       if(error) throw error;
       const fech=String(S.fechAtual()||''); // obedece o "Fechamento atual" do topo da tela (pedido do dono 03/12/2026)
       const emps=S.emps().filter(e=>eidUnico?String(e.eid)===String(eidUnico):(e.status!=='inativo'));
-      const achados=[], faltas=[];
+      const achados=[], faltas=[], conferidas=[];
       for(let i=0;i<emps.length;i++){
         const emp=emps[i], chk=S.chk(String(emp.eid)), itens=chk.documentos||[];
         prog.textContent=(i+1)+' de '+emps.length+' — '+emp.nome;
         const meses=S.meses().filter(m=>m===fech);
         const pend=itens.filter(it=>!it.fimAPartir&&meses.some(m=>!(it.meses||{})[m]));
         if(!pend.length) continue;
+        conferidas.push(String(emp.eid));
         const doCliente=dirs[Number(emp.eid)]?await listar(dirs[Number(emp.eid)],[],1,[]):[];
         pend.forEach(it=>{
           const r=candidatos(it,emp,(contas||[]).filter(c=>String(c.empresa_eid)===String(emp.eid)),itens,doCliente,doMister);
@@ -124,6 +125,7 @@
           meses.forEach(m=>{ if((it.meses||{})[m]) return; const f=r.arquivos.find(a=>mesDoArquivo(a)===m); if(f) achados.push({emp,item:it.nome,info:it.info||'',mes:m,arq:(f.onde?'[Mister] ':f.pastas.join(' / ')+' / ')+f.nome}); });
         });
       }
+      if(window.AutomacaoTotal) AutomacaoTotal.verificou(fech,conferidas); // a Automação Total passa a mostrar "processada"
       card.querySelector('[data-t]').textContent='📁 Verificação concluída ✓ ('+brm(fech)+')';
       prog.textContent=achados.length+' caixinha(s) para marcar';
       const ver=card.querySelector('[data-ver]'); ver.style.display='';
@@ -151,6 +153,7 @@
       let n=0;
       Object.keys(porEmp).forEach(eid=>{ const chk=S.chk(String(eid)); porEmp[eid].forEach(a=>{ const it=(chk.documentos||[]).find(x=>x.nome===a.item&&(x.info||'')===a.info); if(!it) return; it.meses=it.meses||{}; if(!it.meses[a.mes]){ it.meses[a.mes]='ok'; n++; } }); S.saveChk(String(eid),chk); });
       ov.remove(); toast(n+' caixinha(s) marcada(s) ✓','ok'); refreshCurrentPage();
+      if(window.AutomacaoTotal) AutomacaoTotal.atualizar();
     };
   }
   window.VerificarPastas={verificar,_pasta:pasta,_candidatos:candidatos,_mesDe:mesDe,_mesDoArquivo:mesDoArquivo};

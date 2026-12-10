@@ -242,12 +242,49 @@
   // linhas que abrem um robô neste computador: id da linha → nome do robô no link
   const ROBOS = { nibo: 'nibo', rmister: 'mister', ronvio: 'onvio', rnfse: 'nfse' };
 
+  // ───────── "Verificar pastas": a situação vem dos Documentos Recebidos da Visão geral (10/12/2026) ─────────
+  // pedidos = documentos do mês sem os N/A; chegou = ✓ ou S/M. Faltando algum, mas já conferida = processada e não finalizada.
+  function pastasDaEmpresa(eid, mes, x) {
+    const emp = S.empsRaw().find(e => String(e.eid) === String(eid));
+    const itens = itensDoMes(S.chk(String(eid)), 'documentos', emp ? emp.eid : eid, mes);
+    if (!itens.length) return { st: 'fora', msg: 'Sem documentos pedidos na Visão geral' };
+    const pedidos = itens.filter(i => (i.meses || {})[mes] !== 'na');
+    const falta = pedidos.filter(i => !['ok', 'sm'].includes((i.meses || {})[mes])).map(i => i.nome);
+    const chegaram = pedidos.length - falta.length;
+    const conta = 'Chegaram ' + chegaram + ' de ' + pedidos.length;
+    if (!falta.length) return { st: 'ok', conta, msg: pedidos.length ? conta + ' documento(s) pedidos' : 'Nada a receber no mês (tudo N/A)' };
+    const msg = conta + '\nFalta: ' + falta.join('; ');
+    const r = x && x.empresas && x.empresas[eid], manual = (r && r.st) || (x && x.manual);
+    if (manual) return { st: manual, conta, msg: 'marcado à mão\n' + msg, manual: true };
+    return { st: chegaram > 0 || (x && x.verif && x.verif[eid]) ? 'parcial' : '', conta, msg };
+  }
+  // o botão "Verificar pastas" (de qualquer tela) anota quem foi conferida, mesmo sem nada novo
+  async function verificou(mes, eids) {
+    if (!mes || !eids.length) return;
+    const em = new Date().toISOString();
+    try {
+      await gravarRun(mes, r => { const x = r.linhas.pastas || (r.linhas.pastas = { empresas: {} }); x.verif = x.verif || {}; eids.forEach(e => { x.verif[e] = em; }); });
+      atualizar();
+    } catch (e) { console.warn('Automação Total: não anotou a verificação das pastas', e); }
+  }
+  function atualizar() {
+    if (typeof document !== 'undefined' && document.getElementById('atModal') && AT.cfg) desenhar();
+    if (typeof _atotRecarregar === 'function') _atotRecarregar();
+  }
+
   // ───────── situação de cada caixinha ─────────
   function situacao(linha, mes) {
     if (!linha.meses.includes(+mes.slice(5))) return { st: 'fora' };
     const x = AT.run[mes].linhas[linha.id];
     if (empSel()) return situacaoDaEmpresa(linha, mes, x, empSel());
     if (x && x.manual) return { st: x.manual, manual: true };
+    if (linha.id === 'pastas') {
+      const v = aplicaveis(linha, mes).map(e => pastasDaEmpresa(String(e.eid), mes, x).st).filter(st => st !== 'fora');
+      if (!v.length) return { st: '' };
+      const falhas = v.filter(st => st === 'falha').length;
+      if (falhas) return { st: 'falha', falhas };
+      return { st: v.every(st => st === 'ok') ? 'ok' : v.some(st => st) ? 'parcial' : '' };
+    }
     if (linha.id === 'nibo' && AT.nibo[mes]) {
       const v = niboEmpresas(mes);
       if (!v.some(r => r.st !== 'aguardando' && r.st !== 'fora')) return { st: '' };
@@ -264,6 +301,7 @@
     return { st: aplicaveis(linha, mes).every(e => feitas.has(String(e.eid))) ? 'ok' : 'parcial' };
   }
   function situacaoDaEmpresa(linha, mes, x, eid) {
+    if (linha.id === 'pastas') { const p = pastasDaEmpresa(eid, mes, x); return { st: p.st, manual: p.manual }; }
     if (linha.id === 'nibo' && AT.nibo[mes]) {
       const y = niboEmpresas(mes).find(r => r.eid === eid), mapa = { falha: 'falha', ok: 'ok', nada: 'parcial', parte: 'parcial' };
       if (y && mapa[y.st]) return { st: mapa[y.st] };
@@ -492,12 +530,15 @@
     const apl = aplicaveis(l, mes), ids = new Set(apl.map(e => String(e.eid)));
     Object.keys(res).forEach(x => ids.add(x));
     const geral = (AT.run[mes].linhas[id] || {}).manual; // ✓ dado à mão para todas vale para quem não tem anotação própria
-    const rows = [...ids].map(eid => { const r = res[eid] || (geral ? { st: geral, msg: 'marcado à mão para todas as empresas' } : { st: '' }); return { eid, r, g: r.st === 'falha' ? (r.tipo || 'falha') : r.st }; })
+    const rows = [...ids].map(eid => {
+      const r = id === 'pastas' ? pastasDaEmpresa(eid, mes, AT.run[mes].linhas[id]) : res[eid] || (geral ? { st: geral, msg: 'marcado à mão para todas as empresas' } : { st: '' });
+      return { eid, r, g: r.st === 'falha' ? (r.tipo || 'falha') : r.st };
+    }).filter(x => x.g !== 'fora')
       .filter(x => !empSel() || String(x.eid) === empSel())
       .sort((a, c) => Number(a.eid) - Number(c.eid));
-    const rot = g => g === 'ok' ? '<b style="color:#16a34a">✓ concluído</b>' : g === 'pulada' ? 'pulada' : g === '' ? '<span style="color:var(--slate)">não processada</span>' : '<b style="color:#dc2626">✗ ' + (TIPO_FALHA[g] || 'falhou') + '</b>';
-    janelaRel(l, mes, empSel() ? 'Só a empresa escolhida no topo' : apl.length + ' empresa(s) se aplicam',
-      { leitura: TIPO_FALHA.leitura, nao_achou: TIPO_FALHA.nao_achou, cadastro: TIPO_FALHA.cadastro, falha: 'Falhou', '': 'Não processadas', ok: 'Concluídas', pulada: 'Puladas' },
+    const rot = g => g === 'ok' ? '<b style="color:#16a34a">✓ concluído</b>' : g === 'pulada' ? 'pulada' : g === 'parcial' ? '<b style="color:#d97706">… processada, não finalizada</b>' : g === '' ? '<span style="color:var(--slate)">não processada</span>' : '<b style="color:#dc2626">✗ ' + (TIPO_FALHA[g] || 'falhou') + '</b>';
+    janelaRel(l, mes, empSel() ? 'Só a empresa escolhida no topo' : (id === 'pastas' ? rows.length : apl.length) + ' empresa(s) se aplicam',
+      { leitura: TIPO_FALHA.leitura, nao_achou: TIPO_FALHA.nao_achou, cadastro: TIPO_FALHA.cadastro, falha: 'Falhou', parcial: 'Processadas, não finalizadas', '': 'Não processadas', ok: 'Concluídas', pulada: 'Puladas' },
       ['Empresa', 'Situação', 'O que aconteceu'],
       rows.map(x => ({ eid: x.eid, g: x.g, cols: [linkEmp(x.eid, nomeEmp(x.eid)), rot(x.g), '<span style="white-space:pre-wrap">' + E(x.r.msg || '') + '</span>'] })));
   }
@@ -769,6 +810,13 @@
         if (r && r.st === 'pulada') return;
         if (l.id === 'imp_folha' && fm.fopag === 'na') return;
         if (l.id === 'imp_livros' && fm.fiscal === 'na') return;
+        if (l.id === 'pastas') {
+          const p = pastasDaEmpresa(eid, mes, x);
+          if (p.st === 'fora') return;
+          total++;
+          if (p.st === 'ok') feitas++; else faltam.push(l.nome + (p.conta ? ' (' + p.conta.toLowerCase() + ')' : ''));
+          return;
+        }
         let st = '';
         if (l.id === 'nibo') {
           const n = nibo && nibo.get(eid);
@@ -925,5 +973,5 @@
     } catch (e) { erro(e); }
   }
 
-  root.AutomacaoTotal = { abrir, fechar, anotar, empresasDaLinha, percentuais, _verRecado: verRecadoDosRobos, _montarComando: montarComando, _padrao: PADRAO, _linkRobos: linkRobos };
+  root.AutomacaoTotal = { abrir, fechar, anotar, verificou, atualizar, empresasDaLinha, percentuais, _verRecado: verRecadoDosRobos, _montarComando: montarComando, _padrao: PADRAO, _linkRobos: linkRobos };
 })(window);
