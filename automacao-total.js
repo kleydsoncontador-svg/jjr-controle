@@ -151,28 +151,40 @@
     catch (e) { console.error(e); overlay().innerHTML = '<div style="padding:40px"><button class="btn bo" data-a="fechar">‹ Voltar</button><p>Não consegui carregar: ' + E(e.message || e) + '</p></div>'; }
   }
   const b = (a, txt, extra, cls) => '<button class="btn ' + (cls || 'bo bsm') + '" data-a="' + a + '" ' + (extra || '') + '>' + txt + '</button>';
+  // processos recolhidos: preferência de visualização, guardada neste navegador
+  const KFECH = 'autot_recolhidos';
+  const fechados = () => { try { return JSON.parse(localStorage.getItem(KFECH)) || []; } catch (e) { return []; } };
+  const setFechados = ids => { try { localStorage.setItem(KFECH, JSON.stringify(ids)); } catch (e) { console.warn(e); } };
+  const temFalha = c => c.linhas.some(l => TODOS.some(n => situacao(l, AT.ano + '-' + String(n).padStart(2, '0')).st === 'falha'));
+  // larguras iguais em todos os processos: os meses ficam alinhados uns embaixo dos outros
+  const COLS = '<colgroup><col>' + TODOS.map(() => '<col style="width:48px">').join('') + '<col style="width:170px"></colgroup>';
   function desenhar() {
     const ov = overlay(), y = ov.scrollTop;
-    const th = 'padding:6px 4px;border-bottom:1px solid var(--border);font-size:11px;color:var(--slate);text-align:center';
+    const rec = fechados();
+    const th = 'padding:6px 0;border-bottom:1px solid var(--border);font-size:11px;color:var(--slate);text-align:center';
     let h = '<div style="padding:20px 28px"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px">' + b('fechar', '‹ Voltar')
       + '<b style="font-size:20px">⚡ Automação Total</b><span style="flex:1"></span>'
       + b('ano', '‹', 'data-n="-1"') + '<b>' + AT.ano + '</b>' + b('ano', '›', 'data-n="1"')
-      + b('atualizar', '🔄 Atualizar') + b('pdf', 'PDF', '', 'bsm" style="background:#dc2626;color:#fff;border:0') + b('processar', '▶ Processar tudo', 'data-c=""', 'bp') + '</div>'
+      + b('todos', 'Expandir tudo', 'data-v="1"') + b('todos', 'Recolher tudo', 'data-v=""') + b('atualizar', '🔄 Atualizar') + b('pdf', 'PDF', '', 'bsm" style="background:#dc2626;color:#fff;border:0') + b('processar', '▶ Processar tudo', 'data-c=""', 'bp') + '</div>'
       + '<div style="font-size:12px;color:var(--slate);margin-bottom:14px">Cada caixinha é a linha × mês: verde concluído · vermelho falhou · amarelo parcial · vazio não processado · “—” fora da periodicidade. Clique nela para ver o relatório por empresa.</div>';
     AT.cfg.cadeias.forEach(c => {
+      const fechado = rec.includes(c.id);
       h += '<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:16px">'
-        + '<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap"><b style="font-size:15px">' + E(titulo(c)) + '</b>' + b('gearProc', '⚙️', 'data-c="' + c.id + '" title="Nome, descrição e ordem do processo"') + '<span style="flex:1"></span>'
+        + '<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap">' + b('rec', fechado ? '▸' : '▾', 'data-c="' + c.id + '" title="' + (fechado ? 'Expandir' : 'Recolher') + '"') + '<b data-a="rec" data-c="' + c.id + '" style="font-size:15px;cursor:pointer">' + E(titulo(c)) + '</b>'
+        + (fechado ? '<span style="font-size:12px;color:var(--slate)">' + c.linhas.length + ' tarefa(s)</span>' + (temFalha(c) ? '<span style="font-size:11px;font-weight:700;background:#dc2626;color:#fff;border-radius:6px;padding:2px 8px">com falha</span>' : '') : '') + b('gearProc', '⚙️', 'data-c="' + c.id + '" title="Nome, descrição e ordem do processo"') + '<span style="flex:1"></span>'
         + b('novaLinha', '＋ Tarefa', 'data-c="' + c.id + '"') + b('processar', '▶ Processar', 'data-c="' + c.id + '"', 'bp bsm') + '</div>'
         + (c.desc ? '<div style="font-size:12px;color:var(--slate);margin-bottom:6px;white-space:pre-wrap">' + E(c.desc) + '</div>' : '')
-        + '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr><th style="' + th + ';text-align:left;min-width:300px">Tarefa</th>' + MES3.map(m => '<th style="' + th + ';width:46px">' + m + '</th>').join('') + '<th style="' + th + '"></th></tr></thead><tbody>';
+;
+      if (fechado) { h += '</div>'; return; }
+      h += '<div style="overflow-x:auto"><table style="width:100%;min-width:1060px;table-layout:fixed;border-collapse:collapse">' + COLS + '<thead><tr><th style="' + th + ';text-align:left;padding-left:4px">Tarefa</th>' + MES3.map(m => '<th style="' + th + '">' + m + '</th>').join('') + '<th style="' + th + '"></th></tr></thead><tbody>';
       c.linhas.forEach((l, i) => {
         h += '<tr><td style="padding:5px 4px;border-bottom:1px solid var(--border);font-size:13px"><span style="color:var(--slate);margin-right:6px">' + (i + 1) + '.</span>' + E(l.nome)
           + '<div style="font-size:10.5px;color:var(--slate);margin-left:18px">' + E([MODOS[l.modo || 'claude'], nomeTela(l.onde) ? 'em ' + nomeTela(l.onde) : '', l.filtro.length ? 'vinculada a: ' + l.filtro.join(' · ') : ''].filter(Boolean).join(' · ')) + '</div></td>';
         TODOS.forEach(n => {
           const mes = AT.ano + '-' + String(n).padStart(2, '0'), s = situacao(l, mes);
-          if (s.st === 'fora') { h += '<td style="text-align:center;border-bottom:1px solid var(--border);color:var(--slate)">—</td>'; return; }
+          if (s.st === 'fora') { h += '<td style="padding:5px 0;text-align:center;border-bottom:1px solid var(--border);color:var(--slate)">—</td>'; return; }
           const v = VIS[s.st];
-          h += '<td style="text-align:center;border-bottom:1px solid var(--border)"><span data-a="rel" data-l="' + l.id + '" data-m="' + mes + '" title="' + E(v[3] + ' — ' + mmaa(mes) + (s.manual ? ' (marcado à mão)' : '') + (s.falhas ? ': ' + s.falhas + ' empresa(s)' : '')) + '" style="cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:6px;border:1px solid var(--border);font-weight:700;background:' + v[0] + ';color:' + v[1] + '">' + v[2] + '</span></td>';
+          h += '<td style="padding:5px 0;text-align:center;border-bottom:1px solid var(--border)"><span data-a="rel" data-l="' + l.id + '" data-m="' + mes + '" title="' + E(v[3] + ' — ' + mmaa(mes) + (s.manual ? ' (marcado à mão)' : '') + (s.falhas ? ': ' + s.falhas + ' empresa(s)' : '')) + '" style="cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:6px;border:1px solid var(--border);font-weight:700;background:' + v[0] + ';color:' + v[1] + '">' + v[2] + '</span></td>';
         });
         h += '<td style="text-align:right;white-space:nowrap;border-bottom:1px solid var(--border)">' + (l.id === 'pastas' ? b('pastasAqui', '▶ aqui', 'title="Roda agora, no próprio site, o Verificar pastas do fechamento atual"') + ' ' : b('um', '▶', 'data-l="' + l.id + '" title="Processar só esta tarefa"') + ' ') + (l.onde ? b('abrirTela', '↗', 'data-l="' + l.id + '" title="Abrir a tela onde é feita"') + ' ' : '') + b('gear', '⚙️', 'data-l="' + l.id + '" title="Nome, meses, vínculo e instrução"') + '</td></tr>';
       });
@@ -360,6 +372,8 @@
       else if (a === 'rel') relatorio(l, m);
       else if (a === 'gear') gear(l);
       else if (a === 'pastasAqui') { if (window.VerificarPastas) VerificarPastas.verificar(); }
+      else if (a === 'rec') { const f = fechados(); setFechados(f.includes(c) ? f.filter(x => x !== c) : f.concat(c)); desenhar(); }
+      else if (a === 'todos') { setFechados(el.dataset.v ? [] : AT.cfg.cadeias.map(x => x.id)); desenhar(); }
       else if (a === 'gearProc') gearProc(c);
       else if (a === 'um') processar('', l);
       else if (a === 'abrirTela') { const el2 = document.getElementById(acharLinha(l).onde); if (el2) { fechar(); el2.click(); } }
