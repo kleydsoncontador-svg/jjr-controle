@@ -11,16 +11,18 @@
   const KCFG = 'autot_cfg', kRun = m => 'autot_run_' + m;
   const LANC = 'Lançamentos Contábeis Extratos de Contas Correntes';
 
+  // pastas padrão que o robô da NIBO alimenta (10/12/2026): {tipo}\{AAAA-MM}, arquivo "Empresa - ID - nome"
+  const PASTA_AUTO = 'X:\\03 - CONTABIL\\Documentação Suporte para Conciliação\\Automação\\';
   const L = (id, nome, filtro, cmd, extra) => Object.assign({ id, nome, meses: TODOS.slice(), filtro: filtro || [], cmd: cmd || '' }, extra || {});
   const PADRAO = () => ({ cadeias: [
     { id: 'c1', nome: 'Documentos e lançamentos', linhas: [
       L('nibo', 'Arquivar documentos da NIBO', [], 'Rodar o bot de download da NIBO (C:\\Users\\kleyd\\nibo_downloader\\download_nibo.py) para a competência e depois CONFERIR no site da NIBO se ficou algo sem baixar ou sem marcar como Verificado.'),
       L('pastas', 'Verificar pastas (✓ nos documentos recebidos)', [], 'Conferir nas pastas da rede os documentos recebidos e marcar o ✓ na Visão geral (mesma regra do botão "Verificar pastas": só caixinha vazia).', { onde: 'n-dash', modo: 'site' }),
       L('extratos', 'Importar extratos (Mister Contador e sem automação)', ['C/C*'], 'Importar no site os extratos de X:\\03 - CONTABIL\\Extratos Mister Contador e X:\\03 - CONTABIL\\Extratos sem Automação, em cada empresa e conta. Conferir saldo e período lidos.', { onde: 'n-lancctb' }),
-      L('aplic', 'Importar aplicações financeiras', ['Aplic*'], 'Importar os extratos de aplicação dentro de Ganhos/Rendimentos, em cada empresa.', { onde: 'n-ganhos' }),
-      L('fluxo', 'Importar fluxo de caixa', ['*Fluxo de Caixa*'], 'Subir os fluxos de caixa no site. (Pasta única de fluxos: informar o caminho aqui quando for criada.)', { onde: 'n-lancctb' }),
-      L('comp_pag', 'Importar comprovantes de pagamento', ['Comprovante*Pagamento*'], 'Importar os comprovantes de pagamento das pastas de cada empresa.', { onde: 'n-lancctb' }),
-      L('comp_rec', 'Importar comprovantes de recebimento', ['Comprovante*Recebimento*'], 'Importar os comprovantes de recebimento das pastas de cada empresa.', { onde: 'n-lancctb' }),
+      L('aplic', 'Importar aplicações financeiras', ['Aplic*'], 'Importar dentro de Ganhos/Rendimentos, em cada empresa, os extratos de aplicação de ' + PASTA_AUTO + 'Aplicações Financeiras\\{AAAA-MM}.', { onde: 'n-ganhos' }),
+      L('fluxo', 'Importar fluxo de caixa', ['*Fluxo de Caixa*'], 'Subir no site os fluxos de caixa de ' + PASTA_AUTO + 'Fluxo de Caixa\\{AAAA-MM} (nome do arquivo começa com a empresa e o ID).', { onde: 'n-lancctb' }),
+      L('comp_pag', 'Importar comprovantes de pagamento', ['Comprovante*Pagamento*'], 'Importar os comprovantes de ' + PASTA_AUTO + 'Comprovantes de Pagamento\\{AAAA-MM}.', { onde: 'n-lancctb' }),
+      L('comp_rec', 'Importar comprovantes de recebimento', ['Comprovante*Recebimento*'], 'Importar os comprovantes de ' + PASTA_AUTO + 'Comprovantes de Recebimento\\{AAAA-MM}.', { onde: 'n-lancctb' }),
       L('cartao', 'Importar e converter faturas de cartão de crédito', ['*Fatura*Cart*'], 'Importar e converter as faturas de cartão da competência e gerar o PCC exigido pelo conversor. (Pasta única de faturas: informar o caminho aqui quando for criada.)', { onde: 'n-conversor' }),
       L('lanc', 'Processar lançamentos contábeis', [LANC], 'Em cada empresa: Processar Pagamentos, Recebimentos, FOPAG e Tributos. Só classificar o que der match por regra/documento; o que não der, registrar no relatório com o motivo.', { onde: 'n-lancctb' }),
       L('txt', 'Gerar TXT', [LANC], 'Gerar o TXT para a pasta padrão APENAS das empresas 100% classificadas; as demais entram no relatório como falha, dizendo o que falta.', { onde: 'n-lancctb' })
@@ -48,7 +50,7 @@
   const ehAdmin = () => typeof _ehKleydson === 'function' && typeof currentUser !== 'undefined' && _ehKleydson(currentUser);
   const fechAtual = () => (typeof S !== 'undefined' && S.fechAtual && S.fechAtual()) || new Date().toISOString().slice(0, 7);
   const linhas = () => AT.cfg.cadeias.flatMap(c => c.linhas);
-  const MODOS = { claude: 'Claude executa pela conversa', pesquisa: 'Claude consulta fonte oficial e preenche', site: 'Processa no próprio site' };
+  const MODOS = { claude: 'Claude executa pela conversa', pesquisa: 'Claude consulta fonte oficial e preenche', site: 'Processa no próprio site', robo: 'Abre o robô neste computador' };
   const limpo = n => String(n || '').replace(/^Processo \d+\s*[—–-]\s*/, '');
   const titulo = (c, cadeias) => 'Processo ' + ((cadeias || AT.cfg.cadeias).findIndex(x => x.id === c.id) + 1) + ' — ' + limpo(c.nome);
   // telas do menu lateral, para "amarrar" a tarefa ao lugar onde ela é feita
@@ -182,7 +184,7 @@
       h += '<div style="overflow-x:auto"><table style="width:100%;min-width:1060px;table-layout:fixed;border-collapse:collapse">' + COLS + '<thead><tr><th style="' + th + ';text-align:left;padding-left:4px">Tarefa</th>' + MES3.map(m => '<th style="' + th + '">' + m + '</th>').join('') + '<th style="' + th + '"></th></tr></thead><tbody>';
       c.linhas.forEach((l, i) => {
         h += '<tr><td style="padding:5px 4px;border-bottom:1px solid var(--border);font-size:13px"><span style="color:var(--slate);margin-right:6px">' + (i + 1) + '.</span>' + E(l.nome)
-          + '<div style="font-size:10.5px;color:var(--slate);margin-left:18px">' + E([MODOS[NO_SITE.includes(l.id) ? 'site' : (l.modo || 'claude')], nomeTela(l.onde) ? 'em ' + nomeTela(l.onde) : '', l.filtro.length ? 'vinculada a: ' + l.filtro.join(' · ') : ''].filter(Boolean).join(' · ')) + '</div></td>';
+          + '<div style="font-size:10.5px;color:var(--slate);margin-left:18px">' + E([MODOS[NO_SITE.includes(l.id) ? 'site' : l.id === 'nibo' ? 'robo' : (l.modo || 'claude')], nomeTela(l.onde) ? 'em ' + nomeTela(l.onde) : '', l.filtro.length ? 'vinculada a: ' + l.filtro.join(' · ') : ''].filter(Boolean).join(' · ')) + '</div></td>';
         TODOS.forEach(n => {
           const mes = AT.ano + '-' + String(n).padStart(2, '0'), s = situacao(l, mes);
           if (s.st === 'fora') { h += '<td style="padding:5px 0;text-align:center;border-bottom:1px solid var(--border);color:var(--slate)">—</td>'; return; }
@@ -404,6 +406,43 @@
     finally { rodandoExtratos = false; }
   }
 
+  // ───────── NIBO: o botão abre o robô neste computador (link jjrnibo://, instalado 1x pelo INSTALAR_BOTAO_NIBO_NO_SITE.bat) ─────────
+  function linkNibo(de, ate, nome) {
+    return 'jjrnibo://rodar?mes=' + mesesEntre(de, ate).join(',') + (nome ? '&nome=' + encodeURIComponent(nome) : '');
+  }
+  function niboAqui() {
+    const l = acharLinha('nibo'), f = fechAtual();
+    const w = janela('▶ ' + l.nome, '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px"><label>De <input type="month" class="fi" data-de value="' + f + '"></label><label>até <input type="month" class="fi" data-ate value="' + f + '"></label>'
+      + '<label>Só um cliente (trecho do nome na NIBO; vazio = todos) <input class="fi" data-nome maxlength="60"></label></div>'
+      + '<div>' + b('rodar', '▶ Abrir o robô neste computador', '', 'bp') + '</div>'
+      + '<div style="color:var(--slate);margin:8px 0 14px">O robô abre numa janela preta (pode minimizar). Se o navegador perguntar, permita. Não abriu? Neste computador, rode uma vez o atalho “Instalar botão NIBO no site” da área de trabalho.</div>'
+      + '<div style="border-top:1px solid var(--border);padding-top:10px;display:flex;gap:8px;flex-wrap:wrap">' + b('pronto', '✓ O robô terminou: marcar concluído e verificar pastas') + b('conferir', 'Comando para o Claude conferir na NIBO') + '</div>');
+    const campos = () => {
+      const de = w.querySelector('[data-de]').value, ate = w.querySelector('[data-ate]').value || de;
+      if (!de || ate < de) { toast('Confira o período.', 'err'); return null; }
+      return { de, ate, nome: w.querySelector('[data-nome]').value.trim() };
+    };
+    w.querySelector('[data-corpo]').onclick = async ev => {
+      const bt = ev.target.closest('[data-a]'); if (!bt) return;
+      const a = bt.dataset.a;
+      if (a === 'conferir') { w.remove(); processar('', 'nibo'); return; }
+      const c = campos(); if (!c) return;
+      if (a === 'rodar') {
+        if (c.nome && !/^[\p{L}\p{N}_ .&'\-]{2,60}$/u.test(c.nome)) { toast('Use só letras e números no nome.', 'err'); return; }
+        window.location.href = linkNibo(c.de, c.ate, c.nome);
+        return;
+      }
+      // com filtro de um cliente só, não dá para dizer que o mês inteiro foi concluído
+      if (c.nome) { toast('Rodou só um cliente: o mês não foi marcado.', 'ok'); }
+      else {
+        try { for (const mes of mesesEntre(c.de, c.ate)) await gravarRun(mes, r => { const x = r.linhas.nibo || (r.linhas.nibo = { empresas: {} }); x.manual = 'ok'; }); }
+        catch (e) { erro(e); return; }
+      }
+      w.remove(); desenhar();
+      if (window.VerificarPastas) VerificarPastas.verificar();
+    };
+  }
+
   const fechar = () => { const ov = document.getElementById('atModal'); if (ov) ov.remove(); };
   async function clique(ev) {
     const el = ev.target.closest('[data-a]'); if (!el) return;
@@ -420,7 +459,7 @@
       else if (a === 'rec') { const f = fechados(); setFechados(f.includes(c) ? f.filter(x => x !== c) : f.concat(c)); desenhar(); }
       else if (a === 'todos') { setFechados(el.dataset.v ? [] : AT.cfg.cadeias.map(x => x.id)); desenhar(); }
       else if (a === 'gearProc') gearProc(c);
-      else if (a === 'um') { if (l === 'extratos') extratosAqui(); else processar('', l); }
+      else if (a === 'um') { if (l === 'extratos') extratosAqui(); else if (l === 'nibo') niboAqui(); else processar('', l); }
       else if (a === 'abrirTela') { const el2 = document.getElementById(acharLinha(l).onde); if (el2) { fechar(); el2.click(); } }
       else if (a === 'novoProc') {
         const nome = (prompt('Nome do novo processo:') || '').trim(); if (!nome) return;
@@ -436,5 +475,5 @@
     } catch (e) { erro(e); }
   }
 
-  root.AutomacaoTotal = { abrir, fechar, _montarComando: montarComando, _padrao: PADRAO };
+  root.AutomacaoTotal = { abrir, fechar, _montarComando: montarComando, _padrao: PADRAO, _linkNibo: linkNibo };
 })(window);
