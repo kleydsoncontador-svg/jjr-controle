@@ -447,9 +447,10 @@
     let ok = false; try { const h = await _lancctbCarregarHandleGenerico(CH_PASTA); ok = !!h && (await h.queryPermission({ mode: 'read' })) === 'granted'; b.title = h ? 'Pasta fixa: "' + h.name + '"' + (ok ? '' : ' (falta reautorizar — clique em Importar)') + '. Clique para trocar.' : 'Fixar a pasta padrão dos livros fiscais'; } catch (e) { }
     b.textContent = ok ? '📌✓' : '📌';
   }
-  async function importarLote() {
+  async function importarLote(soEid) {
     const raiz = await pastaRaiz(false); if (!raiz) return;
     let arqs; try { arqs = await listarPdfs(raiz); } catch (e) { toast('Não consegui ler a pasta: ' + e.message, 'err'); return; }
+    if (soEid) { const mf = mapaFiliais(); arqs = arqs.filter(a => (mf[a.eid] || a.eid) === String(soEid)); if (!arqs.length) { toast('Não há livro da empresa ' + soEid + ' na pasta "' + raiz.name + '".', 'err'); return; } }
     if (!arqs.length) { toast('Nenhum PDF no padrão Entradas_<código>_<MMAAAA>.pdf em "' + raiz.name + '". Confira se escolheu a pasta Relatórios Fiscal (📌 troca a pasta).', 'err'); return; }
     let emps = new Set(); try { emps = new Set((S.g('emps') || []).map(e => String(e.eid)).concat(Object.keys(mapaFiliais()))); } catch (e) { } // filial cadastrada também é aceita (livro vai para a matriz)
     const yms = [...new Set(arqs.map(a => a.ym))].sort().reverse(), fy = fechYm();
@@ -457,7 +458,7 @@
     ov = document.createElement('div'); ov.id = 'escfisLote';
     ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99995;display:flex;align-items:center;justify-content:center;padding:12px';
     ov.innerHTML = '<div style="background:var(--white);color:var(--ink);border-radius:12px;width:min(560px,100%);max-height:90vh;overflow:auto;padding:16px 18px;box-shadow:var(--shadow-md)">'
-      + '<div style="font-weight:700;font-size:15px;color:' + OURO + ';margin-bottom:4px">📒 Importar Livros Fiscais (PDF) — todas as empresas</div>'
+      + '<div style="font-weight:700;font-size:15px;color:' + OURO + ';margin-bottom:4px">📒 Importar Livros Fiscais (PDF) — ' + (soEid ? 'só a empresa ' + E(soEid) : 'todas as empresas') + '</div>'
       + '<div style="font-size:12px;color:var(--slate);margin-bottom:10px">Pasta: <b>' + E(raiz.name) + '</b> · ' + arqs.length + ' PDF(s). A empresa e o mês vêm do nome do arquivo (Entradas_53_062026.pdf). Só os dados lidos ficam no site — os PDFs não são guardados. Arquivo já importado e sem alteração é pulado.</div>'
       + '<div style="font-size:12.5px;margin-bottom:6px"><b>Meses a importar:</b> <label style="font-size:11.5px;margin-left:6px"><input type="checkbox" onchange="document.querySelectorAll(\'#escfisLote input[data-ym]\').forEach(c=>c.checked=this.checked)"> todos</label></div>'
       + '<div style="display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px">' + yms.map(ym => { const n = arqs.filter(a => a.ym === ym).length; return '<label><input type="checkbox" data-ym="' + ym + '"' + (ym === fy || (yms.indexOf(ym) === 0 && !yms.includes(fy)) ? ' checked' : '') + '> ' + MESES_L[+ym.slice(5) - 1] + '/' + ym.slice(0, 4) + ' <span style="color:var(--slate)">(' + n + ')</span></label>'; }).join('') + '</div>'

@@ -25,8 +25,8 @@
       L('imp_nf', 'Importar NF de todas as empresas (SIEG + Portal NFS-e)'),
       L('extratos', 'Importar extratos (Mister Contador e sem automação)', ['C/C*'], 'Importar no site os extratos de X:\\03 - CONTABIL\\Extratos Mister Contador e X:\\03 - CONTABIL\\Extratos sem Automação, em cada empresa e conta. Conferir saldo e período lidos.', { onde: 'n-lancctb' }),
       L('imp_une', 'Importar UneCont (NFS-e tomadas)'),
-      L('imp_folha', 'Importar folha (PDF) — você escolhe os arquivos'),
-      L('imp_trib', 'Importar tributos (PDF) — você escolhe os arquivos'),
+      L('imp_folha', 'Importar folha do mês (PDF da pasta FOPAG do Mês)'),
+      L('imp_trib', 'Importar tributos do mês (PDF da pasta Tributos do Mês)'),
       L('imp_livros', 'Importar livros fiscais (PDF)')
     ] },
     { id: 'c1', nome: 'Documentos e lançamentos', linhas: [
@@ -62,6 +62,8 @@
   const ehAdmin = () => typeof _ehKleydson === 'function' && typeof currentUser !== 'undefined' && _ehKleydson(currentUser);
   const fechAtual = () => (typeof S !== 'undefined' && S.fechAtual && S.fechAtual()) || new Date().toISOString().slice(0, 7);
   const linhas = () => AT.cfg.cadeias.flatMap(c => c.linhas);
+  // empresa escolhida no campo "Empresa" do topo (10/12/2026): o módulo passa a mostrar e processar só ela
+  const empSel = () => (typeof _empresaGlobal !== 'undefined' && _empresaGlobal) ? String(_empresaGlobal) : '';
   const MODOS = { claude: 'Claude executa pela conversa', pesquisa: 'Claude consulta fonte oficial e preenche', site: 'Processa no próprio site', robo: 'Abre o robô neste computador' };
   const limpo = n => String(n || '').replace(/^Processo \d+\s*[—–-]\s*/, '');
   const titulo = (c, cadeias) => 'Processo ' + ((cadeias || AT.cfg.cadeias).findIndex(x => x.id === c.id) + 1) + ' — ' + limpo(c.nome);
@@ -190,12 +192,13 @@
 
   // tarefas que o próprio site executa (as demais viram comando para o Claude)
   // importações em lote do próprio site: o ▶ abre a mesma janela que ficava na tela de Lançamentos Contábeis
+  const soEmpresa = abrirTela => () => { window._impSoEid = empSel(); abrirTela(); };
   const TELA = {
-    imp_nf: () => abrirLancctbImportarMesTodasModal(),
-    imp_une: () => abrirLancctbUnecontModal(),
-    imp_folha: () => _lancctbFolhaAbrirImportar(),
-    imp_trib: () => _lancctbTributosAbrirImportar(),
-    imp_livros: () => EscFis.importarLote()
+    imp_nf: soEmpresa(() => abrirLancctbImportarMesTodasModal()),
+    imp_une: soEmpresa(() => abrirLancctbUnecontModal()),
+    imp_folha: () => importarDaPasta('imp_folha'),
+    imp_trib: () => importarDaPasta('imp_trib'),
+    imp_livros: () => EscFis.importarLote(empSel())
   };
   const NO_SITE = ['pastas', 'extratos'].concat(Object.keys(TELA));
   // pastas que o navegador precisa liberar (mesmas chaves que as importações já usam)
@@ -207,9 +210,11 @@
     semauto: Object.assign({ nome: 'Extratos sem Automação' }, gen('raizExtratosSemAuto')),
     clientes: Object.assign({ nome: 'Pasta de Clientes', exige: 'CLIENTES' }, gen('raizClientes')),
     unecont: Object.assign({ nome: 'Pasta UneCont' }, gen('pastaUnecont')),
-    livros: Object.assign({ nome: 'Relatórios Fiscal' }, gen('raizLivrosFiscais'))
+    livros: Object.assign({ nome: 'Relatórios Fiscal' }, gen('raizLivrosFiscais')),
+    folha: Object.assign({ nome: 'FOPAG do Mês' }, gen('raizFopagDoMes')),
+    tributos: Object.assign({ nome: 'Tributos do Mês' }, gen('raizTributos'))
   };
-  const PASTAS_DA_LINHA = { nibo: ['clientes'], imp_nf: ['sieg', 'nfse'], extratos: ['mister', 'semauto'], imp_une: ['unecont'], imp_livros: ['livros'] };
+  const PASTAS_DA_LINHA = { nibo: ['clientes'], rmister: ['mister'], ronvio: ['tributos'], rnfse: ['nfse'], imp_folha: ['folha'], imp_trib: ['tributos'], imp_nf: ['sieg', 'nfse'], extratos: ['mister', 'semauto'], imp_une: ['unecont'], imp_livros: ['livros'] };
   const estadoPasta = async k => { const h = await PASTAS[k].ler(); if (!h) return 'sem'; return (await h.queryPermission({ mode: 'read' })) === 'granted' ? 'ok' : 'reautorizar'; };
   async function pintarPastas() {
     for (const el of document.querySelectorAll('#atModal [data-a="pasta"]')) {
@@ -238,6 +243,7 @@
   function situacao(linha, mes) {
     if (!linha.meses.includes(+mes.slice(5))) return { st: 'fora' };
     const x = AT.run[mes].linhas[linha.id];
+    if (empSel()) return situacaoDaEmpresa(linha, mes, x, empSel());
     if (x && x.manual) return { st: x.manual, manual: true };
     if (linha.id === 'nibo' && AT.nibo[mes]) {
       const v = niboEmpresas(mes);
@@ -253,6 +259,17 @@
     if (falhas) return { st: 'falha', falhas };
     const feitas = new Set(Object.keys(x.empresas));
     return { st: aplicaveis(linha, mes).every(e => feitas.has(String(e.eid))) ? 'ok' : 'parcial' };
+  }
+  function situacaoDaEmpresa(linha, mes, x, eid) {
+    if (linha.id === 'nibo' && AT.nibo[mes]) {
+      const y = niboEmpresas(mes).find(r => r.eid === eid), mapa = { falha: 'falha', ok: 'ok', nada: 'parcial', parte: 'parcial' };
+      if (y && mapa[y.st]) return { st: mapa[y.st] };
+    }
+    const r = x && x.empresas && x.empresas[eid];
+    if (r && r.st) return { st: r.st === 'ok' ? 'ok' : r.st === 'falha' ? 'falha' : '' };
+    if (x && x.manual) return { st: x.manual, manual: true };
+    if (linha.filtro.length && !aplicaveis(linha, mes).some(e => String(e.eid) === eid)) return { st: 'fora' };
+    return { st: '' };
   }
   const VIS = { ok: ['#16a34a', '#fff', '✓', 'Concluído'], falha: ['#dc2626', '#fff', '!', 'Falhou'], parcial: ['#f59e0b', '#111', '…', 'Parcial'], '': ['transparent', 'var(--slate)', '', 'Não processado'] };
 
@@ -270,6 +287,7 @@
   async function abrir() {
     if (!ehAdmin()) { toast('Automação Total é de acesso restrito.', 'err'); return; }
     AT.ano = +fechAtual().slice(0, 4);
+    vigiarEmpresaDoTopo();
     overlay().innerHTML = '<div style="padding:40px">Carregando Automação Total…</div>';
     try { await carregar(); desenhar(); await marcarTarefas(); desenhar(); }
     catch (e) { console.error(e); overlay().innerHTML = '<div style="padding:40px"><button class="btn bo" data-a="fechar">‹ Voltar</button><p>Não consegui carregar: ' + E(e.message || e) + '</p></div>'; }
@@ -289,7 +307,8 @@
     let h = '<div style="padding:20px 28px"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px">' + b('fechar', '‹ Voltar')
       + '<b style="font-size:20px">⚡ Automação Total</b><span style="flex:1"></span>'
       + b('ano', '‹', 'data-n="-1"') + '<b>' + AT.ano + '</b>' + b('ano', '›', 'data-n="1"')
-      + b('todos', 'Expandir tudo', 'data-v="1"') + b('todos', 'Recolher tudo', 'data-v=""') + b('atualizar', '🔄 Atualizar') + b('pdf', 'PDF', '', 'bsm" style="background:#dc2626;color:#fff;border:0') + b('processar', '▶ Processar tudo', 'data-c=""', 'bp') + '</div>'
+      + b('todos', 'Expandir tudo', 'data-v="1"') + b('todos', 'Recolher tudo', 'data-v=""') + b('atualizar', '🔄 Atualizar') + b('pdf', 'PDF', '', 'bsm" style="background:#dc2626;color:#fff;border:0') + b('porEmpresa', '▶ Processar por empresa', '', 'bp') + (empSel() ? '' : b('processar', '▶ Processar tudo', 'data-c=""', 'bo bsm')) + '</div>'
+      + (empSel() ? '<div style="margin:0 0 8px;padding:7px 12px;border:2px solid var(--teal);border-radius:8px;font-size:13px">🏢 Mostrando só <b>' + E(empSel() + ' - ' + nomeEmp(empSel())) + '</b> · para ver todas as empresas, limpe o campo “Empresa” lá no topo.</div>' : '')
       + '<div style="font-size:12px;color:var(--slate);margin-bottom:14px">Cada caixinha é a linha × mês: verde concluído · vermelho falhou · amarelo parcial · vazio não processado · “—” fora da periodicidade. Clique nela para ver o relatório por empresa.</div>';
     AT.cfg.cadeias.forEach(c => {
       const fechado = rec.includes(c.id);
@@ -418,7 +437,7 @@
       + cols.map(t => '<th style="' + TH + 'top:0">' + t + '</th>').join('') + '</tr><tr data-filtros>' + cols.map((t, i) => '<th style="' + TH + 'top:24px;border-bottom:1px solid var(--border)">' + filtro(t, i) + '</th>').join('') + '</tr></thead><tbody>'
       + linhasRel.map(x => '<tr data-g="' + x.g + '" style="border-top:1px solid var(--border);vertical-align:top">' + x.cols.map(c => '<td style="padding:5px 6px;overflow-wrap:anywhere">' + c + '</td>').join('') + '<td style="padding:5px 6px">' + campoJust(just, x.eid) + '</td></tr>').join('') + '</tbody></table>';
     const w = janela(l.nome + ' — ' + mmaa(mes), '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px;align-items:center"><span>' + resumo + ' · situação: <b>' + VIS[s.st === 'fora' ? '' : s.st][3] + '</b> · <span data-cont></span></span><span style="flex:1"></span>'
-      + 'Marcar a caixinha à mão: ' + b('manual', '🟩 Concluído', 'data-v="ok"') + b('manual', '🟥 Falhou', 'data-v="falha"') + b('manual', 'Automático', 'data-v=""') + b('pdfRel', 'PDF', '', 'bsm" style="background:#dc2626;color:#fff;border:0') + '</div>'
+      + (empSel() ? 'Marcar à mão (só desta empresa): ' : 'Marcar a caixinha à mão: ') + b('manual', '🟩 Concluído', 'data-v="ok"') + b('manual', '🟥 Falhou', 'data-v="falha"') + b('manual', 'Automático', 'data-v=""') + b('pdfRel', 'PDF', '', 'bsm" style="background:#dc2626;color:#fff;border:0') + '</div>'
       + (linhasRel.length ? tabela : '<p>Nada para mostrar neste mês ainda.</p>'), true);
     const corpo = w.querySelector('[data-corpo]');
     const filtrar = () => {
@@ -446,7 +465,18 @@
         c.querySelectorAll('details').forEach(d => d.setAttribute('open', ''));
         imprimir(l.nome + ' — ' + mmaa(mes), c.outerHTML);
       } else if (bt.dataset.a === 'manual') {
-        try { await gravarRun(mes, r => { const x = r.linhas[l.id] || (r.linhas[l.id] = { empresas: {} }); if (bt.dataset.v) x.manual = bt.dataset.v; else delete x.manual; }); w.remove(); desenhar(); }
+        const eid = empSel();
+        try {
+          await gravarRun(mes, r => {
+            const x = r.linhas[l.id] || (r.linhas[l.id] = { empresas: {} });
+            if (!eid) { if (bt.dataset.v) x.manual = bt.dataset.v; else delete x.manual; return; }
+            x.empresas = x.empresas || {};
+            const antes = x.empresas[eid];
+            if (bt.dataset.v) x.empresas[eid] = Object.assign({ msg: 'marcado à mão' }, antes || {}, { st: bt.dataset.v, marcado: true, em: new Date().toISOString() });
+            else if (antes && antes.msg === 'marcado à mão') delete x.empresas[eid];
+          });
+          w.remove(); desenhar();
+        }
         catch (e) { erro(e); }
       }
     });
@@ -458,10 +488,12 @@
     const res = (AT.run[mes].linhas[id] || {}).empresas || {};
     const apl = aplicaveis(l, mes), ids = new Set(apl.map(e => String(e.eid)));
     Object.keys(res).forEach(x => ids.add(x));
-    const rows = [...ids].map(eid => { const r = res[eid] || { st: '' }; return { eid, r, g: r.st === 'falha' ? (r.tipo || 'falha') : r.st }; })
+    const geral = (AT.run[mes].linhas[id] || {}).manual; // ✓ dado à mão para todas vale para quem não tem anotação própria
+    const rows = [...ids].map(eid => { const r = res[eid] || (geral ? { st: geral, msg: 'marcado à mão para todas as empresas' } : { st: '' }); return { eid, r, g: r.st === 'falha' ? (r.tipo || 'falha') : r.st }; })
+      .filter(x => !empSel() || String(x.eid) === empSel())
       .sort((a, c) => Number(a.eid) - Number(c.eid));
     const rot = g => g === 'ok' ? '<b style="color:#16a34a">✓ concluído</b>' : g === 'pulada' ? 'pulada' : g === '' ? '<span style="color:var(--slate)">não processada</span>' : '<b style="color:#dc2626">✗ ' + (TIPO_FALHA[g] || 'falhou') + '</b>';
-    janelaRel(l, mes, apl.length + ' empresa(s) se aplicam',
+    janelaRel(l, mes, empSel() ? 'Só a empresa escolhida no topo' : apl.length + ' empresa(s) se aplicam',
       { leitura: TIPO_FALHA.leitura, nao_achou: TIPO_FALHA.nao_achou, cadastro: TIPO_FALHA.cadastro, falha: 'Falhou', '': 'Não processadas', ok: 'Concluídas', pulada: 'Puladas' },
       ['Empresa', 'Situação', 'O que aconteceu'],
       rows.map(x => ({ eid: x.eid, g: x.g, cols: [linkEmp(x.eid, nomeEmp(x.eid)), rot(x.g), '<span style="white-space:pre-wrap">' + E(x.r.msg || '') + '</span>'] })));
@@ -471,7 +503,7 @@
   async function relatorioNibo(mes) {
     const l = acharLinha('nibo');
     const leu = await sincNibo(true);
-    const v = niboEmpresas(mes);
+    const v = niboEmpresas(mes).filter(x => !empSel() || x.eid === empSel());
     v.sort((a, c) => Number(a.eid) - Number(c.eid));   // por ID da empresa (pedido do dono 10/12/2026)
     const d = AT.nibo[mes];
     const resumo = (d ? v.length + ' empresa(s) ativas com Documentação Recebida · robô atualizou em ' + E(String(d.atualizado || '').replace('T', ' ').slice(0, 16))
@@ -538,7 +570,7 @@
     const es = empresas(f);
     const w = janela('▶ Processar ' + (lid ? acharLinha(lid).nome : lids ? 'tarefas escolhidas' : cid ? titulo(cadeias[0]) : 'os ' + cadeias.length + ' processos'),
       '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px"><label>De <input type="month" class="fi" data-de value="' + f + '"></label><label>até <input type="month" class="fi" data-ate value="' + f + '"></label>'
-      + '<label>Empresa <select class="fi" data-emp style="max-width:320px"><option value="">Todas</option>' + es.map(e => '<option value="' + E(e.eid) + '">' + E(e.eid + ' - ' + e.nome) + '</option>').join('') + '</select></label></div>'
+      + '<label>Empresa <select class="fi" data-emp style="max-width:320px"><option value="">Todas</option>' + es.map(e => '<option value="' + E(e.eid) + '"' + (String(e.eid) === empSel() ? ' selected' : '') + '>' + E(e.eid + ' - ' + e.nome) + '</option>').join('') + '</select></label></div>'
       + cadeias.map(c => '<div style="margin-bottom:6px"><b>' + E(titulo(c)) + '</b>' + c.linhas.filter(l => !TELA[l.id] && (!so || so.includes(l.id))).map(l => '<label style="display:flex;gap:6px"><input type="checkbox" data-id="' + E(l.id) + '" checked>' + E(l.nome) + '</label>').join('') + '</div>').join('')
       + '<div style="margin:10px 0">' + b('gerar', 'Gerar comando', '', 'bp') + '</div><div data-saida></div>');
     w.querySelector('[data-corpo]').onclick = async ev => {
@@ -595,7 +627,7 @@
   function extratosAqui() {
     const l = acharLinha('extratos'), f = fechAtual();
     const w = janela('▶ ' + l.nome, '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px"><label>De <input type="month" class="fi" data-de value="' + f + '"></label><label>até <input type="month" class="fi" data-ate value="' + f + '"></label>'
-      + '<label>Empresa <select class="fi" data-emp style="max-width:320px"><option value="">Todas as que têm conta na Visão geral</option>' + empresas(f).map(e => '<option value="' + E(e.eid) + '">' + E(e.eid + ' - ' + e.nome) + '</option>').join('') + '</select></label></div>'
+      + '<label>Empresa <select class="fi" data-emp style="max-width:320px"><option value="">Todas as que têm conta na Visão geral</option>' + empresas(f).map(e => '<option value="' + E(e.eid) + '"' + (String(e.eid) === empSel() ? ' selected' : '') + '>' + E(e.eid + ' - ' + e.nome) + '</option>').join('') + '</select></label></div>'
       + '<div style="color:var(--slate);margin-bottom:10px">Lê as pastas de extrato de cada conta (e Mister Contador / sem automação), importa só o que ainda não existe e anota o resultado nas caixinhas. Dá para minimizar e continuar usando o site.</div>'
       + b('rodar', '▶ Importar agora', '', 'bp'));
     w.querySelector('[data-corpo]').onclick = ev => {
@@ -639,10 +671,12 @@
     ['nome', 'eid', 'cnpj'].forEach(k => { if (emp && emp[k]) u += '&' + k + '=' + encodeURIComponent(emp[k]); });
     return u;
   }
+  // trecho do nome que a NIBO e o Mister procuram
+  const nomeRobo = e => String(e.nome || '').replace(/[^\p{L}\p{N} &'\-.]/gu, ' ').trim().split(/\s+/).slice(0, 2).join(' ');
   function robosAqui(ids) {
     const ls = ids.map(acharLinha).filter(l => l && ROBOS[l.id]), f = fechAtual(), es = empresas(f);
     const w = janela(ls.length > 1 ? '▶ Processar robôs' : '▶ ' + ls[0].nome, '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px"><label>De <input type="month" class="fi" data-de value="' + f + '"></label><label>até <input type="month" class="fi" data-ate value="' + f + '"></label>'
-      + '<label>Empresa <select class="fi" data-emp style="max-width:300px"><option value="">Todas</option>' + es.map(e => '<option value="' + E(e.eid) + '">' + E(e.eid + ' - ' + e.nome) + '</option>').join('') + '</select></label>'
+      + '<label>Empresa <select class="fi" data-emp style="max-width:300px"><option value="">Todas</option>' + es.map(e => '<option value="' + E(e.eid) + '"' + (String(e.eid) === empSel() ? ' selected' : '') + '>' + E(e.eid + ' - ' + e.nome) + '</option>').join('') + '</select></label>'
       + '<label data-blnome style="display:none">Nome que a NIBO e o Mister vão procurar <input class="fi" data-nome maxlength="60"></label></div>'
       + ls.map(l => '<label style="display:flex;gap:6px"><input type="checkbox" data-id="' + E(l.id) + '" checked>' + E(l.nome) + '</label>').join('')
       + '<div style="margin-top:10px">' + b('rodar', '▶ Abrir no computador', '', 'bp') + '</div>'
@@ -653,8 +687,9 @@
     sel.onchange = () => {
       const e = es.find(x => String(x.eid) === sel.value);
       w.querySelector('[data-blnome]').style.display = e ? '' : 'none';
-      w.querySelector('[data-nome]').value = e ? String(e.nome || '').replace(/[^\p{L}\p{N} &'\-.]/gu, ' ').trim().split(/\s+/).slice(0, 2).join(' ') : '';
+      w.querySelector('[data-nome]').value = e ? nomeRobo(e) : '';
     };
+    sel.onchange();
     w.querySelector('[data-corpo]').onclick = async ev => {
       const bt = ev.target.closest('[data-a]'); if (!bt) return;
       const a = bt.dataset.a;
@@ -691,6 +726,111 @@
     };
   }
 
+  // ───────── Folha e tributos: lê os PDFs da pasta do mês (o que já está no site é ignorado) ─────────
+  const DA_PASTA = {
+    imp_folha: { chave: 'raizFopagDoMes', pasta: 'FOPAG do Mês', importar: (arqs, eid) => _lancctbFolhaImportar(arqs, eid), escolher: () => _lancctbFolhaAbrirImportar() },
+    imp_trib: { chave: 'raizTributos', pasta: 'Tributos do Mês', importar: (arqs, eid) => _lancctbTributosImportar(arqs, eid), escolher: () => _lancctbTributosAbrirImportar() }
+  };
+  async function pdfsDaPasta(dir, nivel, out) {
+    for await (const h of dir.values()) {
+      if (h.kind === 'directory') { if (nivel < 3) await pdfsDaPasta(h, nivel + 1, out); }
+      else if (/\.pdf$/i.test(h.name)) out.push(h);
+    }
+    return out;
+  }
+  async function rodarDaPasta(id, mes, eid) {
+    const c = DA_PASTA[id];
+    const raiz = await _lancctbCarregarHandleGenerico(c.chave);
+    if (!raiz) { toast('Libere a pasta “' + c.pasta + '” (botão 🔑 na linha da tarefa).', 'err'); return false; }
+    if ((await raiz.queryPermission({ mode: 'read' })) !== 'granted' && (await raiz.requestPermission({ mode: 'read' })) !== 'granted') { toast('Sem permissão na pasta “' + c.pasta + '”.', 'err'); return false; }
+    let dir;
+    try { dir = await raiz.getDirectoryHandle(c.pasta + '_' + mes); }
+    catch (e) { toast('Não achei a pasta ' + c.pasta + '_' + mes + '.', 'err'); return false; }
+    let arqs = await pdfsDaPasta(dir, 0, []);
+    if (id === 'imp_trib' && eid) {
+      const ids = [eid].concat((typeof getFiliais === 'function' ? getFiliais(eid) : []).map(f => String(f.id)));
+      arqs = arqs.filter(h => ids.some(x => h.name.includes('(' + x + ')')));
+    }
+    if (!arqs.length) { toast('Nenhum PDF ' + (eid ? 'desta empresa ' : '') + 'na pasta ' + c.pasta + '_' + mes + '.', 'err'); return false; }
+    const files = [];
+    for (const h of arqs) files.push(await h.getFile());
+    const rep = await c.importar(files, eid);
+    if (eid && rep) {
+      await gravarRun(mes, r => {
+        const x = r.linhas[id] || (r.linhas[id] = { empresas: {} }); x.empresas = x.empresas || {};
+        const n = rep.porEmp.get(eid) || 0;
+        x.empresas[eid] = { st: rep.erros ? 'falha' : 'ok', msg: rep.erros ? 'Erro ao gravar: veja o relatório da importação' : n + ' linha(s) nova(s); o que já estava no site foi ignorado', marcado: true, em: new Date().toISOString() };
+      });
+      if (document.getElementById('atModal')) desenhar();
+    }
+    return true;
+  }
+  function importarDaPasta(id) {
+    const c = DA_PASTA[id], eid = empSel();
+    const w = janela('▶ ' + acharLinha(id).nome, '<label>Mês da pasta <input type="month" class="fi" data-mes value="' + fechAtual() + '"></label>'
+      + '<div style="margin:8px 0;color:var(--slate)">' + (eid ? 'Só a empresa <b>' + E(eid + ' - ' + nomeEmp(eid)) + '</b>' : 'Todas as empresas da pasta') + ' · o que já está no site é ignorado.</div>'
+      + b('pasta1', '▶ Importar da pasta ' + c.pasta, '', 'bp') + ' ' + b('arquivos', 'Escolher os arquivos'));
+    w.querySelector('[data-corpo]').onclick = async ev => {
+      const bt = ev.target.closest('[data-a]'); if (!bt) return;
+      if (bt.dataset.a === 'arquivos') { w.remove(); c.escolher(); return; }
+      const mes = w.querySelector('[data-mes]').value;
+      if (!mes) { toast('Escolha o mês.', 'err'); return; }
+      w.remove();
+      try { await rodarDaPasta(id, mes, eid); } catch (e) { erro(e); }
+    };
+  }
+
+  // ───────── Processar por empresa: a escolhida no topo ─────────
+  function porEmpresa() {
+    const eid = empSel();
+    if (!eid) { toast('Escolha a empresa no campo “Empresa” lá no topo e clique de novo.', 'err'); return; }
+    const e = S.emps().find(x => String(x.eid) === eid); if (!e) { toast('Empresa não encontrada.', 'err'); return; }
+    const mes = fechAtual();
+    const SITE = ['pastas', 'extratos', 'imp_folha', 'imp_trib'];
+    const item = id => {
+      const l = acharLinha(id); if (!l) return '';
+      const s = situacao(l, mes), v = VIS[s.st === 'fora' ? '' : s.st];
+      return '<label style="display:flex;gap:6px;align-items:center;padding:2px 0"><input type="checkbox" data-id="' + id + '"' + (s.st === 'ok' || s.st === 'fora' ? '' : ' checked') + '>' + E(l.nome)
+        + ' <span style="font-size:11px;color:var(--slate)">(' + (s.st === 'fora' ? 'não se aplica' : v[3].toLowerCase()) + ')</span></label>';
+    };
+    const w = janela('▶ Processar ' + eid + ' - ' + e.nome, '<label>Mês <input type="month" class="fi" data-mes value="' + mes + '"></label>'
+      + '<div style="margin:10px 0 4px"><b>1. Robôs</b> <span style="color:var(--slate)">(rodam neste computador; o aviso no canto diz quando terminarem)</span></div>' + Object.keys(ROBOS).map(item).join('')
+      + '<div style="margin:6px 0">' + b('robos', '▶ Rodar os robôs marcados', '', 'bp') + '</div>'
+      + '<div style="margin:12px 0 4px"><b>2. No site</b> <span style="color:var(--slate)">(rode depois que os robôs terminarem)</span></div>' + SITE.map(item).join('')
+      + '<div style="margin:6px 0">' + b('site', '▶ Importar os marcados', '', 'bp') + '</div>'
+      + '<div style="margin:12px 0 4px"><b>3. Demais tarefas</b></div><div style="color:var(--slate);margin-bottom:6px">NF, UneCont e livros fiscais: use o ▶ de cada linha (já vem só com esta empresa). Documentos, lançamentos, relatórios e o restante vão pelo comando.</div>' + b('comando', 'Comando para o Claude'));
+    w.querySelector('[data-corpo]').onclick = async ev => {
+      const bt = ev.target.closest('[data-a]'); if (!bt) return;
+      const a = bt.dataset.a, m = w.querySelector('[data-mes]').value;
+      if (!m) { toast('Escolha o mês.', 'err'); return; }
+      const marcados = grupo => [...w.querySelectorAll('[data-id]:checked')].map(c => c.dataset.id).filter(id => grupo.includes(id));
+      if (a === 'comando') { w.remove(); processar('', '', linhas().filter(l => !ROBOS[l.id] && !SITE.includes(l.id) && !TELA[l.id]).map(l => l.id)); return; }
+      if (a === 'robos') {
+        const ids = marcados(Object.keys(ROBOS)); if (!ids.length) { toast('Marque ao menos um robô.', 'err'); return; }
+        const cnpj = String(e.cnpjNum || e.cnpj || '').replace(/\D/g, '');
+        window.location.href = linkRobos(m, m, ids.map(id => ROBOS[id]), { nome: nomeRobo(e), eid, cnpj: cnpj.length === 14 ? cnpj : '' });
+        pedirPermissaoAviso(); liberarLeituraDoRecado();
+        toast('Robôs chamados para ' + eid + ' - ' + e.nome + ' ✓', 'ok');
+        return;
+      }
+      const ids = marcados(SITE); if (!ids.length) { toast('Marque ao menos uma importação.', 'err'); return; }
+      pedirPermissaoAviso(); w.remove();
+      try {
+        if (ids.includes('pastas') && window.VerificarPastas) await VerificarPastas.verificar(eid);
+        if (ids.includes('imp_folha')) await rodarDaPasta('imp_folha', m, eid);
+        if (ids.includes('imp_trib')) await rodarDaPasta('imp_trib', m, eid);
+        if (ids.includes('extratos')) await rodarExtratos(m, m, eid);
+      } catch (err) { erro(err); }
+    };
+  }
+  // trocou a empresa no topo com o módulo aberto: redesenha
+  function vigiarEmpresaDoTopo() {
+    const alvo = document.getElementById('gEmpLabel');
+    if (!alvo || alvo.dataset.at) return;
+    alvo.dataset.at = '1';
+    new MutationObserver(() => { if (AT.cfg && document.getElementById('atModal')) desenhar(); }).observe(alvo, { childList: true, characterData: true, subtree: true });
+  }
+
   const fechar = () => { document.querySelectorAll('#atModal,[data-at-janela]').forEach(x => x.remove()); };
   // o botão 🏠 e o título do topo navegam por trás do módulo: fecha junto
   if (typeof document !== 'undefined') document.addEventListener('click', ev => { if (ev.target.closest && ev.target.closest('[onclick*="_irTelaInicial"]')) fechar(); }, true);
@@ -702,13 +842,14 @@
       else if (a === 'ano') { AT.ano += +n; await carregar(); desenhar(); }
       else if (a === 'atualizar') { await carregar(); desenhar(); await marcarTarefas(); desenhar(); toast('Atualizado ✓', 'ok'); }
       else if (a === 'pdf') pdfPainel();
+      else if (a === 'porEmpresa') porEmpresa();
       else if (a === 'processar') {
         const cad = c && AT.cfg.cadeias.find(x => x.id === c);
         if (cad && cad.linhas.length && cad.linhas.every(x => ROBOS[x.id])) robosAqui(cad.linhas.map(x => x.id)); else processar(c);
       }
       else if (a === 'rel') { if (l === 'nibo') await relatorioNibo(m); else relatorio(l, m); }
       else if (a === 'gear') gear(l);
-      else if (a === 'pastasAqui') { if (window.VerificarPastas) VerificarPastas.verificar(); }
+      else if (a === 'pastasAqui') { if (window.VerificarPastas) VerificarPastas.verificar(empSel() || undefined); }
       else if (a === 'rec') { const f = fechados(); setFechados(f.includes(c) ? f.filter(x => x !== c) : f.concat(c)); desenhar(); }
       else if (a === 'todos') { setFechados(el.dataset.v ? [] : AT.cfg.cadeias.map(x => x.id)); desenhar(); }
       else if (a === 'gearProc') gearProc(c);
