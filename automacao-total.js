@@ -199,7 +199,7 @@
   const soEmpresa = abrirTela => () => { window._impSoEid = empSel(); abrirTela(); };
   const TELA = {
     imp_nf: soEmpresa(() => abrirLancctbImportarMesTodasModal()),
-    imp_une: soEmpresa(() => abrirLancctbUnecontModal()),
+    imp_une: soEmpresa(() => { window._impAutomacao = true; abrirLancctbUnecontModal(); }),
     imp_folha: () => importarDaPasta('imp_folha'),
     imp_trib: () => importarDaPasta('imp_trib'),
     imp_livros: () => EscFis.importarLote(empSel())
@@ -415,7 +415,7 @@
       h += '<div style="overflow-x:auto"><table style="width:100%;min-width:1060px;table-layout:fixed;border-collapse:collapse">' + COLS + '<thead><tr><th style="' + th + ';text-align:left;padding-left:4px">Tarefa</th>' + MES3.map(m => '<th style="' + th + '">' + m + '</th>').join('') + '<th style="' + th + '"></th></tr></thead><tbody>';
       c.linhas.forEach((l, i) => {
         h += '<tr><td style="padding:5px 4px;border-bottom:1px solid var(--border);font-size:13px"><span style="color:var(--slate);margin-right:6px">' + (i + 1) + '.</span>' + E(l.nome)
-          + '<div style="font-size:10.5px;color:var(--slate);margin-left:18px">' + E([MODOS[NO_SITE.includes(l.id) ? 'site' : ROBOS[l.id] ? 'robo' : (l.modo || 'claude')], nomeTela(l.onde) ? 'em ' + nomeTela(l.onde) : '', l.filtro.length ? 'vinculada a: ' + l.filtro.join(' · ') : ''].filter(Boolean).join(' · ')) + '</div>'
+          + '<div style="font-size:10.5px;color:var(--slate);margin-left:18px">' + E([NO_SITE.includes(l.id) ? MODOS.site : ROBOS[l.id] ? MODOS.robo : l.modo === 'site' ? 'No site (ainda não roda sozinha: o ▶ gera o comando)' : MODOS[l.modo || 'claude'], nomeTela(l.onde) ? 'em ' + nomeTela(l.onde) : '', l.filtro.length ? 'vinculada a: ' + l.filtro.join(' · ') : ''].filter(Boolean).join(' · ')) + '</div>'
           + (PASTAS_DA_LINHA[l.id] ? '<div style="margin:3px 0 0 18px;display:flex;gap:6px;flex-wrap:wrap">' + PASTAS_DA_LINHA[l.id].map(k => b('pasta', '🔑 ' + PASTAS[k].nome, 'data-p="' + k + '" style="font-size:11px;padding:2px 8px"')).join('') + '</div>' : '') + '</td>';
         TODOS.forEach(n => {
           const mes = AT.ano + '-' + String(n).padStart(2, '0'), s = situacao(l, mes);
@@ -942,6 +942,17 @@
   // todos os processos aparecem, cada tarefa com a sua caixinha (pedido do dono 10/12/2026: "faltou os demais processos")
   const comoRoda = id => ROBOS[id] ? 'robo' : NO_SITE.includes(id) ? 'site' : 'claude';
   const COMO = { robo: 'robô', site: 'no site', claude: 'pelo Claude' };
+  // “Como é feita = no próprio site” escolhido na engrenagem, mas o site ainda não tem a rotina automática: dizer a verdade
+  const semRotina = l => comoRoda(l.id) === 'claude' && l.modo === 'site';
+  const comoTexto = l => semRotina(l) ? 'no site, mas ainda não roda sozinha' : COMO[comoRoda(l.id)];
+  // UneCont da empresa: as duas funções (importação completa e sobrepor retenções), sem precisar clicar
+  async function uneDaEmpresa(mes, eid) {
+    window._impSoEid = eid; window._impAutomacao = true; abrirLancctbUnecontModal();
+    const jan = document.getElementById('mLancctbUnecont');
+    if (!jan || !jan.classList.contains('open')) return;
+    document.getElementById('lancctbUnecontMes').value = mes;
+    await _lancctbUnecontRodar();
+  }
   // NF só da empresa: mesma janela do lote, já com o mês escolhido, e importa direto
   async function nfDaEmpresa(mes, eid) {
     window._impSoEid = eid; await abrirLancctbImportarMesTodasModal();
@@ -956,7 +967,7 @@
     const item = (l, i, mes) => {
       const s = situacao(l, mes), v = VIS[s.st === 'fora' ? '' : s.st];
       return '<label style="display:flex;gap:6px;align-items:center;padding:2px 0 2px 20px"><input type="checkbox" data-id="' + E(l.id) + '"' + (s.st === 'ok' || s.st === 'fora' ? '' : ' checked') + '><span style="color:var(--slate)">' + (i + 1) + '.</span> ' + E(l.nome)
-        + ' <span style="font-size:11px;color:var(--slate)">(' + (s.st === 'fora' ? 'não se aplica' : v[3].toLowerCase()) + ' · ' + COMO[comoRoda(l.id)] + ')</span></label>';
+        + ' <span style="font-size:11px;color:var(--slate)">(' + (s.st === 'fora' ? 'não se aplica' : v[3].toLowerCase()) + ' · ' + comoTexto(l) + ')</span></label>';
     };
     const lista = mes => AT.cfg.cadeias.filter(c => c.linhas.length).map(c => '<div style="margin:10px 0 4px"><label style="display:flex;gap:6px;align-items:center" title="Marca ou desmarca o processo inteiro"><input type="checkbox" data-proc><b>' + E(titulo(c)) + '</b></label>'
       + c.linhas.map((l, i) => item(l, i, mes)).join('') + '</div>').join('');
@@ -1006,7 +1017,10 @@
         toast('Robôs chamados para ' + eid + ' - ' + e.nome + ' ✓', 'ok');
         return;
       }
-      const ids = marcados('site'); if (!ids.length) { toast('Marque ao menos uma tarefa “no site”.', 'err'); return; }
+      const ids = marcados('site');
+      const paradas = marcados('claude').map(acharLinha).filter(semRotina).map(l => l.nome);
+      if (paradas.length) toast('Ainda não rodam sozinhas no site: ' + paradas.join('; ') + '. Use o “Comando para o Claude”.', 'err');
+      if (!ids.length) { if (!paradas.length) toast('Marque ao menos uma tarefa “no site”.', 'err'); return; }
       pedirPermissaoAviso(); w.remove();
       try {
         if (ids.includes('pastas') && window.VerificarPastas) await VerificarPastas.verificar(eid); // usa o Fechamento atual do topo
@@ -1014,9 +1028,8 @@
         if (ids.includes('imp_folha')) await rodarDaPasta('imp_folha', m, eid);
         if (ids.includes('imp_trib')) await rodarDaPasta('imp_trib', m, eid);
         if (ids.includes('extratos')) await rodarExtratos(m, m, eid);
-        // estas duas perguntam antes de gravar: abrem a janela delas por último
-        if (ids.includes('imp_une')) { window._impSoEid = eid; abrirLancctbUnecontModal(); const c = document.getElementById('lancctbUnecontMes'); if (c) c.value = m; }
-        if (ids.includes('imp_livros')) await EscFis.importarLote(eid);
+        if (ids.includes('imp_une')) await uneDaEmpresa(m, eid);
+        if (ids.includes('imp_livros')) await EscFis.importarLote(eid); // pergunta os meses antes: janela por último
       } catch (err) { erro(err); }
     };
   }
