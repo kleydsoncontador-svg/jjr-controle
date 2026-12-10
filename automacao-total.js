@@ -21,9 +21,16 @@
       L('ronvio', 'Robô Tributos ONVIO', [], 'Rodar o robô C:\\Users\\kleyd\\onvio_tributos (o mês é o do pagamento/vencimento das guias).'),
       L('rnfse', 'Robô Notas Fiscais — Portal Nacional', [], 'Rodar C:\\Users\\kleyd\\nfse_robot (baixa tudo o que houver de novo no Portal Nacional).')
     ] },
+    { id: 'c7', nome: 'Importações em lote', desc: 'Cada ▶ abre a importação de todas as empresas aqui mesmo no site. O botão 🔑 ao lado libera a pasta que ela lê.', linhas: [
+      L('imp_nf', 'Importar NF de todas as empresas (SIEG + Portal NFS-e)'),
+      L('extratos', 'Importar extratos (Mister Contador e sem automação)', ['C/C*'], 'Importar no site os extratos de X:\\03 - CONTABIL\\Extratos Mister Contador e X:\\03 - CONTABIL\\Extratos sem Automação, em cada empresa e conta. Conferir saldo e período lidos.', { onde: 'n-lancctb' }),
+      L('imp_une', 'Importar UneCont (NFS-e tomadas)'),
+      L('imp_folha', 'Importar folha (PDF) — você escolhe os arquivos'),
+      L('imp_trib', 'Importar tributos (PDF) — você escolhe os arquivos'),
+      L('imp_livros', 'Importar livros fiscais (PDF)')
+    ] },
     { id: 'c1', nome: 'Documentos e lançamentos', linhas: [
       L('pastas', 'Verificar pastas (✓ nos documentos recebidos)', [], 'Conferir nas pastas da rede os documentos recebidos e marcar o ✓ na Visão geral (mesma regra do botão "Verificar pastas": só caixinha vazia).', { onde: 'n-dash', modo: 'site' }),
-      L('extratos', 'Importar extratos (Mister Contador e sem automação)', ['C/C*'], 'Importar no site os extratos de X:\\03 - CONTABIL\\Extratos Mister Contador e X:\\03 - CONTABIL\\Extratos sem Automação, em cada empresa e conta. Conferir saldo e período lidos.', { onde: 'n-lancctb' }),
       L('aplic', 'Importar aplicações financeiras', ['Aplic*'], 'Importar dentro de Ganhos/Rendimentos, em cada empresa, os extratos de aplicação de ' + PASTA_AUTO + 'Aplicações Financeiras\\{AAAA-MM}.', { onde: 'n-ganhos' }),
       L('fluxo', 'Importar fluxo de caixa', ['*Fluxo de Caixa*'], 'Subir no site os fluxos de caixa de ' + PASTA_AUTO + 'Fluxo de Caixa\\{AAAA-MM} (nome do arquivo começa com a empresa e o ID).', { onde: 'n-lancctb' }),
       L('comp_pag', 'Importar comprovantes de pagamento', ['Comprovante*Pagamento*'], 'Importar os comprovantes de ' + PASTA_AUTO + 'Comprovantes de Pagamento\\{AAAA-MM}.', { onde: 'n-lancctb' }),
@@ -125,7 +132,47 @@
   }
 
   // tarefas que o próprio site executa (as demais viram comando para o Claude)
-  const NO_SITE = ['pastas', 'extratos'];
+  // importações em lote do próprio site: o ▶ abre a mesma janela que ficava na tela de Lançamentos Contábeis
+  const TELA = {
+    imp_nf: () => abrirLancctbImportarMesTodasModal(),
+    imp_une: () => abrirLancctbUnecontModal(),
+    imp_folha: () => _lancctbFolhaAbrirImportar(),
+    imp_trib: () => _lancctbTributosAbrirImportar(),
+    imp_livros: () => EscFis.importarLote()
+  };
+  const NO_SITE = ['pastas', 'extratos'].concat(Object.keys(TELA));
+  // pastas que o navegador precisa liberar (mesmas chaves que as importações já usam)
+  const gen = k => ({ ler: () => _lancctbCarregarHandleGenerico(k), salvar: h => _lancctbSalvarHandleGenerico(k, h) });
+  const PASTAS = {
+    sieg: { nome: 'Pasta SIEG', ler: () => _lancctbCarregarHandlePasta(), salvar: h => _lancctbSalvarHandlePasta(h) },
+    nfse: { nome: 'Pasta Portal NFS-e', ler: () => _lancctbCarregarHandleNfsePortal(), salvar: h => _lancctbSalvarHandleNfsePortal(h) },
+    mister: Object.assign({ nome: 'Extratos Mister Contador' }, gen('raizExtratosMister')),
+    semauto: Object.assign({ nome: 'Extratos sem Automação' }, gen('raizExtratosSemAuto')),
+    unecont: Object.assign({ nome: 'Pasta UneCont' }, gen('pastaUnecont')),
+    livros: Object.assign({ nome: 'Relatórios Fiscal' }, gen('raizLivrosFiscais'))
+  };
+  const PASTAS_DA_LINHA = { imp_nf: ['sieg', 'nfse'], extratos: ['mister', 'semauto'], imp_une: ['unecont'], imp_livros: ['livros'] };
+  const estadoPasta = async k => { const h = await PASTAS[k].ler(); if (!h) return 'sem'; return (await h.queryPermission({ mode: 'read' })) === 'granted' ? 'ok' : 'reautorizar'; };
+  async function pintarPastas() {
+    for (const el of document.querySelectorAll('#atModal [data-a="pasta"]')) {
+      const k = el.dataset.p; let st = 'sem';
+      try { st = await estadoPasta(k); } catch (e) { console.warn(e); }
+      el.textContent = (st === 'ok' ? '✅ ' : st === 'reautorizar' ? '🔓 ' : '🔑 ') + PASTAS[k].nome;
+      el.style.color = el.style.borderColor = st === 'ok' ? 'var(--teal)' : st === 'reautorizar' ? '#d97706' : '';
+      el.title = st === 'ok' ? 'Acesso liberado. Clique só para trocar a pasta.' : st === 'reautorizar' ? 'Pasta já guardada: clique para permitir de novo.' : 'Clique para escolher a pasta (1 vez).';
+    }
+  }
+  async function liberarPasta(k) {
+    if (!window.showDirectoryPicker) { toast('Este navegador não permite pasta fixa. Use o Chrome ou o Edge.', 'err'); return; }
+    const p = PASTAS[k];
+    try {
+      const h = await p.ler();
+      // pasta guardada mas sem permissão: só pede a permissão de novo, sem escolher outra vez
+      if (h && (await h.queryPermission({ mode: 'read' })) !== 'granted' && (await h.requestPermission({ mode: 'read' })) === 'granted') { toast('Acesso liberado ✓', 'ok'); }
+      else { const nova = await window.showDirectoryPicker({ mode: 'read' }); await p.salvar(nova); toast(p.nome + ': ' + nova.name + ' ✓', 'ok'); }
+    } catch (e) { if (e.name !== 'AbortError') erro(e); }
+    await pintarPastas();
+  }
   // linhas que abrem um robô neste computador: id da linha → nome do robô no link
   const ROBOS = { nibo: 'nibo', rmister: 'mister', ronvio: 'onvio', rnfse: 'nfse' };
 
@@ -184,14 +231,15 @@
       h += '<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:16px">'
         + '<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap">' + b('rec', fechado ? '▸' : '▾', 'data-c="' + c.id + '" title="' + (fechado ? 'Expandir' : 'Recolher') + '"') + '<b data-a="rec" data-c="' + c.id + '" style="font-size:15px;cursor:pointer">' + E(titulo(c)) + '</b>'
         + (fechado ? '<span style="font-size:12px;color:var(--slate)">' + c.linhas.length + ' tarefa(s)</span>' + (temFalha(c) ? '<span style="font-size:11px;font-weight:700;background:#dc2626;color:#fff;border-radius:6px;padding:2px 8px">com falha</span>' : '') : '') + b('gearProc', '⚙️', 'data-c="' + c.id + '" title="Nome, descrição e ordem do processo"') + '<span style="flex:1"></span>'
-        + b('novaLinha', '＋ Tarefa', 'data-c="' + c.id + '"') + b('processar', '▶ Processar', 'data-c="' + c.id + '"', 'bp bsm') + '</div>'
+        + b('novaLinha', '＋ Tarefa', 'data-c="' + c.id + '"') + (c.linhas.length && c.linhas.every(x => TELA[x.id] || x.id === 'extratos') ? '' : b('processar', '▶ Processar', 'data-c="' + c.id + '"', 'bp bsm')) + '</div>'
         + (c.desc ? '<div style="font-size:12px;color:var(--slate);margin-bottom:6px;white-space:pre-wrap">' + E(c.desc) + '</div>' : '')
 ;
       if (fechado) { h += '</div>'; return; }
       h += '<div style="overflow-x:auto"><table style="width:100%;min-width:1060px;table-layout:fixed;border-collapse:collapse">' + COLS + '<thead><tr><th style="' + th + ';text-align:left;padding-left:4px">Tarefa</th>' + MES3.map(m => '<th style="' + th + '">' + m + '</th>').join('') + '<th style="' + th + '"></th></tr></thead><tbody>';
       c.linhas.forEach((l, i) => {
         h += '<tr><td style="padding:5px 4px;border-bottom:1px solid var(--border);font-size:13px"><span style="color:var(--slate);margin-right:6px">' + (i + 1) + '.</span>' + E(l.nome)
-          + '<div style="font-size:10.5px;color:var(--slate);margin-left:18px">' + E([MODOS[NO_SITE.includes(l.id) ? 'site' : ROBOS[l.id] ? 'robo' : (l.modo || 'claude')], nomeTela(l.onde) ? 'em ' + nomeTela(l.onde) : '', l.filtro.length ? 'vinculada a: ' + l.filtro.join(' · ') : ''].filter(Boolean).join(' · ')) + '</div></td>';
+          + '<div style="font-size:10.5px;color:var(--slate);margin-left:18px">' + E([MODOS[NO_SITE.includes(l.id) ? 'site' : ROBOS[l.id] ? 'robo' : (l.modo || 'claude')], nomeTela(l.onde) ? 'em ' + nomeTela(l.onde) : '', l.filtro.length ? 'vinculada a: ' + l.filtro.join(' · ') : ''].filter(Boolean).join(' · ')) + '</div>'
+          + (PASTAS_DA_LINHA[l.id] ? '<div style="margin:3px 0 0 18px;display:flex;gap:6px;flex-wrap:wrap">' + PASTAS_DA_LINHA[l.id].map(k => b('pasta', '🔑 ' + PASTAS[k].nome, 'data-p="' + k + '" style="font-size:11px;padding:2px 8px"')).join('') + '</div>' : '') + '</td>';
         TODOS.forEach(n => {
           const mes = AT.ano + '-' + String(n).padStart(2, '0'), s = situacao(l, mes);
           if (s.st === 'fora') { h += '<td style="padding:5px 0;text-align:center;border-bottom:1px solid var(--border);color:var(--slate)">—</td>'; return; }
@@ -204,6 +252,7 @@
     });
     ov.innerHTML = h + b('novoProc', '＋ Novo processo', '', 'bp') + '</div>';
     ov.scrollTop = y;
+    pintarPastas();
   }
 
   // ───────── janelas ─────────
@@ -323,7 +372,7 @@
       + 'Competência: ' + mmaa(de) + (ate !== de ? ' a ' + mmaa(ate) : '') + '\n'
       + 'Empresas: ' + (eid ? 'SOMENTE #' + eid + ' - ' + nomeEmp(eid) : 'todas as ativas (respeitando o vínculo de cada tarefa)') + '\n\n';
     cadeias.forEach(c => {
-      const ls = c.linhas.filter(l => ids.includes(l.id) && meses.some(m => l.meses.includes(+m.slice(5))));
+      const ls = c.linhas.filter(l => !TELA[l.id] && ids.includes(l.id) && meses.some(m => l.meses.includes(+m.slice(5))));
       if (!ls.length) return;
       t += '## ' + titulo(c) + ' (em ordem)\n';
       if (c.desc) t += c.desc + '\n';
@@ -348,12 +397,12 @@
   }
   function processar(cid, lid, lids) {
     const so = lids || (lid ? [lid] : null);
-    const cadeias = AT.cfg.cadeias.filter(c => so ? c.linhas.some(l => so.includes(l.id)) : (!cid || c.id === cid)), f = fechAtual();
+    const cadeias = AT.cfg.cadeias.filter(c => (so ? c.linhas.some(l => so.includes(l.id)) : (!cid || c.id === cid)) && c.linhas.some(l => !TELA[l.id])), f = fechAtual();
     const es = empresas(f);
     const w = janela('▶ Processar ' + (lid ? acharLinha(lid).nome : lids ? 'tarefas escolhidas' : cid ? titulo(cadeias[0]) : 'os ' + cadeias.length + ' processos'),
       '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px"><label>De <input type="month" class="fi" data-de value="' + f + '"></label><label>até <input type="month" class="fi" data-ate value="' + f + '"></label>'
       + '<label>Empresa <select class="fi" data-emp style="max-width:320px"><option value="">Todas</option>' + es.map(e => '<option value="' + E(e.eid) + '">' + E(e.eid + ' - ' + e.nome) + '</option>').join('') + '</select></label></div>'
-      + cadeias.map(c => '<div style="margin-bottom:6px"><b>' + E(titulo(c)) + '</b>' + c.linhas.filter(l => !so || so.includes(l.id)).map(l => '<label style="display:flex;gap:6px"><input type="checkbox" data-id="' + E(l.id) + '" checked>' + E(l.nome) + '</label>').join('') + '</div>').join('')
+      + cadeias.map(c => '<div style="margin-bottom:6px"><b>' + E(titulo(c)) + '</b>' + c.linhas.filter(l => !TELA[l.id] && (!so || so.includes(l.id))).map(l => '<label style="display:flex;gap:6px"><input type="checkbox" data-id="' + E(l.id) + '" checked>' + E(l.nome) + '</label>').join('') + '</div>').join('')
       + '<div style="margin:10px 0">' + b('gerar', 'Gerar comando', '', 'bp') + '</div><div data-saida></div>');
     w.querySelector('[data-corpo]').onclick = async ev => {
       const bt = ev.target.closest('[data-a]'); if (!bt) return;
@@ -488,7 +537,8 @@
       else if (a === 'rec') { const f = fechados(); setFechados(f.includes(c) ? f.filter(x => x !== c) : f.concat(c)); desenhar(); }
       else if (a === 'todos') { setFechados(el.dataset.v ? [] : AT.cfg.cadeias.map(x => x.id)); desenhar(); }
       else if (a === 'gearProc') gearProc(c);
-      else if (a === 'um') { if (l === 'extratos') extratosAqui(); else if (ROBOS[l]) robosAqui([l]); else processar('', l); }
+      else if (a === 'pasta') await liberarPasta(el.dataset.p);
+      else if (a === 'um') { if (TELA[l]) TELA[l](); else if (l === 'extratos') extratosAqui(); else if (ROBOS[l]) robosAqui([l]); else processar('', l); }
       else if (a === 'abrirTela') { const el2 = document.getElementById(acharLinha(l).onde); if (el2) { fechar(); el2.click(); } }
       else if (a === 'novoProc') {
         const nome = (prompt('Nome do novo processo:') || '').trim(); if (!nome) return;
