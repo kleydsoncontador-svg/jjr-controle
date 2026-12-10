@@ -60,6 +60,8 @@
 
   const AT = { cfg: null, run: {}, nibo: {}, ano: 0, rel: null };
   const ehAdmin = () => typeof _ehKleydson === 'function' && typeof currentUser !== 'undefined' && _ehKleydson(currentUser);
+  // usa o módulo (Kleydson, Claudiana, Matheus, Lucas); engrenagens e configuração continuam só do Kleydson
+  const podeUsar = () => typeof _podeUsarAutomacao === 'function' && typeof currentUser !== 'undefined' && _podeUsarAutomacao(currentUser);
   const fechAtual = () => (typeof S !== 'undefined' && S.fechAtual && S.fechAtual()) || new Date().toISOString().slice(0, 7);
   const linhas = () => AT.cfg.cadeias.flatMap(c => c.linhas);
   // empresa escolhida no campo "Empresa" do topo (10/12/2026): o módulo passa a mostrar e processar só ela
@@ -143,6 +145,7 @@
   }
   // muda a configuração sempre sobre a versão mais recente do banco
   async function gravarCfg(mudar) {
+    if (!ehAdmin()) throw new Error('só o Kleydson muda a configuração da Automação Total');
     AT.cfg = await ccGravarAtomico(KCFG, atual => { const c = (atual && atual.cadeias) ? JSON.parse(JSON.stringify(atual)) : PADRAO(); mudar(c); return c; });
   }
   async function gravarRun(mes, mudar) {
@@ -285,7 +288,7 @@
     return ov;
   }
   async function abrir() {
-    if (!ehAdmin()) { toast('Automação Total é de acesso restrito.', 'err'); return; }
+    if (!podeUsar()) { toast('Automação Total é de acesso restrito.', 'err'); return; }
     AT.ano = +fechAtual().slice(0, 4);
     vigiarEmpresaDoTopo();
     overlay().innerHTML = '<div style="padding:40px">Carregando Automação Total…</div>';
@@ -314,8 +317,8 @@
       const fechado = rec.includes(c.id);
       h += '<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:16px">'
         + '<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap">' + b('rec', fechado ? '▸' : '▾', 'data-c="' + c.id + '" title="' + (fechado ? 'Expandir' : 'Recolher') + '"') + '<b data-a="rec" data-c="' + c.id + '" style="font-size:15px;cursor:pointer">' + E(titulo(c)) + '</b>'
-        + (fechado ? '<span style="font-size:12px;color:var(--slate)">' + c.linhas.length + ' tarefa(s)</span>' + (temFalha(c) ? '<span style="font-size:11px;font-weight:700;background:#dc2626;color:#fff;border-radius:6px;padding:2px 8px">com falha</span>' : '') : '') + b('gearProc', '⚙️', 'data-c="' + c.id + '" title="Nome, descrição e ordem do processo"') + '<span style="flex:1"></span>'
-        + b('novaLinha', '＋ Tarefa', 'data-c="' + c.id + '"') + (c.linhas.length && c.linhas.every(x => TELA[x.id] || x.id === 'extratos') ? '' : b('processar', '▶ Processar', 'data-c="' + c.id + '"', 'bp bsm')) + '</div>'
+        + (fechado ? '<span style="font-size:12px;color:var(--slate)">' + c.linhas.length + ' tarefa(s)</span>' + (temFalha(c) ? '<span style="font-size:11px;font-weight:700;background:#dc2626;color:#fff;border-radius:6px;padding:2px 8px">com falha</span>' : '') : '') + (ehAdmin() ? b('gearProc', '⚙️', 'data-c="' + c.id + '" title="Nome, descrição e ordem do processo"') : '') + '<span style="flex:1"></span>'
+        + (ehAdmin() ? b('novaLinha', '＋ Tarefa', 'data-c="' + c.id + '"') : '') + (c.linhas.length && c.linhas.every(x => TELA[x.id] || x.id === 'extratos') ? '' : b('processar', '▶ Processar', 'data-c="' + c.id + '"', 'bp bsm')) + '</div>'
         + (c.desc ? '<div style="font-size:12px;color:var(--slate);margin-bottom:6px;white-space:pre-wrap">' + E(c.desc) + '</div>' : '')
 ;
       if (fechado) { h += '</div>'; return; }
@@ -330,11 +333,11 @@
           const v = VIS[s.st];
           h += '<td style="padding:5px 0;text-align:center;border-bottom:1px solid var(--border)"><span data-a="rel" data-l="' + l.id + '" data-m="' + mes + '" title="' + E(v[3] + ' — ' + mmaa(mes) + (s.manual ? ' (marcado à mão)' : '') + (s.falhas ? ': ' + s.falhas + ' empresa(s)' : '')) + '" style="cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:6px;border:1px solid var(--border);font-weight:700;background:' + v[0] + ';color:' + v[1] + '">' + v[2] + '</span></td>';
         });
-        h += '<td style="text-align:right;white-space:nowrap;border-bottom:1px solid var(--border)">' + (l.id === 'pastas' ? b('pastasAqui', '▶ aqui', 'title="Roda agora, no próprio site, o Verificar pastas do fechamento atual"') + ' ' : b('um', '▶', 'data-l="' + l.id + '" title="' + (NO_SITE.includes(l.id) ? 'Roda agora, no próprio site' : 'Processar só esta tarefa') + '"') + ' ') + (l.onde ? b('abrirTela', '↗', 'data-l="' + l.id + '" title="Abrir a tela onde é feita"') + ' ' : '') + b('gear', '⚙️', 'data-l="' + l.id + '" title="Nome, meses, vínculo e instrução"') + '</td></tr>';
+        h += '<td style="text-align:right;white-space:nowrap;border-bottom:1px solid var(--border)">' + (l.id === 'pastas' ? b('pastasAqui', '▶ aqui', 'title="Roda agora, no próprio site, o Verificar pastas do fechamento atual"') + ' ' : b('um', '▶', 'data-l="' + l.id + '" title="' + (NO_SITE.includes(l.id) ? 'Roda agora, no próprio site' : 'Processar só esta tarefa') + '"') + ' ') + (l.onde ? b('abrirTela', '↗', 'data-l="' + l.id + '" title="Abrir a tela onde é feita"') + ' ' : '') + (ehAdmin() ? b('gear', '⚙️', 'data-l="' + l.id + '" title="Nome, meses, vínculo e instrução"') : '') + '</td></tr>';
       });
       h += '</tbody></table></div></div>';
     });
-    ov.innerHTML = h + b('novoProc', '＋ Novo processo', '', 'bp') + '</div>';
+    ov.innerHTML = h + (ehAdmin() ? b('novoProc', '＋ Novo processo', '', 'bp') : '') + '</div>';
     ov.scrollTop = y;
     pintarPastas();
   }
@@ -639,7 +642,7 @@
   }
   async function rodarExtratos(de, ate, eid) {
     if (rodandoExtratos) { toast('A importação de extratos já está em andamento.', 'err'); return; }
-    if (!_podeImportarEmLote(currentUser)) { toast('Importação em lote é restrita ao Kleydson e à Claudiana.', 'err'); return; }
+    if (!_podeImportarEmLote(currentUser)) { toast('Importação em lote é restrita à equipe da Automação Total.', 'err'); return; }
     rodandoExtratos = true;
     try {
       const l = acharLinha('extratos');
