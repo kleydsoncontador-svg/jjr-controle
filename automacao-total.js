@@ -168,6 +168,8 @@
     return S.emps().filter(e => e.status !== 'inativo' && !(e.entrada && String(e.entrada).slice(0, 7) > mes))
       .sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR'));
   }
+  // rodada de todas as empresas: só quem ainda não tem o balancete marcado no mês (pedido do dono 10/12/2026)
+  const semBal = (eid, mes) => typeof _empSemBalancete !== 'function' || _empSemBalancete(eid, mes);
   function itensDoMes(chk, lista, eid, mes) {
     return ((chk && chk[lista]) || []).filter(i => !_chkEhInv(i) && !foraDoTrimestre(i, mes, eid) && !(i.fimAPartir && mes >= i.fimAPartir));
   }
@@ -366,7 +368,7 @@
     if (empSel()) return situacaoDaEmpresa(linha, mes, x, empSel());
     if (x && x.manual) return { st: x.manual, manual: true };
     if (linha.id === 'pastas' || linha.id === 'lanc' || IMPORTADAS[linha.id]) {
-      const v = aplicaveis(linha, mes).map(e => { const p = situacaoReal(linha, e.eid, mes, x); if (p) return p.st; const r = x && x.empresas && x.empresas[String(e.eid)]; return (r && r.st) || ''; }).filter(st => st !== 'fora');
+      const v = aplicaveis(linha, mes).map(e => { const p = situacaoReal(linha, e.eid, mes, x); if (p) return p.st; const r = x && x.empresas && x.empresas[String(e.eid)]; return (r && r.st) || (semBal(e.eid, mes) ? '' : 'fora'); }).filter(st => st !== 'fora');
       if (!v.length) return { st: '' };
       const falhas = v.filter(st => st === 'falha').length;
       if (falhas) return { st: 'falha', falhas };
@@ -385,7 +387,7 @@
     const falhas = v.filter(r => r.st === 'falha').length;
     if (falhas) return { st: 'falha', falhas };
     const feitas = new Set(Object.keys(x.empresas));
-    return { st: aplicaveis(linha, mes).every(e => feitas.has(String(e.eid))) ? 'ok' : 'parcial' };
+    return { st: aplicaveis(linha, mes).every(e => feitas.has(String(e.eid)) || !semBal(e.eid, mes)) ? 'ok' : 'parcial' };
   }
   function situacaoDaEmpresa(linha, mes, x, eid) {
     const real = situacaoReal(linha, eid, mes, x);
@@ -694,7 +696,8 @@
     const meses = mesesEntre(de, ate);
     let t = 'PROCESSAR AUTOMAÇÃO TOTAL (JJR Controle)\n'
       + 'Competência: ' + mmaa(de) + (ate !== de ? ' a ' + mmaa(ate) : '') + '\n'
-      + 'Empresas: ' + (eid ? 'SOMENTE #' + eid + ' - ' + nomeEmp(eid) : 'todas as ativas (respeitando o vínculo de cada tarefa)') + '\n\n';
+      + 'Empresas: ' + (eid ? 'SOMENTE #' + eid + ' - ' + nomeEmp(eid) : 'SOMENTE as que ainda não têm balancete marcado no mês (respeitando o vínculo de cada tarefa)') + '\n'
+      + (eid ? '' : meses.map(m => { const l = empresas(m).filter(e => semBal(e.eid, m)).map(e => '#' + e.eid); return '  ' + mmaa(m) + ' (' + l.length + '): ' + (l.join(', ') || 'nenhuma') + '\n'; }).join('')) + '\n';
     cadeias.forEach(c => {
       const ls = c.linhas.filter(l => !TELA[l.id] && ids.includes(l.id) && meses.some(m => l.meses.includes(+m.slice(5))));
       if (!ls.length) return;
@@ -782,7 +785,7 @@
   function extratosAqui() {
     const l = acharLinha('extratos'), f = fechAtual();
     const w = janela('▶ ' + l.nome, '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px"><label>De <input type="month" class="fi" data-de value="' + f + '"></label><label>até <input type="month" class="fi" data-ate value="' + f + '"></label>'
-      + '<label>Empresa <select class="fi" data-emp style="max-width:320px"><option value="">Todas as que têm conta na Visão geral</option>' + empresas(f).map(e => '<option value="' + E(e.eid) + '"' + (String(e.eid) === empSel() ? ' selected' : '') + '>' + E(e.eid + ' - ' + e.nome) + '</option>').join('') + '</select></label></div>'
+      + '<label>Empresa <select class="fi" data-emp style="max-width:320px"><option value="">Todas as sem balancete no mês (com conta na Visão geral)</option>' + empresas(f).map(e => '<option value="' + E(e.eid) + '"' + (String(e.eid) === empSel() ? ' selected' : '') + '>' + E(e.eid + ' - ' + e.nome) + '</option>').join('') + '</select></label></div>'
       + '<div style="color:var(--slate);margin-bottom:10px">Lê as pastas de extrato de cada conta (e Mister Contador / sem automação), importa só o que ainda não existe e anota o resultado nas caixinhas. Dá para minimizar e continuar usando o site.</div>'
       + b('rodar', '▶ Importar agora', '', 'bp'));
     w.querySelector('[data-corpo]').onclick = ev => {
@@ -802,7 +805,8 @@
       for (const mes of mesesEntre(de, ate)) {
         if (!l.meses.includes(+mes.slice(5))) continue;
         document.getElementById('lancctbImportExtratosLoteMes').value = mes;
-        const eids = new Set(eid ? [String(eid)] : aplicaveis(l, mes).map(e => String(e.eid)));
+        const eids = new Set(eid ? [String(eid)] : aplicaveis(l, mes).filter(e => semBal(e.eid, mes)).map(e => String(e.eid)));
+        if (!eids.size) continue;
         const res = await _lancctbRodarImportarExtratosLote({ eids });
         if (!res) continue;
         const em = new Date().toISOString();

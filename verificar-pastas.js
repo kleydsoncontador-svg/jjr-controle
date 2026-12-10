@@ -111,7 +111,8 @@
       const {data:contas,error}=await _lancctbFetchTudo(()=>_supaClient.from('agencias_bancarias').select('id,empresa_eid,banco_nome,agencia,conta_corrente,doc_visao_geral_nome,ativo'));
       if(error) throw error;
       const fech=String(S.fechAtual()||''); // obedece o "Fechamento atual" do topo da tela (pedido do dono 03/12/2026)
-      const emps=S.emps().filter(e=>eidUnico?String(e.eid)===String(eidUnico):(e.status!=='inativo'));
+      // chamada pela automação (quieto): só quem ainda não tem balancete marcado; o botão da Visão geral confere todas
+      const emps=S.emps().filter(e=>eidUnico?String(e.eid)===String(eidUnico):(e.status!=='inativo'&&(!quieto||typeof _empSemBalancete!=='function'||_empSemBalancete(e.eid,fech))));
       const achados=[], conferidas=[];
       for(let i=0;i<emps.length;i++){
         const emp=emps[i], chk=S.chk(String(emp.eid)), itens=chk.documentos||[];
