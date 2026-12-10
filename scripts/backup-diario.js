@@ -15,6 +15,7 @@ const { createClient } = require('@supabase/supabase-js');
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://hzotkhxmvausugzfkgbf.supabase.co';
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const DEST_DIR = process.env.BACKUP_DEST_DIR || path.join(__dirname, '..', 'backups');
+const ESPERAS = [5000, 15000, 30000, 60000, 120000, 180000]; // pausas entre tentativas
 
 async function main() {
   if (!SUPABASE_SERVICE_ROLE_KEY) {
@@ -29,21 +30,30 @@ async function main() {
   // explícita, bancos com mais de 1000 registros tinham o backup silenciosamente
   // truncado — descoberto em 18/08/2026 quando a restauração pós-incidente
   // revelou que só 1000 de 1815 registros reais estavam nos backups diários.
-  const PAGE_SIZE = 1000;
+  // 10/12/2026: o backup das 18h falhou porque uma página estourou o tempo do banco (erro 500) e o script desistia na 1ª falha.
+  // Agora: lê em páginas menores, continua a partir da última chave (sem "pular N linhas", que fica mais lento a cada página)
+  // e, se uma página falhar, espera e tenta de novo com menos linhas. Só falha se não conseguir mesmo — nunca grava backup incompleto.
+  let tamanho = 200, tentativas = 0, ultima = null;
   const data = [];
-  for (let from = 0; ; from += PAGE_SIZE) {
-    const { data: page, error } = await supabase
-      .from('dados_app')
-      .select('*')
-      .order('key', { ascending: true }) // ordem estável: sem ela a paginação pode pular/duplicar linhas
-      .range(from, from + PAGE_SIZE - 1);
+  for (;;) {
+    let q = supabase.from('dados_app').select('*').order('key', { ascending: true }).limit(tamanho);
+    if (ultima !== null) q = q.gt('key', ultima);
+    const { data: page, error } = await q;
     if (error) {
-      console.error('❌ Erro ao buscar dados:', error);
-      process.exit(1);
+      if (++tentativas > ESPERAS.length) {
+        console.error('❌ Erro ao buscar dados:', error);
+        process.exit(1);
+      }
+      tamanho = Math.max(10, Math.floor(tamanho / 2));
+      console.warn(`  ⚠ falhou (${error.message || error.code}); tentativa ${tentativas} em ${ESPERAS[tentativas - 1] / 1000}s com ${tamanho} linha(s)`);
+      await new Promise(r => setTimeout(r, ESPERAS[tentativas - 1]));
+      continue;
     }
+    tentativas = 0;
+    if (!page.length) break; // só termina quando não vem mais nada
     data.push(...page);
+    ultima = page[page.length - 1].key;
     console.log(`  … ${data.length} registros lidos até agora`);
-    if (page.length < PAGE_SIZE) break;
   }
 
   const agora = new Date();
@@ -63,8 +73,8 @@ async function main() {
   };
   fs.writeFileSync(arquivo, JSON.stringify(backup, null, 2), 'utf8');
 
-  const tamanho = (fs.statSync(arquivo).size / 1024).toFixed(2);
-  console.log(`✅ Backup criado: ${arquivo} (${tamanho} KB, ${data.length} registros)`);
+  const kb = (fs.statSync(arquivo).size / 1024).toFixed(2);
+  console.log(`✅ Backup criado: ${arquivo} (${kb} KB, ${data.length} registros)`);
 }
 
 main();
