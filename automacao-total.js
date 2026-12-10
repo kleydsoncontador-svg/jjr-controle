@@ -85,6 +85,7 @@
     const m = await lerChaves([KCFG].concat(meses.map(kRun), meses.map(kNibo)));
     AT.cfg = (m[KCFG] && m[KCFG].cadeias) ? m[KCFG] : PADRAO();
     AT.run = {}; AT.nibo = {}; meses.forEach(x => { AT.run[x] = m[kRun(x)] || { linhas: {} }; AT.nibo[x] = m[kNibo(x)] || null; });
+    await carregarImportados(AT.ano + '-01-01', (AT.ano + 1) + '-01-01');
     await sincNibo(false);
   }
 
@@ -242,21 +243,70 @@
   // linhas que abrem um robô neste computador: id da linha → nome do robô no link
   const ROBOS = { nibo: 'nibo', rmister: 'mister', ronvio: 'onvio', rnfse: 'nfse' };
 
-  // ───────── "Verificar pastas": a situação vem dos Documentos Recebidos da Visão geral (10/12/2026) ─────────
-  // pedidos = documentos do mês sem os N/A; chegou = ✓ ou S/M. Faltando algum, mas já conferida = processada e não finalizada.
-  function pastasDaEmpresa(eid, mes, x) {
-    const emp = S.empsRaw().find(e => String(e.eid) === String(eid));
-    const itens = itensDoMes(S.chk(String(eid)), 'documentos', emp ? emp.eid : eid, mes);
-    if (!itens.length) return { st: 'fora', msg: 'Sem documentos pedidos na Visão geral' };
-    const pedidos = itens.filter(i => (i.meses || {})[mes] !== 'na');
-    const falta = pedidos.filter(i => !['ok', 'sm'].includes((i.meses || {})[mes])).map(i => i.nome);
-    const chegaram = pedidos.length - falta.length;
-    const conta = 'Chegaram ' + chegaram + ' de ' + pedidos.length;
-    if (!falta.length) return { st: 'ok', conta, msg: pedidos.length ? conta + ' documento(s) pedidos' : 'Nada a receber no mês (tudo N/A)' };
+  // ───────── situação que vem do que JÁ ESTÁ no site (10/12/2026), tenha ou não usado o botão Processar ─────────
+  // Verificar pastas: documentos pedidos × recebidos (✓/S/M). Importações: documentos pedidos × dados importados.
+  // N/A não é pedido (nas importações S/M também não: não há o que importar). Faltando algum = processada, não finalizada.
+  const IMPORTADAS = { aplic: 'aplic', fluxo: 'fluxo', comp_pag: 'pag', comp_rec: 'rec' };
+  const BANCOS = ['itau', 'bradesco', 'brasil', 'sicoob', 'mercado pago', 'santander', 'inter', 'caixa economica', 'banrisul', 'nubank', 'c6', 'sicredi', 'safra'];
+  const bancoDe = n => BANCOS.find(b => new RegExp('(^|[^a-z0-9])' + b + '($|[^a-z0-9])').test(norm(n))) || '';
+  const IMP = { linhas: new Map(), contas: [], anos: {}, ganhos: new Map() };
+  // lê do banco o que foi importado no período (uma consulta só, guardada por 5 minutos)
+  async function carregarImportados(ini, fim) {
+    const k = ini + '|' + fim; IMP.ganhos.clear();
+    if (IMP.anos[k] && Date.now() - IMP.anos[k] < 5 * 60000) return;
+    try {
+      const [r, c] = await Promise.all([
+        _supaClient.rpc('autot_importados', { p_ini: ini, p_fim: fim }),
+        _supaClient.from('agencias_bancarias').select('id,empresa_eid,banco_nome,doc_visao_geral_comprovantes_nome,doc_visao_geral_fluxo_nome').range(0, 4999)
+      ]);
+      if (r.error) throw r.error; if (c.error) throw c.error;
+      [...IMP.linhas.keys()].forEach(x => { const mes = x.split('|')[2] + '-01'; if (mes >= ini && mes < fim) IMP.linhas.delete(x); });
+      (r.data || []).forEach(l => { const id = l.tipo + '|' + l.eid + '|' + l.mes; if (!IMP.linhas.has(id)) IMP.linhas.set(id, []); IMP.linhas.get(id).push(l); });
+      IMP.contas = c.data || []; IMP.anos[k] = Date.now();
+    } catch (e) { console.warn('Automação Total: não li o que já foi importado', e); }
+  }
+  function aplicacaoImportada(eid, nome, mes) {
+    if (typeof getMenuFinalizado === 'function' && (getMenuFinalizado('ganhos', eid) || '') >= mes) return true;
+    if (!IMP.ganhos.has(eid)) IMP.ganhos.set(eid, Object.values((typeof getGanhos === 'function' && getGanhos(eid)) || {}));
+    const k = mes.slice(5) + '/' + mes.slice(0, 4);
+    return IMP.ganhos.get(eid).some(a => a && norm(a.nome) === norm(nome) && a.dados && a.dados[k] && Object.keys(a.dados[k]).some(c => c !== 'saldoAnt' && c !== 'aliq'));
+  }
+  function itemImportado(tipo, eid, item, mes) {
+    if (tipo === 'aplic') return aplicacaoImportada(eid, item.nome, mes);
+    const n = norm(item.nome), t = tipo === 'pag' && n.includes('salario') ? 'sal' : tipo;
+    let v = IMP.linhas.get(t + '|' + eid + '|' + mes) || [];
+    if (tipo === 'fluxo') {
+      const pag = /pagamento|despesa|depesa/.test(n), rec = /recebimento|recebivei/.test(n);
+      if (pag && !rec) v = v.filter(r => r.saidas); else if (rec && !pag) v = v.filter(r => r.entradas);
+    }
+    const minhas = IMP.contas.filter(c => String(c.empresa_eid) === eid);
+    const campo = tipo === 'fluxo' ? 'doc_visao_geral_fluxo_nome' : 'doc_visao_geral_comprovantes_nome';
+    let ids = minhas.filter(c => c[campo] === item.nome).map(c => String(c.id));
+    if (ids.length) return v.some(r => ids.includes(String(r.conta)));
+    const banco = bancoDe(n);
+    if (!banco) return v.length > 0;
+    ids = minhas.filter(c => bancoDe(c.banco_nome) === banco).map(c => String(c.id));
+    return v.some(r => r.conta == null || ids.includes(String(r.conta)));
+  }
+  // devolve null quando a linha não é conferida assim (segue a anotação dos robôs / marcação à mão)
+  function situacaoReal(linha, eid, mes, x) {
+    const tipo = IMPORTADAS[linha.id], pastas = linha.id === 'pastas';
+    if (!pastas && !tipo) return null;
+    eid = String(eid);
+    const emp = S.empsRaw().find(e => String(e.eid) === eid);
+    let itens = itensDoMes(S.chk(eid), 'documentos', emp ? emp.eid : eid, mes);
+    if (tipo) { itens = itens.filter(i => linha.filtro.length && bate(i.nome, linha.filtro)); if (!itens.length) return null; }
+    else if (!itens.length) return { st: 'fora', msg: 'Sem documentos pedidos na Visão geral' };
+    const fora = pastas ? ['na'] : ['na', 'sm'];
+    const pedidos = itens.filter(i => !fora.includes((i.meses || {})[mes]));
+    const falta = pedidos.filter(i => pastas ? !['ok', 'sm'].includes((i.meses || {})[mes]) : !itemImportado(tipo, eid, i, mes)).map(i => i.nome);
+    const feitos = pedidos.length - falta.length, verbo = pastas ? 'Chegaram ' : 'Importados ';
+    const conta = verbo + feitos + ' de ' + pedidos.length;
+    if (!falta.length) return { st: 'ok', conta, msg: pedidos.length ? conta : 'Nada a ' + (pastas ? 'receber' : 'importar') + ' no mês (N/A' + (pastas ? '' : ' ou S/M') + ')' };
     const msg = conta + '\nFalta: ' + falta.join('; ');
-    const r = x && x.empresas && x.empresas[eid], manual = (r && r.st) || (x && x.manual);
-    if (manual) return { st: manual, conta, msg: 'marcado à mão\n' + msg, manual: true };
-    return { st: chegaram > 0 || (x && x.verif && x.verif[eid]) ? 'parcial' : '', conta, msg };
+    const r = x && x.empresas && x.empresas[eid], anotado = (r && r.st) || (x && x.manual);
+    if (anotado) return { st: anotado, conta, msg: (r && r.msg ? r.msg : 'marcado à mão') + '\n' + msg, manual: !(r && r.st) };
+    return { st: feitos > 0 || (x && x.verif && x.verif[eid]) ? 'parcial' : '', conta, msg };
   }
   // o botão "Verificar pastas" (de qualquer tela) anota quem foi conferida, mesmo sem nada novo
   async function verificou(mes, eids) {
@@ -268,6 +318,7 @@
     } catch (e) { console.warn('Automação Total: não anotou a verificação das pastas', e); }
   }
   function atualizar() {
+    IMP.ganhos.clear();
     if (typeof document !== 'undefined' && document.getElementById('atModal') && AT.cfg) desenhar();
     if (typeof _atotRecarregar === 'function') _atotRecarregar();
   }
@@ -278,12 +329,12 @@
     const x = AT.run[mes].linhas[linha.id];
     if (empSel()) return situacaoDaEmpresa(linha, mes, x, empSel());
     if (x && x.manual) return { st: x.manual, manual: true };
-    if (linha.id === 'pastas') {
-      const v = aplicaveis(linha, mes).map(e => pastasDaEmpresa(String(e.eid), mes, x).st).filter(st => st !== 'fora');
+    if (linha.id === 'pastas' || IMPORTADAS[linha.id]) {
+      const v = aplicaveis(linha, mes).map(e => { const p = situacaoReal(linha, e.eid, mes, x); if (p) return p.st; const r = x && x.empresas && x.empresas[String(e.eid)]; return (r && r.st) || ''; }).filter(st => st !== 'fora');
       if (!v.length) return { st: '' };
       const falhas = v.filter(st => st === 'falha').length;
       if (falhas) return { st: 'falha', falhas };
-      return { st: v.every(st => st === 'ok') ? 'ok' : v.some(st => st) ? 'parcial' : '' };
+      return { st: v.every(st => st === 'ok' || st === 'pulada') ? 'ok' : v.some(st => st) ? 'parcial' : '' };
     }
     if (linha.id === 'nibo' && AT.nibo[mes]) {
       const v = niboEmpresas(mes);
@@ -301,7 +352,8 @@
     return { st: aplicaveis(linha, mes).every(e => feitas.has(String(e.eid))) ? 'ok' : 'parcial' };
   }
   function situacaoDaEmpresa(linha, mes, x, eid) {
-    if (linha.id === 'pastas') { const p = pastasDaEmpresa(eid, mes, x); return { st: p.st, manual: p.manual }; }
+    const real = situacaoReal(linha, eid, mes, x);
+    if (real) return { st: real.st, manual: real.manual };
     if (linha.id === 'nibo' && AT.nibo[mes]) {
       const y = niboEmpresas(mes).find(r => r.eid === eid), mapa = { falha: 'falha', ok: 'ok', nada: 'parcial', parte: 'parcial' };
       if (y && mapa[y.st]) return { st: mapa[y.st] };
@@ -531,7 +583,7 @@
     Object.keys(res).forEach(x => ids.add(x));
     const geral = (AT.run[mes].linhas[id] || {}).manual; // ✓ dado à mão para todas vale para quem não tem anotação própria
     const rows = [...ids].map(eid => {
-      const r = id === 'pastas' ? pastasDaEmpresa(eid, mes, AT.run[mes].linhas[id]) : res[eid] || (geral ? { st: geral, msg: 'marcado à mão para todas as empresas' } : { st: '' });
+      const r = situacaoReal(l, eid, mes, AT.run[mes].linhas[id]) || res[eid] || (geral ? { st: geral, msg: 'marcado à mão para todas as empresas' } : { st: '' });
       return { eid, r, g: r.st === 'falha' ? (r.tipo || 'falha') : r.st };
     }).filter(x => x.g !== 'fora')
       .filter(x => !empSel() || String(x.eid) === empSel())
@@ -785,6 +837,7 @@
           Object.entries(emps).forEach(([e, v]) => { x.empresas[e] = Object.assign({ marcado: true, em }, v); });
         });
       }
+      IMP.anos = {}; IMP.ganhos.clear();
       if (typeof document !== 'undefined' && document.getElementById('atModal') && AT.cfg) desenhar();
       if (typeof _atotRecarregar === 'function') _atotRecarregar();
     } catch (e) { console.warn('anotar ' + id, e); toast('A importação rodou, mas não consegui anotar na Automação Total: ' + (e.message || e), 'err'); }
@@ -797,6 +850,8 @@
     const m = await lerChaves([KCFG, kRun(mes), kNibo(mes)]);
     AT.cfg = (m[KCFG] && m[KCFG].cadeias) ? m[KCFG] : PADRAO();
     AT.run[mes] = m[kRun(mes)] || { linhas: {} }; AT.nibo[mes] = m[kNibo(mes)] || null;
+    const [a, n] = mes.split('-').map(Number);
+    await carregarImportados(mes + '-01', n === 12 ? (a + 1) + '-01-01' : a + '-' + String(n + 1).padStart(2, '0') + '-01');
     const ls = linhas().filter(l => l.meses.includes(+mes.slice(5)));
     const vale = new Map(ls.map(l => [l.id, new Set(aplicaveis(l, mes).map(e => String(e.eid)))]));
     const nibo = AT.nibo[mes] ? new Map(niboEmpresas(mes).map(r => [r.eid, r.st])) : null;
@@ -810,8 +865,8 @@
         if (r && r.st === 'pulada') return;
         if (l.id === 'imp_folha' && fm.fopag === 'na') return;
         if (l.id === 'imp_livros' && fm.fiscal === 'na') return;
-        if (l.id === 'pastas') {
-          const p = pastasDaEmpresa(eid, mes, x);
+        const p = situacaoReal(l, eid, mes, x);
+        if (p) {
           if (p.st === 'fora') return;
           total++;
           if (p.st === 'ok') feitas++; else faltam.push(l.nome + (p.conta ? ' (' + p.conta.toLowerCase() + ')' : ''));
@@ -943,7 +998,7 @@
     try {
       if (a === 'fechar') { fechar(); if (typeof _atotRecarregar === 'function') _atotRecarregar(); }
       else if (a === 'ano') { AT.ano += +n; await carregar(); desenhar(); }
-      else if (a === 'atualizar') { await carregar(); desenhar(); await marcarTarefas(); desenhar(); toast('Atualizado ✓', 'ok'); }
+      else if (a === 'atualizar') { IMP.anos = {}; await carregar(); desenhar(); await marcarTarefas(); desenhar(); toast('Atualizado ✓', 'ok'); }
       else if (a === 'pdf') pdfPainel();
       else if (a === 'porEmpresa') porEmpresa();
       else if (a === 'processar') {
