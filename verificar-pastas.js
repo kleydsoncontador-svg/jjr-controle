@@ -1,5 +1,6 @@
 // Verificar pastas (03/12/2026): confere nas pastas da rede se os itens de "Documentação Recebida" chegaram e marca o ✓.
-// Só LEITURA nas pastas. Só marca caixinha VAZIA (nunca desmarca nem mexe em N/A, S/M ou Modelo Errado) e só depois de confirmar na tela.
+// Só LEITURA nas pastas. Só marca caixinha VAZIA (nunca desmarca nem mexe em N/A, S/M ou Modelo Errado), e marca sozinho (pedido do dono 10/12/2026).
+// Chamada pela automação ({quieto:true}): sem cartão nem aviso. Pelo botão: cartão de andamento que some no fim, com um aviso curto.
 (function(){
   const PASTAS={raizClientes:'X:\\03 - CONTABIL\\CLIENTES', raizMister:'X:\\03 - CONTABIL\\Extratos Mister Contador'};
   const IGNORAR=/exercicios anteriores|nao utilizaveis|^@|zips|copias/;
@@ -91,18 +92,19 @@
   function cartao(){
     const c=document.createElement('div');
     c.style.cssText='position:fixed;right:16px;bottom:16px;z-index:99999;background:var(--white);color:var(--ink);border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.35);padding:10px 14px;width:320px;font-size:12.5px';
-    c.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b data-t>📁 Verificando pastas…</b><button class="btn bo bsm" data-min title="Minimizar">—</button></div><div data-corpo><div data-prog style="margin-top:6px"></div><button class="btn bp bsm" data-ver style="display:none;margin-top:8px">Ver resultado</button></div>';
+    c.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b data-t>📁 Verificando pastas…</b><button class="btn bo bsm" data-min title="Minimizar">—</button></div><div data-corpo><div data-prog style="margin-top:6px"></div></div>';
     const corpo=c.querySelector('[data-corpo]'), b=c.querySelector('[data-min]');
     b.onclick=()=>{ const abrir=corpo.style.display==='none'; corpo.style.display=abrir?'':'none'; b.textContent=abrir?'—':'▢'; c.style.width=abrir?'320px':'auto'; };
     document.body.appendChild(c); return c;
   }
-  async function verificar(eidUnico){
-    if(rodando){ toast('A verificação já está rodando (cartão no canto da tela).','err'); return; }
+  async function verificar(eidUnico,opts){
+    const quieto=!!(opts&&opts.quieto);
+    if(rodando){ if(!quieto) toast('A verificação já está rodando (cartão no canto da tela).','err'); return; }
     if(!window.showDirectoryPicker){ toast('Este navegador não permite ler pastas. Use o Chrome ou o Edge.','err'); return; }
     const clientes=await pasta('raizClientes'); if(!clientes) return;
     const mister=await pasta('raizMister'); if(!mister) return;
     rodando=true;
-    const card=cartao(), prog=card.querySelector('[data-prog]');
+    const card=quieto?null:cartao(), prog=card&&card.querySelector('[data-prog]');
     try{
       const doMister=await listar(mister,[],1,[]);
       const dirs={}; for await (const e of clientes.values()){ const m=e.kind==='directory'&&e.name.match(/(\d+)\s*$/); if(m) dirs[Number(m[1])]=e; }
@@ -110,10 +112,10 @@
       if(error) throw error;
       const fech=String(S.fechAtual()||''); // obedece o "Fechamento atual" do topo da tela (pedido do dono 03/12/2026)
       const emps=S.emps().filter(e=>eidUnico?String(e.eid)===String(eidUnico):(e.status!=='inativo'));
-      const achados=[], faltas=[], conferidas=[];
+      const achados=[], conferidas=[];
       for(let i=0;i<emps.length;i++){
         const emp=emps[i], chk=S.chk(String(emp.eid)), itens=chk.documentos||[];
-        prog.textContent=(i+1)+' de '+emps.length+' — '+emp.nome;
+        if(prog) prog.textContent=(i+1)+' de '+emps.length+' — '+emp.nome;
         const meses=S.meses().filter(m=>m===fech);
         const pend=itens.filter(it=>!it.fimAPartir&&meses.some(m=>!(it.meses||{})[m]));
         if(!pend.length) continue;
@@ -121,40 +123,28 @@
         const doCliente=dirs[Number(emp.eid)]?await listar(dirs[Number(emp.eid)],[],1,[]):[];
         pend.forEach(it=>{
           const r=candidatos(it,emp,(contas||[]).filter(c=>String(c.empresa_eid)===String(emp.eid)),itens,doCliente,doMister);
-          if(r.motivo){ faltas.push({emp,item:it.nome,motivo:r.motivo}); return; }
+          if(r.motivo) return; // não dá para conferir com segurança: fica para marcar à mão
           meses.forEach(m=>{ if((it.meses||{})[m]) return; const f=r.arquivos.find(a=>mesDoArquivo(a)===m); if(f) achados.push({emp,item:it.nome,info:it.info||'',mes:m,arq:(f.onde?'[Mister] ':f.pastas.join(' / ')+' / ')+f.nome}); });
         });
       }
       if(window.AutomacaoTotal) AutomacaoTotal.verificou(fech,conferidas); // a Automação Total passa a mostrar "processada"
-      card.querySelector('[data-t]').textContent='📁 Verificação concluída ✓ ('+brm(fech)+')';
-      prog.textContent=achados.length+' caixinha(s) para marcar';
-      const ver=card.querySelector('[data-ver]'); ver.style.display='';
-      ver.onclick=()=>{ card.remove(); rodando=false; mostrar(janela(''),achados,faltas); };
-    }catch(e){ console.error(e); card.remove(); rodando=false; alert('Erro ao verificar as pastas: '+(e.message||e)); }
-  }
-  function janela(html){
-    const ov=document.createElement('div');
-    ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100000;display:flex;align-items:center;justify-content:center';
-    ov.innerHTML='<div style="background:var(--white);color:var(--ink);border-radius:10px;padding:18px;width:min(1100px,94vw);max-height:88vh;overflow:auto;font-size:13px">'+html+'</div>';
-    document.body.appendChild(ov); return ov;
+      const n=marcar(achados);
+      if(!quieto) toast(n?'📁 '+n+' caixinha(s) marcada(s) ✓ ('+brm(fech)+')':'📁 Pastas conferidas: nada novo para marcar ('+brm(fech)+')','ok');
+    }catch(e){ console.error(e); toast('Erro ao verificar as pastas: '+(e.message||e),'err'); }
+    finally{ if(card) card.remove(); rodando=false; }
   }
   const brm=m=>m.slice(5)+'/'+m.slice(0,4);
-  function mostrar(ov,achados,faltas){
-    const td='padding:3px 8px;border-bottom:1px solid var(--border);vertical-align:top';
-    ov.firstChild.innerHTML='<div style="font-size:1.05rem;font-weight:700;margin-bottom:6px">📁 Verificar pastas — '+achados.length+' caixinha(s) para marcar</div>'
-      +(achados.length?'<div style="margin-bottom:6px;color:var(--slate)">Desmarque o que não quiser. Nada é gravado antes de clicar em Marcar.</div><table style="width:100%;border-collapse:collapse"><tbody>'+achados.map((a,i)=>'<tr><td style="'+td+'"><input type="checkbox" checked data-i="'+i+'"></td><td style="'+td+'">'+esc(a.emp.nome)+'</td><td style="'+td+'">'+esc(a.item)+'</td><td style="'+td+'">'+brm(a.mes)+'</td><td style="'+td+';font-size:11px;color:var(--slate)">'+esc(a.arq)+'</td></tr>').join('')+'</tbody></table>':'<div>Nenhum arquivo novo encontrado.</div>')
-      +(faltas.length?'<details style="margin-top:10px"><summary>Não deu para conferir ('+faltas.length+' item(ns)) — marque à mão</summary>'+faltas.map(f=>'<div style="font-size:12px">'+esc(f.emp.nome)+' — '+esc(f.item)+': '+esc(f.motivo)+'</div>').join('')+'</details>':'')
-      +'<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn bo" data-a="x">Fechar</button>'+(achados.length?'<button class="btn bp" data-a="ok">✔ Marcar</button>':'')+'</div>';
-    ov.querySelector('[data-a=x]').onclick=()=>ov.remove();
-    const ok=ov.querySelector('[data-a=ok]'); if(!ok) return;
-    ok.onclick=()=>{
-      const sel=[...ov.querySelectorAll('input[data-i]:checked')].map(c=>achados[+c.dataset.i]);
-      const porEmp={}; sel.forEach(a=>(porEmp[a.emp.eid]=porEmp[a.emp.eid]||[]).push(a));
-      let n=0;
-      Object.keys(porEmp).forEach(eid=>{ const chk=S.chk(String(eid)); porEmp[eid].forEach(a=>{ const it=(chk.documentos||[]).find(x=>x.nome===a.item&&(x.info||'')===a.info); if(!it) return; it.meses=it.meses||{}; if(!it.meses[a.mes]){ it.meses[a.mes]='ok'; n++; } }); S.saveChk(String(eid),chk); });
-      ov.remove(); toast(n+' caixinha(s) marcada(s) ✓','ok'); refreshCurrentPage();
-      if(window.AutomacaoTotal) AutomacaoTotal.atualizar();
-    };
+  // marca só caixinha vazia, relendo a lista da empresa na hora de gravar
+  function marcar(achados){
+    const porEmp={}; achados.forEach(a=>(porEmp[a.emp.eid]=porEmp[a.emp.eid]||[]).push(a));
+    let n=0;
+    Object.keys(porEmp).forEach(eid=>{
+      const chk=S.chk(String(eid)), antes=n;
+      porEmp[eid].forEach(a=>{ const it=(chk.documentos||[]).find(x=>x.nome===a.item&&(x.info||'')===a.info); if(!it) return; it.meses=it.meses||{}; if(!it.meses[a.mes]){ it.meses[a.mes]='ok'; n++; } });
+      if(n>antes) S.saveChk(String(eid),chk);
+    });
+    if(n){ refreshCurrentPage(); if(window.AutomacaoTotal) AutomacaoTotal.atualizar(); }
+    return n;
   }
   window.VerificarPastas={verificar,_listar:listar,_pasta:pasta,_candidatos:candidatos,_mesDe:mesDe,_mesDoArquivo:mesDoArquivo};
 })();

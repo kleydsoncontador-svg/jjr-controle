@@ -756,6 +756,7 @@
 
   // ───────── Importar extratos: roda no próprio site (pedido do dono 10/12/2026) ─────────
   let rodandoExtratos = false;
+  const quieto = n => { if (typeof _autoQuieto === 'function') _autoQuieto(n); }; // sem janelas de alerta enquanto processa
   function extratosAqui() {
     const l = acharLinha('extratos'), f = fechAtual();
     const w = janela('▶ ' + l.nome, '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px"><label>De <input type="month" class="fi" data-de value="' + f + '"></label><label>até <input type="month" class="fi" data-ate value="' + f + '"></label>'
@@ -773,6 +774,7 @@
     if (rodandoExtratos) { toast('A importação de extratos já está em andamento.', 'err'); return; }
     if (!_podeImportarEmLote(currentUser)) { toast('Importação em lote é restrita à equipe da Automação Total.', 'err'); return; }
     rodandoExtratos = true;
+    quieto(1);
     try {
       const l = acharLinha('extratos');
       abrirLancctbImportarExtratosLoteModal();
@@ -794,7 +796,7 @@
       if (document.getElementById('atModal')) desenhar();
       avisarFim('extratos-' + Date.now(), true, 'Importação de extratos (' + de.split('-').reverse().join('/') + (ate !== de ? ' a ' + ate.split('-').reverse().join('/') : '') + '). Veja o resultado nas caixinhas da Automação Total.');
     } catch (e) { erro(e); avisarFim('extratos-' + Date.now(), false, 'Importação de extratos parou: ' + (e.message || e)); }
-    finally { rodandoExtratos = false; }
+    finally { rodandoExtratos = false; quieto(-1); }
   }
 
   // ───────── Robôs: o botão abre os programas neste computador (link jjrnibo://, instalado 1x pelo INSTALAR_BOTAO_NIBO_NO_SITE.bat) ─────────
@@ -858,7 +860,7 @@
         } catch (err) { erro(err); return; }
       }
       w.remove(); desenhar();
-      if (window.VerificarPastas) VerificarPastas.verificar();
+      if (window.VerificarPastas) VerificarPastas.verificar(undefined, { quieto: true });
     };
   }
 
@@ -1008,7 +1010,8 @@
       pedirPermissaoAviso();
       try { await _lancctbTemAcessoPastaTransfRede(true); } catch (e) { console.warn(e); } // a permissão da pasta do TXT precisa do clique
       w.remove();
-      try { await rodarLancamentos(mes, eid, soTxt); } catch (e) { erro(e); }
+      quieto(1);
+      try { await rodarLancamentos(mes, eid, soTxt); } catch (e) { erro(e); } finally { quieto(-1); }
     };
   }
   const BOTOES_LANC = [
@@ -1144,8 +1147,9 @@
       if (paradas.length) toast('Ainda não rodam sozinhas no site: ' + paradas.join('; ') + '. Use o “Comando para o Claude”.', 'err');
       if (!ids.length) { if (!paradas.length) toast('Marque ao menos uma tarefa “no site”.', 'err'); return; }
       pedirPermissaoAviso(); w.remove();
+      quieto(1);
       try {
-        if (ids.includes('pastas') && window.VerificarPastas) await VerificarPastas.verificar(eid); // usa o Fechamento atual do topo
+        if (ids.includes('pastas') && window.VerificarPastas) await VerificarPastas.verificar(eid, { quieto: true }); // usa o Fechamento atual do topo
         if (ids.includes('imp_nf')) await nfDaEmpresa(m, eid);
         if (ids.includes('imp_folha')) await rodarDaPasta('imp_folha', m, eid);
         if (ids.includes('imp_trib')) await rodarDaPasta('imp_trib', m, eid);
@@ -1159,6 +1163,7 @@
         if (ids.includes('lanc')) await rodarLancamentos(m, eid, false);
         else if (ids.includes('txt')) await rodarLancamentos(m, eid, true);
       } catch (err) { erro(err); }
+      finally { quieto(-1); }
     };
   }
   // trocou a empresa no topo com o módulo aberto: redesenha
