@@ -53,6 +53,15 @@
       const cli=doCliente.filter(f=>f.pastas.some(p=>norm(p)==='extratos de contas correntes')&&serve(f));
       return {arquivos:mister.concat(cli)};
     }
+    // "Arquivo em TXT de Contas a Pagar (GSC)" × pasta "Lançamentos em txt\…_2026-10\Contas a Pagar.txt" (grupo GSC/LMA, 10/12/2026)
+    const tipoTxt=(n.match(/^arquivo em txt de (contas a pagar|contas a receber|lancamentos diversos|w o)(?: |$)/)||[])[1];
+    if(tipoTxt){
+      const daPasta=doCliente.filter(f=>/^lancamentos (em )?txt/.test(norm(f.pastas[0]||''))&&/\.txt$/i.test(f.nome));
+      if(!daPasta.length) return {motivo:'não achei a pasta "Lançamentos em txt" com arquivos'};
+      // nome do arquivo sem o mês da frente ("2026-10 - Lançamentos.txt" = "Lançamentos")
+      const re={'contas a pagar':/^contas a pagar /,'contas a receber':/^contas a receber /,'lancamentos diversos':/^lancamentos /,'w o':/^w o /}[tipoTxt];
+      return {arquivos:daPasta.filter(f=>re.test(norm(f.nome).replace(/^20\d\d \d\d /,'')+' '))};
+    }
     // pasta com o mesmo nome do item
     // "CT-e" = "CTe"; "Controle do Saldo Contas a Pagar" = pasta "Relação de Contas a Pagar" (Rufato, 07/12/2026)
     // também ignora o mês no fim da pasta ("…Receitas Recebidas_2026-11") e as palavras de/da/do/banco ("Fatura de Cartão de Crédito Sicoob" = "Fatura Cartão de Crédito Banco Sicoob") — Ibirité, 07/12/2026
