@@ -107,7 +107,7 @@
     falha: ['✗ falha na leitura/download', '#dc2626'], nada: ['Não chegou nada', '#d97706'], parte: ['Falta parte', '#d97706'],
     aguardando: ['O robô ainda não passou', 'var(--slate)'], semped: ['Sem pedido de documento na NIBO', 'var(--slate)'], fora: ['Não está na NIBO', 'var(--slate)'], ok: ['✓ tudo baixado', '#16a34a']
   };
-  const PED_ST = { baixado: 'baixado agora', ja: 'já estava salvo', nao_chegou: 'NÃO CHEGOU', preparando: 'a NIBO vai mandar por e-mail', falha: 'FALHOU', fiscal: 'fiscal (o robô não baixa)' };
+  const PED_ST = { baixado: 'baixado agora', ja: 'já estava salvo', nao_chegou: 'NÃO CHEGOU', preparando: 'a NIBO vai mandar por e-mail', falha: 'FALHOU', fiscal: 'fiscal (o robô não baixa)', movido: 'era de outro mês: NÃO CHEGOU o deste mês' };
   // mesmos códigos do robô (download_nibo.py: GRUPO_LMA + FATURAMENTO_E_ALUGUEL = Karater)
   const GRUPO_LMA_KARATER = ['11', '12', '13', '14', '15', '44', '101', '119', '133', '174', '202', '206', '240'];
   function pedidoInteressa(p, eid) {
@@ -130,7 +130,7 @@
       if (!docs.length) return null;
       const x = (d.empresas || {})[eid], ped = ((x && x.pedidos) || []).filter(p => pedidoInteressa(p, eid));
       const q = st => ped.filter(p => st.includes(p.st));
-      const falha = q(['falha']), falta = q(['nao_chegou']), prep = q(['preparando']), veio = q(['baixado', 'ja']);
+      const falha = q(['falha']), falta = q(['nao_chegou', 'movido']), prep = q(['preparando']), veio = q(['baixado', 'ja']);
       let st;
       if (!x) st = lista.size && !lista.has(eid) ? 'fora' : 'aguardando';
       else if (x.erro || falha.length) st = 'falha';
