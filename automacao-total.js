@@ -85,7 +85,8 @@
     const m = await lerChaves([KCFG].concat(meses.map(kRun), meses.map(kNibo)));
     AT.cfg = (m[KCFG] && m[KCFG].cadeias) ? m[KCFG] : PADRAO();
     AT.run = {}; AT.nibo = {}; meses.forEach(x => { AT.run[x] = m[kRun(x)] || { linhas: {} }; AT.nibo[x] = m[kNibo(x)] || null; });
-    await carregarImportados(AT.ano + '-01-01', (AT.ano + 1) + '-01-01');
+    // a tela abre sem esperar: as contagens do que já está no site entram quando chegam (banco lento não trava o módulo)
+    AT.importando = carregarImportados(AT.ano + '-01-01', (AT.ano + 1) + '-01-01').then(() => { if (typeof document !== 'undefined' && document.getElementById('atModal')) desenhar(); });
     await sincNibo(false);
   }
 
@@ -206,7 +207,9 @@
     comp_pag: () => importarDasPastas('comp_pag'),
     comp_rec: () => importarDasPastas('comp_rec'),
     fluxo: () => importarDasPastas('fluxo'),
-    aplic: () => importarDasPastas('aplic')
+    aplic: () => importarDasPastas('aplic'),
+    lanc: () => pedirLancamentos(false),
+    txt: () => pedirLancamentos(true)
   };
   const NO_SITE = ['pastas', 'extratos'].concat(Object.keys(TELA));
   // pastas que o navegador precisa liberar (mesmas chaves que as importações já usam)
@@ -257,20 +260,27 @@
   const BANCOS = ['itau', 'bradesco', 'brasil', 'sicoob', 'mercado pago', 'santander', 'inter', 'caixa economica', 'banrisul', 'nubank', 'c6', 'sicredi', 'safra'];
   const bancoDe = n => BANCOS.find(b => new RegExp('(^|[^a-z0-9])' + b + '($|[^a-z0-9])').test(norm(n))) || '';
   const IMP = { linhas: new Map(), contas: [], anos: {}, ganhos: new Map() };
-  // lê do banco o que foi importado no período (uma consulta só, guardada por 5 minutos)
+  // lê do banco o que foi importado no período, UM MÊS POR CONSULTA (o ano inteiro de uma vez estourava o limite de 8 s do banco)
   async function carregarImportados(ini, fim) {
-    const k = ini + '|' + fim; IMP.ganhos.clear();
-    if (IMP.anos[k] && Date.now() - IMP.anos[k] < 5 * 60000) return;
-    try {
-      const [r, c, lc] = await Promise.all([
-        _supaClient.rpc('autot_importados', { p_ini: ini, p_fim: fim }),
-        _supaClient.from('agencias_bancarias').select('id,empresa_eid,banco_nome,doc_visao_geral_comprovantes_nome,doc_visao_geral_fluxo_nome').range(0, 4999),
-        _supaClient.rpc('autot_lancamentos', { p_ini: ini, p_fim: fim })
-      ]);
-      if (r.error) throw r.error; if (c.error) throw c.error; if (lc.error) console.warn('Automação Total: sem a contagem de lançamentos', lc.error); // não derruba o resto
-      [...IMP.linhas.keys()].forEach(x => { const mes = x.split('|')[2] + '-01'; if (mes >= ini && mes < fim) IMP.linhas.delete(x); });
+    IMP.ganhos.clear();
+    const meses = [];
+    for (let m = ini.slice(0, 7); m + '-01' < fim; ) { meses.push(m); const [a, n] = m.split('-').map(Number); m = n === 12 ? (a + 1) + '-01' : a + '-' + String(n + 1).padStart(2, '0'); }
+    const faltam = meses.filter(m => !(IMP.anos[m] && Date.now() - IMP.anos[m] < 5 * 60000));
+    if (!faltam.length) return;
+    const umMes = async mes => {
+      const [a, n] = mes.split('-').map(Number), p = { p_ini: mes + '-01', p_fim: n === 12 ? (a + 1) + '-01-01' : a + '-' + String(n + 1).padStart(2, '0') + '-01' };
+      const [r, lc] = await Promise.all([_supaClient.rpc('autot_importados', p), _supaClient.rpc('autot_lancamentos', p)]);
+      if (r.error) throw r.error;
+      [...IMP.linhas.keys()].forEach(x => { if (x.split('|')[2] === mes) IMP.linhas.delete(x); });
       (r.data || []).concat(lc.data || []).forEach(l => { const id = l.tipo + '|' + l.eid + '|' + l.mes; if (!IMP.linhas.has(id)) IMP.linhas.set(id, []); IMP.linhas.get(id).push(l); });
-      IMP.contas = c.data || []; IMP.anos[k] = Date.now();
+      if (lc.error) console.warn('Automação Total: sem a contagem de lançamentos de ' + mes, lc.error); else IMP.anos[mes] = Date.now();
+    };
+    try {
+      const c = await _supaClient.from('agencias_bancarias').select('id,empresa_eid,banco_nome,doc_visao_geral_comprovantes_nome,doc_visao_geral_fluxo_nome').range(0, 4999);
+      if (c.error) throw c.error;
+      IMP.contas = c.data || [];
+      const fila = faltam.slice();
+      await Promise.all([1, 2, 3].map(async () => { while (fila.length) { const m = fila.shift(); try { await umMes(m); } catch (e) { console.warn('Automação Total: não li o que já foi importado em ' + m, e); } } }));
     } catch (e) { console.warn('Automação Total: não li o que já foi importado', e); }
   }
   function aplicacaoImportada(eid, nome, mes) {
@@ -400,7 +410,7 @@
     AT.ano = +fechAtual().slice(0, 4);
     vigiarEmpresaDoTopo();
     overlay().innerHTML = '<div style="padding:40px">Carregando Automação Total…</div>';
-    try { await carregar(); desenhar(); await marcarTarefas(); desenhar(); }
+    try { await carregar(); desenhar(); await AT.importando; await marcarTarefas(); if (document.getElementById('atModal')) desenhar(); }
     catch (e) { console.error(e); overlay().innerHTML = '<div style="padding:40px"><button class="btn bo" data-a="fechar">‹ Voltar</button><p>Não consegui carregar: ' + E(e.message || e) + '</p></div>'; }
   }
   const b = (a, txt, extra, cls) => '<button class="btn ' + (cls || 'bo bsm') + '" data-a="' + a + '" ' + (extra || '') + '>' + txt + '</button>';
@@ -982,6 +992,73 @@
     };
   }
 
+  // ───────── Lançamentos e TXT pelo próprio site (pedido do dono 10/12/2026: "processar sozinho") ─────────
+  // Roda os mesmos botões do Registro Contábil, na ordem, conta por conta. TXT só quando não falta nenhum lançamento.
+  function pedirLancamentos(soTxt) {
+    const eid = empSel(), id = soTxt ? 'txt' : 'lanc';
+    if (!eid) { toast('Escolha a empresa no campo “Empresa” lá no topo e clique de novo.', 'err'); return; }
+    const w = janela('▶ ' + acharLinha(id).nome, '<label>Mês <input type="month" class="fi" data-mes value="' + fechAtual() + '"></label>'
+      + '<div style="margin:8px 0;color:var(--slate)">Só a empresa <b>' + E(eid + ' - ' + nomeEmp(eid)) + '</b>. ' + (soTxt ? 'Gera o TXT das contas se não faltar nenhum lançamento.' : 'Roda os botões de Processar do Registro Contábil e, se não faltar nada, gera o TXT.') + '</div>'
+      + b('lanc1', '▶ ' + (soTxt ? 'Gerar TXT' : 'Processar'), '', 'bp'));
+    w.querySelector('[data-corpo]').onclick = async ev => {
+      if (!ev.target.closest('[data-a="lanc1"]')) return;
+      const mes = w.querySelector('[data-mes]').value;
+      if (!mes) { toast('Escolha o mês.', 'err'); return; }
+      pedirPermissaoAviso();
+      try { await _lancctbTemAcessoPastaTransfRede(true); } catch (e) { console.warn(e); } // a permissão da pasta do TXT precisa do clique
+      w.remove();
+      try { await rodarLancamentos(mes, eid, soTxt); } catch (e) { erro(e); }
+    };
+  }
+  const BOTOES_LANC = [
+    ['lancctbTransfBtn', async () => { await _lancctbProcessarTransferencias(); _lancctbEtapaMarcar('transf'); }],
+    ['lancctbProcessarFluxoBtn', () => _lancctbRodarBotao('_lancctbProcessarFluxo', [])],
+    ['lancctbProcessarComprovBtn', () => _lancctbRodarBotao('_lancctbProcessarFonteRegistro', ['comprovantes_pagamento'])],
+    // empresa que tem o botão "só Regras" usa ele (não amarra em comprovante nem nota)
+    ['lancctbProcessarComprovRecebBtn', () => _lancctbRodarBotao('_lancctbProcessarFonteRegistro', [document.getElementById('lancctbProcessarRecebSoRegrasBtn') ? 'recebimentos_so_regras' : 'comprovantes_recebimento'])],
+    ['lancctbProcessarFopagBtn', () => _lancctbRodarBotao('_lancctbProcessarFopag', [])],
+    ['lancctbProcessarTributosBtn', () => _lancctbRodarBotao('_lancctbProcessarTributos', [])]
+  ];
+  async function extratoDoMes(eid, de, ate) {
+    const r = await _lancctbFetchTudo(() => _supaClient.from('lancamentos_extrato').select('id,conta_bancaria_id,status_conciliacao').eq('empresa_eid', eid).gte('data_pagamento', de).lte('data_pagamento', ate).order('id'));
+    if (r.error) throw r.error;
+    return r.data || [];
+  }
+  async function rodarLancamentos(mes, eid, soTxt) {
+    const [a, n] = mes.split('-').map(Number), de = mes + '-01', ate = mes + '-' + String(new Date(a, n, 0).getDate()).padStart(2, '0');
+    const antes = await extratoDoMes(eid, de, ate), contas = [...new Set(antes.map(x => String(x.conta_bancaria_id)))];
+    if (!contas.length) { toast('Não há extrato de ' + mmaa(mes) + ' importado nesta empresa.', 'err'); return; }
+    fechar();
+    goPage('lancctb'); abrirLancctbEmpresa(eid);
+    _lancctbAbaAtiva = 'registro'; _lancctbRegistroMes = mes; _lancctbRegistroDataDe = de; _lancctbRegistroDataAte = ate;
+    const abrirConta = async c => { _lancctbRegistroTodas = false; _lancctbExtratoContaSel = c; await renderLancctbRegistroContabil(); };
+    await abrirConta(contas[0]);
+    const emp = S.emps().find(e => String(e.eid) === eid) || {}, semFolha = ((emp.fechMes || {})[mes] || {}).fopag === 'na';
+    if (!soTxt) {
+      for (const [botao, rodar] of BOTOES_LANC) {
+        if (botao === 'lancctbProcessarFopagBtn' && semFolha) continue;
+        for (const c of contas) {
+          if (String(_lancctbEidAtual) !== eid) { toast('Parei: a empresa aberta foi trocada.', 'err'); return; }
+          await abrirConta(c);
+          if (!document.getElementById(botao)) continue;       // botão que não existe nesta conta (ex.: sem Fluxo)
+          await rodar();
+          if (botao === 'lancctbTransfBtn') break;             // a transferência já olha todas as contas
+        }
+      }
+    }
+    const depois = await extratoDoMes(eid, de, ate), falta = depois.filter(x => x.status_conciliacao === 'pendente').length;
+    const total = depois.filter(x => ['pendente', 'conciliado'].includes(x.status_conciliacao)).length;
+    if (!soTxt) await anotar('lanc', { [mes]: { [eid]: { st: falta ? 'parcial' : 'ok', msg: falta ? 'Faltam ' + falta + ' de ' + total + ' lançamentos' : 'Todos os ' + total + ' classificados' } } });
+    await abrirConta(contas[0]);
+    if (falta) { toast('Faltam ' + falta + ' lançamento(s) para classificar em ' + mmaa(mes) + '. Crie a Regra; o TXT não foi gerado.', 'err'); return; }
+    let gerados = 0;
+    const original = window.toast;
+    window.toast = (msg, tipo) => { if (/^TXT gerado/.test(String(msg))) gerados++; return original(msg, tipo); };
+    try { for (const c of contas) { await abrirConta(c); await exportarLancctbRegistroContabilTxt(); } }
+    finally { window.toast = original; }
+    if (gerados) await anotar('txt', { [mes]: { [eid]: { st: gerados === contas.length ? 'ok' : 'falha', msg: gerados + ' de ' + contas.length + ' TXT gerado(s)' } } });
+  }
+
   // ───────── Processar por empresa: a escolhida no topo ─────────
   // todos os processos aparecem, cada tarefa com a sua caixinha (pedido do dono 10/12/2026: "faltou os demais processos")
   const comoRoda = id => ROBOS[id] ? 'robo' : NO_SITE.includes(id) ? 'site' : 'claude';
@@ -1077,6 +1154,9 @@
         // depois do extrato: comprovantes (sozinhos), fluxo e aplicações (conferindo arquivo por arquivo)
         const dasPastas = ids.filter(x => window.AutoImportar && AutoImportar.TIPOS[x]);
         if (dasPastas.length) await AutoImportar.rodar(dasPastas, eid, m, pedidosDe(dasPastas, eid, m));
+        // por último, com tudo importado: classificar e, se zerar, gerar o TXT
+        if (ids.includes('lanc')) await rodarLancamentos(m, eid, false);
+        else if (ids.includes('txt')) await rodarLancamentos(m, eid, true);
       } catch (err) { erro(err); }
     };
   }
@@ -1097,7 +1177,7 @@
     try {
       if (a === 'fechar') { fechar(); if (typeof _atotRecarregar === 'function') _atotRecarregar(); }
       else if (a === 'ano') { AT.ano += +n; await carregar(); desenhar(); }
-      else if (a === 'atualizar') { IMP.anos = {}; await carregar(); desenhar(); await marcarTarefas(); desenhar(); toast('Atualizado ✓', 'ok'); }
+      else if (a === 'atualizar') { IMP.anos = {}; await carregar(); desenhar(); await AT.importando; await marcarTarefas(); if (document.getElementById('atModal')) desenhar(); toast('Atualizado ✓', 'ok'); }
       else if (a === 'pdf') pdfPainel();
       else if (a === 'porEmpresa') porEmpresa();
       else if (a === 'processar') {
