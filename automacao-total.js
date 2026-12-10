@@ -117,6 +117,9 @@
     if (marcadas) toast(marcadas + ' tarefa(s) marcada(s) ✓ na Visão geral', 'ok');
   }
 
+  // tarefas que o próprio site executa (as demais viram comando para o Claude)
+  const NO_SITE = ['pastas', 'extratos'];
+
   // ───────── situação de cada caixinha ─────────
   function situacao(linha, mes) {
     if (!linha.meses.includes(+mes.slice(5))) return { st: 'fora' };
@@ -179,14 +182,14 @@
       h += '<div style="overflow-x:auto"><table style="width:100%;min-width:1060px;table-layout:fixed;border-collapse:collapse">' + COLS + '<thead><tr><th style="' + th + ';text-align:left;padding-left:4px">Tarefa</th>' + MES3.map(m => '<th style="' + th + '">' + m + '</th>').join('') + '<th style="' + th + '"></th></tr></thead><tbody>';
       c.linhas.forEach((l, i) => {
         h += '<tr><td style="padding:5px 4px;border-bottom:1px solid var(--border);font-size:13px"><span style="color:var(--slate);margin-right:6px">' + (i + 1) + '.</span>' + E(l.nome)
-          + '<div style="font-size:10.5px;color:var(--slate);margin-left:18px">' + E([MODOS[l.modo || 'claude'], nomeTela(l.onde) ? 'em ' + nomeTela(l.onde) : '', l.filtro.length ? 'vinculada a: ' + l.filtro.join(' · ') : ''].filter(Boolean).join(' · ')) + '</div></td>';
+          + '<div style="font-size:10.5px;color:var(--slate);margin-left:18px">' + E([MODOS[NO_SITE.includes(l.id) ? 'site' : (l.modo || 'claude')], nomeTela(l.onde) ? 'em ' + nomeTela(l.onde) : '', l.filtro.length ? 'vinculada a: ' + l.filtro.join(' · ') : ''].filter(Boolean).join(' · ')) + '</div></td>';
         TODOS.forEach(n => {
           const mes = AT.ano + '-' + String(n).padStart(2, '0'), s = situacao(l, mes);
           if (s.st === 'fora') { h += '<td style="padding:5px 0;text-align:center;border-bottom:1px solid var(--border);color:var(--slate)">—</td>'; return; }
           const v = VIS[s.st];
           h += '<td style="padding:5px 0;text-align:center;border-bottom:1px solid var(--border)"><span data-a="rel" data-l="' + l.id + '" data-m="' + mes + '" title="' + E(v[3] + ' — ' + mmaa(mes) + (s.manual ? ' (marcado à mão)' : '') + (s.falhas ? ': ' + s.falhas + ' empresa(s)' : '')) + '" style="cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:6px;border:1px solid var(--border);font-weight:700;background:' + v[0] + ';color:' + v[1] + '">' + v[2] + '</span></td>';
         });
-        h += '<td style="text-align:right;white-space:nowrap;border-bottom:1px solid var(--border)">' + (l.id === 'pastas' ? b('pastasAqui', '▶ aqui', 'title="Roda agora, no próprio site, o Verificar pastas do fechamento atual"') + ' ' : b('um', '▶', 'data-l="' + l.id + '" title="Processar só esta tarefa"') + ' ') + (l.onde ? b('abrirTela', '↗', 'data-l="' + l.id + '" title="Abrir a tela onde é feita"') + ' ' : '') + b('gear', '⚙️', 'data-l="' + l.id + '" title="Nome, meses, vínculo e instrução"') + '</td></tr>';
+        h += '<td style="text-align:right;white-space:nowrap;border-bottom:1px solid var(--border)">' + (l.id === 'pastas' ? b('pastasAqui', '▶ aqui', 'title="Roda agora, no próprio site, o Verificar pastas do fechamento atual"') + ' ' : b('um', '▶', 'data-l="' + l.id + '" title="' + (NO_SITE.includes(l.id) ? 'Roda agora, no próprio site' : 'Processar só esta tarefa') + '"') + ' ') + (l.onde ? b('abrirTela', '↗', 'data-l="' + l.id + '" title="Abrir a tela onde é feita"') + ' ' : '') + b('gear', '⚙️', 'data-l="' + l.id + '" title="Nome, meses, vínculo e instrução"') + '</td></tr>';
       });
       h += '</tbody></table></div></div>';
     });
@@ -359,6 +362,48 @@
     };
   }
 
+  // ───────── Importar extratos: roda no próprio site (pedido do dono 10/12/2026) ─────────
+  let rodandoExtratos = false;
+  function extratosAqui() {
+    const l = acharLinha('extratos'), f = fechAtual();
+    const w = janela('▶ ' + l.nome, '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px"><label>De <input type="month" class="fi" data-de value="' + f + '"></label><label>até <input type="month" class="fi" data-ate value="' + f + '"></label>'
+      + '<label>Empresa <select class="fi" data-emp style="max-width:320px"><option value="">Todas as que têm conta na Visão geral</option>' + empresas(f).map(e => '<option value="' + E(e.eid) + '">' + E(e.eid + ' - ' + e.nome) + '</option>').join('') + '</select></label></div>'
+      + '<div style="color:var(--slate);margin-bottom:10px">Lê as pastas de extrato de cada conta (e Mister Contador / sem automação), importa só o que ainda não existe e anota o resultado nas caixinhas. Dá para minimizar e continuar usando o site.</div>'
+      + b('rodar', '▶ Importar agora', '', 'bp'));
+    w.querySelector('[data-corpo]').onclick = ev => {
+      const bt = ev.target.closest('[data-a="rodar"]'); if (!bt) return;
+      const de = w.querySelector('[data-de]').value, ate = w.querySelector('[data-ate]').value || de, eid = w.querySelector('[data-emp]').value;
+      if (!de || ate < de) { toast('Confira o período.', 'err'); return; }
+      w.remove(); rodarExtratos(de, ate, eid);
+    };
+  }
+  async function rodarExtratos(de, ate, eid) {
+    if (rodandoExtratos) { toast('A importação de extratos já está em andamento.', 'err'); return; }
+    if (!_podeImportarEmLote(currentUser)) { toast('Importação em lote é restrita ao Kleydson e à Claudiana.', 'err'); return; }
+    rodandoExtratos = true;
+    try {
+      const l = acharLinha('extratos');
+      abrirLancctbImportarExtratosLoteModal();
+      for (const mes of mesesEntre(de, ate)) {
+        if (!l.meses.includes(+mes.slice(5))) continue;
+        document.getElementById('lancctbImportExtratosLoteMes').value = mes;
+        const eids = new Set(eid ? [String(eid)] : aplicaveis(l, mes).map(e => String(e.eid)));
+        const res = await _lancctbRodarImportarExtratosLote({ eids });
+        if (!res) continue;
+        const em = new Date().toISOString();
+        await gravarRun(mes, r => {
+          const x = r.linhas.extratos || (r.linhas.extratos = { empresas: {} });
+          delete x.manual; x.empresas = x.empresas || {};
+          Object.entries(res).forEach(([e, v]) => { x.empresas[e] = { st: v.st, msg: v.msg, em }; });
+        });
+        if (document.getElementById('atModal')) desenhar();
+      }
+      await marcarTarefas();
+      if (document.getElementById('atModal')) desenhar();
+    } catch (e) { erro(e); }
+    finally { rodandoExtratos = false; }
+  }
+
   const fechar = () => { const ov = document.getElementById('atModal'); if (ov) ov.remove(); };
   async function clique(ev) {
     const el = ev.target.closest('[data-a]'); if (!el) return;
@@ -375,7 +420,7 @@
       else if (a === 'rec') { const f = fechados(); setFechados(f.includes(c) ? f.filter(x => x !== c) : f.concat(c)); desenhar(); }
       else if (a === 'todos') { setFechados(el.dataset.v ? [] : AT.cfg.cadeias.map(x => x.id)); desenhar(); }
       else if (a === 'gearProc') gearProc(c);
-      else if (a === 'um') processar('', l);
+      else if (a === 'um') { if (l === 'extratos') extratosAqui(); else processar('', l); }
       else if (a === 'abrirTela') { const el2 = document.getElementById(acharLinha(l).onde); if (el2) { fechar(); el2.click(); } }
       else if (a === 'novoProc') {
         const nome = (prompt('Nome do novo processo:') || '').trim(); if (!nome) return;

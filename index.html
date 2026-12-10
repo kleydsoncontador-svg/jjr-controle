@@ -1081,7 +1081,7 @@ html.dark-mode span.af-sem-txt-badge, :root[data-theme="dark"] span.af-sem-txt-b
 <script src="alugueis.js?v=7"></script>
 <script src="contab-anterior.js?v=1"></script>
 <script src="timesheet.js?v=23"></script>
-<script src="automacao-total.js?v=3"></script>
+<script src="automacao-total.js?v=4"></script>
 <script src="avaliacao-equipe.js?v=5"></script>
 <script src="aval-banco.js?v=2"></script>
 <script src="aval-banco2.js?v=1"></script>
@@ -50151,6 +50151,7 @@ async function _lancctbIgnorarConciliados(eid,padroes){
 
 async function renderLancctbExtrato(){
   const el=document.getElementById('lancctbConteudoAba');
+  if(!el) return; // chamada sem a tela aberta (importação em lote pela Automação Total)
   const eid=_lancctbEidAtual;
   if(!_supaClient){ el.innerHTML='<div style="padding:20px;color:var(--red)">Sem conexão com o Supabase.</div>'; return; }
   _lancctbCarregando(el);
@@ -51483,7 +51484,10 @@ function abrirLancctbImportarExtratosLoteModal(){
   document.getElementById('lancctbImportExtratosLoteStatus').textContent='';
   openModal('mLancctbImportExtratosLote');
 }
-async function _lancctbRodarImportarExtratosLote(){
+// opts (Automação Total, 10/12/2026): {eids:Set} limita às empresas; com opts, devolve {eid:{st,msg}}. Sem opts, comportamento de sempre.
+async function _lancctbRodarImportarExtratosLote(opts){
+  const porEmp={};
+  const anotar=(eid,ok,txt)=>{ const x=porEmp[eid]||(porEmp[eid]={st:'ok',msg:''}); if(!ok) x.st='falha'; x.msg+=(x.msg?'\n':'')+txt; };
   const mes=document.getElementById('lancctbImportExtratosLoteMes').value;
   if(!mes){ toast('Escolha a competência (mês/ano).','err'); return; }
   const statusEl=document.getElementById('lancctbImportExtratosLoteStatus');
@@ -51492,27 +51496,32 @@ async function _lancctbRodarImportarExtratosLote(){
   const rot=mes.split('-').reverse().join('/');
   // Preserva o contexto de quem estava aberto antes do lote (empresa/conta/mês do workspace),
   // pra devolver exatamente como estava ao terminar — o lote roda por trás, sem trocar de tela.
-  const eidOriginal=_lancctbEidAtual, contaOriginal=_lancctbExtratoContaSel, mesOriginal=_lancctbExtratoMes;
+  const eidOriginal=_lancctbEidAtual, contaOriginal=_lancctbExtratoContaSel, mesOriginal=_lancctbExtratoMes, agenciasOriginal=_lancctbUltimasAgencias;
+  // as 2 pastas fixas precisam da permissão do navegador; só dá para pedir logo depois do clique
+  if(opts){ for(const k of ['raizExtratosMister','raizExtratosSemAuto']){ try{ const h=await _lancctbCarregarHandleGenerico(k); if(h&&(await h.queryPermission({mode:'read'}))!=='granted') await h.requestPermission({mode:'read'}); }catch(e){ console.warn('permissão',k,e); } } }
   let contasComPasta=0, importadas=0, duplicadas=0, semArquivo=0, comErro=0;
   const detalhes=[];
-  const emps=S.emps().slice().sort((a,b)=>Number(a.eid)-Number(b.eid));
+  const emps=S.emps().filter(e=>!opts||!opts.eids||opts.eids.has(String(e.eid))).sort((a,b)=>Number(a.eid)-Number(b.eid));
   try{
     for(let i=0;i<emps.length;i++){
       const emp=emps[i];
+      let contasEmp=0;
       statusEl.textContent=`[${i+1}/${emps.length}] ${emp.nome}…`;
       let agencias=[];
       try{
-        const { data } = await _supaClient.from('agencias_bancarias').select('id,banco_nome,conta_corrente,origem_extrato').eq('empresa_eid',emp.eid).eq('ativo',true);
+        const { data, error } = await _supaClient.from('agencias_bancarias').select('id,banco_nome,conta_corrente,origem_extrato,doc_visao_geral_nome').eq('empresa_eid',emp.eid).eq('ativo',true);
+        if(error) throw error;
         agencias=data||[];
-      }catch(e){ continue; }
+      }catch(e){ anotar(emp.eid,false,'Não consegui ler as contas bancárias: '+(e.message||e)); continue; }
+      _lancctbUltimasAgencias=agencias; // é daqui que sai o vínculo conta → documento da Visão geral (✓ automático)
       for(const ag of agencias){
         let pastas=[];
         try{ pastas=await _lancctbPastasParaBuscarExtrato(emp.eid,ag.id,ag.origem_extrato); }catch(e){}
         if(!pastas.length) continue;
-        contasComPasta++;
+        contasComPasta++; contasEmp++;
         let achado=null;
         try{ for(const p of pastas){ achado=await _lancctbAcharArquivoExtratoNaPasta(p.handle,mes,{bancoNome:ag.banco_nome,contaCorrente:ag.conta_corrente},p.filtrarEmpresa?emp.nome:null); if(achado) break; } }catch(e){}
-        if(!achado){ semArquivo++; detalhes.push(window.__lancctbPastaSemPermissao?`⚠ ${emp.nome} / ${ag.banco_nome||''}: o Chrome perdeu a permissão da pasta "${window.__lancctbPastaSemPermissao}" — abra a conta, clique em "🔍 Buscar nas pastas" e permita, ou reassocie a pasta`:`— ${emp.nome} / ${ag.banco_nome||''}: sem arquivo de ${rot} nas pasta(s) associada(s)`); continue; }
+        if(!achado){ anotar(emp.eid,false,`${ag.banco_nome||''} ${ag.conta_corrente||''}: ${window.__lancctbPastaSemPermissao?'o navegador perdeu a permissão da pasta "'+window.__lancctbPastaSemPermissao+'"':'não achei o extrato de '+rot+' nas pastas'}`); semArquivo++; detalhes.push(window.__lancctbPastaSemPermissao?`⚠ ${emp.nome} / ${ag.banco_nome||''}: o Chrome perdeu a permissão da pasta "${window.__lancctbPastaSemPermissao}" — abra a conta, clique em "🔍 Buscar nas pastas" e permita, ou reassocie a pasta`:`— ${emp.nome} / ${ag.banco_nome||''}: sem arquivo de ${rot} nas pasta(s) associada(s)`); continue; }
         statusEl.textContent=`[${i+1}/${emps.length}] ${emp.nome} — lendo ${achado.name}…`;
         try{
           _lancctbEidAtual=emp.eid; _lancctbExtratoContaSel=String(ag.id); _lancctbExtratoMes=mes;
@@ -51522,24 +51531,35 @@ async function _lancctbRodarImportarExtratosLote(){
           await processarLancctbUploadExtrato(false);
           if(!_lancctbExtratoPreview.length){
             comErro++; detalhes.push(`✗ ${emp.nome} / ${ag.banco_nome||''}: ${achado.name} — não reconhecido/sem lançamentos (${document.getElementById('lancctbExtratoStatus')?.textContent||'ver'})`);
+            anotar(emp.eid,false,`${ag.banco_nome||''}: ${achado.name} não foi reconhecido ou está sem lançamentos`);
             continue;
           }
+          if(opts&&!_lancctbExtratoPreview.some(l=>String(l.data||'').startsWith(mes))){
+            comErro++; detalhes.push(`✗ ${emp.nome} / ${ag.banco_nome||''}: ${achado.name} — nenhum lançamento é de ${rot} (não importado)`);
+            anotar(emp.eid,false,`${ag.banco_nome||''}: ${achado.name} não tem lançamento de ${rot} — não importei, conferir o arquivo`);
+            continue;
+          }
+          const avisoSaldo=/⚠[^]*saldo/i.test(document.getElementById('lancctbExtratoStatus')?.textContent||'');
           window._lancctbCompetenciaArquivo=mes;
-          await confirmarLancctbImportExtrato();
+          const gravou=await confirmarLancctbImportExtrato();
           window._lancctbCompetenciaArquivo='';
+          if(gravou===false){ comErro++; detalhes.push(`✗ ${emp.nome} / ${ag.banco_nome||''}: ${achado.name} — erro ao salvar`); anotar(emp.eid,false,`${ag.banco_nome||''}: erro ao salvar ${achado.name}`); continue; }
           importadas++;
+          anotar(emp.eid,!avisoSaldo,`${ag.banco_nome||''}: ${achado.name} — ${_lancctbExtratoPreview.length} lançamento(s)${avisoSaldo?' · IMPORTADO, mas o saldo não bate: conferir':''}`);
           detalhes.push(`✓ ${emp.nome} / ${ag.banco_nome||''}: ${achado.name} (${_lancctbExtratoPreview.length} lançamento(s) lido(s))`);
-        }catch(e){ comErro++; detalhes.push(`✗ ${emp.nome} / ${ag.banco_nome||''}: erro — ${e.message}`); }
+        }catch(e){ comErro++; detalhes.push(`✗ ${emp.nome} / ${ag.banco_nome||''}: erro — ${e.message}`); anotar(emp.eid,false,`${ag.banco_nome||''}: erro — ${e.message}`); }
       }
+      if(!contasEmp) anotar(emp.eid,false,agencias.length?'Nenhuma conta com pasta de extrato associada (ver "Agência Bancária" da empresa) ou sem acesso à pasta':'Nenhuma conta bancária cadastrada');
     }
   } finally {
-    _lancctbEidAtual=eidOriginal; _lancctbExtratoContaSel=contaOriginal; _lancctbExtratoMes=mesOriginal;
+    _lancctbEidAtual=eidOriginal; _lancctbExtratoContaSel=contaOriginal; _lancctbExtratoMes=mesOriginal; _lancctbUltimasAgencias=agenciasOriginal;
     btn.disabled=false;
   }
   try{ if(contasComPasta&&window.BarraImp) BarraImp.marcar('ext'); }catch(e){}
   statusEl.textContent=`Concluído (${rot}): ${contasComPasta} conta(s) com pasta associada, ${importadas} arquivo(s) importado(s), ${semArquivo} sem arquivo pra este mês, ${comErro} com erro.\n\n`+detalhes.join('\n');
   toast(`Importação em lote de ${rot}: ${importadas} extrato(s) processado(s) de ${contasComPasta} conta(s) com pasta associada.${comErro?' '+comErro+' com erro.':''}`,comErro?'err':'ok');
   if(String(currentEid)===String(eidOriginal)&&currentPage==='empresa') renderLancctbConteudo();
+  return porEmp;
 }
 // ─── Parser determinístico do extrato mensal Itaú (por posição de coluna) ─
 // Estratégia pedida pelo usuário: IA só entra quando o site NÃO reconhece o
@@ -54304,7 +54324,7 @@ function _lancctbHashLancamento(contaId,l,ocorrencia){
 window._lancctbCompetenciaArquivo=window._lancctbCompetenciaArquivo||'';
 async function confirmarLancctbImportExtrato(){
   const selecionados=_lancctbExtratoPreview.filter(l=>l._incluir&&((l.valor_entrada||0)||(l.valor_saida||0))); // 28/10/2026: nunca grava linha de extrato sem valor de entrada nem de saída (ex.: linha só de saldo)
-  if(!selecionados.length){ toast('Nenhum lançamento selecionado','err'); return; }
+  if(!selecionados.length){ toast('Nenhum lançamento selecionado','err'); return false; }
   const contaId=_lancctbExtratoContaSel;
   const contadorOcorrencias={};
   const registros=selecionados.map(l=>{
@@ -54353,7 +54373,7 @@ async function confirmarLancctbImportExtrato(){
       if(btn) btn.disabled=false;
       if(statusEl) statusEl.textContent='';
       toast(`Erro ao salvar (parou em ${i}/${registros.length}): ${error.message}`,'err');
-      return;
+      return false;
     }
   }
   if(statusEl) statusEl.textContent='';
