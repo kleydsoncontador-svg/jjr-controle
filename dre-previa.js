@@ -5,6 +5,9 @@
      • Remessa/retorno não entra. Imobilizado não entra no resultado.
      • Revenda × uso e consumo × imobilizado: o XML não diz — vale a marcação por fornecedor (dados_app dre_forn_<eid>);
        sem marcação, o CFOP da Escrita Fiscal; sem os dois, o ramo da empresa (serviços = uso e consumo).
+     • Folha e impostos: pagamentos do banco nas contas a pagar/adiantamentos (ou lançados direto como despesa), no mês de REFERÊNCIA
+       do histórico (sem ele: mês anterior ao pagamento; adiantamento e parcelamento ficam no mês pago). Retenções de fornecedor não somam
+       (já estão no valor da nota). Parcelamentos aparecem só como informação.
      • Despesa lançada direto com o mesmo valor de uma nota sem pagamento amarrado (mês anterior, mesmo ou seguinte) conta uma vez só. */
 (function (root) {
   'use strict';
@@ -56,7 +59,7 @@
 
   function montar() {
     const D = ST.dados || {}, L = {};
-    ['venda', 'servico_prestado', 'bonificacao', 'demaisRec', 'dev_venda', 'revenda', 'consumo', 'servico_tomado', 'frete', 'demaisDesp', 'dev_compra', 'imob', 'dobro'].forEach(k => { L[k] = zeros(); });
+    ['venda', 'servico_prestado', 'bonificacao', 'demaisRec', 'dev_venda', 'revenda', 'consumo', 'servico_tomado', 'frete', 'folha', 'imposto', 'demaisDesp', 'dev_compra', 'imob', 'parcela', 'dobro'].forEach(k => { L[k] = zeros(); });
     let ultimo = 0; const marca = m => { if (m > ultimo) ultimo = m; };
     (D.notas || []).forEach(([m, cat, v]) => { if (L[cat]) { L[cat][m - 1] = R2(L[cat][m - 1] + +v); marca(m); } });
     const marcas = lerObj('dre_forn_' + ST.eid), livro = classesDoLivro(), padrao = classePadrao(), forn = {};
@@ -72,6 +75,12 @@
       c.v[m - 1] = R2(c.v[m - 1] + +v);
       const k = g === '3' ? 'demaisRec' : 'demaisDesp'; L[k][m - 1] = R2(L[k][m - 1] + +v); marca(m);
     });
+    const fi = { folha: {}, imposto: {} };
+    (D.folha_imp || []).forEach(([m, tipo, nome, v]) => {
+      if (!L[tipo]) return;
+      L[tipo][m - 1] = R2(L[tipo][m - 1] + +v); marca(m);
+      if (fi[tipo]) { const c = fi[tipo][nome] = fi[tipo][nome] || { nome: nome || 'Sem nome', v: zeros() }; c.v[m - 1] = R2(c.v[m - 1] + +v); }
+    });
     const dobro = emDobro(D);
     dobro.forEach(d => {
       const i = +String(d.data).slice(5, 7) - 1, c = contas['4'][d.classificacao];
@@ -79,10 +88,10 @@
       if (c) c.v[i] = R2(c.v[i] - d.valor);
     });
     const rec = soma(soma(soma(soma(L.venda, L.servico_prestado), L.bonificacao), L.demaisRec), L.dev_venda, -1);
-    const desp = soma(soma(soma(soma(soma(L.revenda, L.consumo), L.servico_tomado), L.frete), L.demaisDesp), L.dev_compra, -1);
+    const desp = soma(soma(soma(soma(soma(soma(soma(L.revenda, L.consumo), L.servico_tomado), L.frete), L.folha), L.imposto), L.demaisDesp), L.dev_compra, -1);
     const res = soma(rec, desp, -1);
     let ac = 0; const acum = res.map((v, i) => { ac = R2(ac + v); return i < ultimo ? ac : 0; });
-    return { L, rec, desp, res, acum, ultimo, contas, forn: Object.values(forn).sort((a, b) => b.valor - a.valor), dobro };
+    return { L, rec, desp, res, acum, ultimo, contas, fi, forn: Object.values(forn).sort((a, b) => b.valor - a.valor), dobro };
   }
 
   // linhas da tabela (a mesma lista serve para a tela e para o PDF)
@@ -99,6 +108,9 @@
     add('DESPESAS E CUSTOS', null, 'grupo');
     add('Compras para revenda', L.revenda, 'item', { forn: true }); add('Uso e consumo', L.consumo, 'item', { forn: true });
     add('Serviços tomados', L.servico_tomado); add('Fretes (CT-e)', L.frete);
+    const partes = g => Object.values(M.fi[g]).filter(c => c.v.some(x => x)).sort((a, b) => total(b.v) - total(a.v)).forEach(c => add(c.nome, c.v, 'conta'));
+    add('Folha e encargos', L.folha, 'item', { abre: 'folha' }); if (ST.abertos.folha) partes('folha');
+    add('Impostos', L.imposto, 'item', { abre: 'imposto' }); if (ST.abertos.imposto) partes('imposto');
     add('Demais despesas e custos (lançamentos)', L.demaisDesp, 'item', { abre: '4' });
     if (ST.abertos['4']) contasDe('4').forEach(c => add(c.nome, c.v, 'conta'));
     add('(−) Devoluções de compras', L.dev_compra.map(v => -v));
@@ -106,6 +118,7 @@
     add('RESULTADO DO MÊS (lucro / prejuízo)', M.res, 'resultado');
     add('Resultado acumulado', M.acum, 'acumulado', { final: M.ultimo ? M.acum[M.ultimo - 1] : 0 });
     if (total(L.imob)) add('Imobilizado comprado (não entra no resultado)', L.imob, 'info', { forn: true });
+    if (total(L.parcela)) add('Parcelamentos de impostos pagos (não entram no resultado)', L.parcela, 'info');
     if (total(L.dobro)) add('Pagamentos já contados pela nota (não somados de novo)', L.dobro, 'info');
     return r;
   }
@@ -159,7 +172,7 @@
       + (semSaida ? '<div style="margin-bottom:10px;padding:8px 12px;border-radius:6px;background:#fef3c7;color:#1f2937;font-size:12.5px">Atenção: esta empresa não guarda NF de saída no site, então as <b>vendas não aparecem</b> aqui.</div>' : '')
       + tabelaHtml(M)
       + '<div style="font-size:11.5px;color:var(--slate);margin-top:8px;line-height:1.55">É uma prévia: soma as notas fiscais do site (pela data de emissão) e o que foi lançado em contas de receita e despesa. Remessa e retorno não entram. '
-      + 'Folha e impostos pagos contra contas “a pagar” não aparecem como despesa aqui. Clique em <b>Compras para revenda</b> ou <b>Uso e consumo</b> para marcar cada fornecedor.</div>'
+      + 'Folha e impostos entram pelo que foi pago no banco e já classificado, no mês de referência (quando o histórico não diz, o mês anterior ao pagamento), por isso o último mês pode estar incompleto. Imposto retido de fornecedor não soma de novo. Clique em <b>Compras para revenda</b> ou <b>Uso e consumo</b> para marcar cada fornecedor.</div>'
       + fornecedoresHtml(M);
   }
 
@@ -203,7 +216,7 @@
       didParseCell: d => { if (d.section !== 'body') return; const t = L[d.row.index].tipo; if (t === 'grupo') { d.cell.styles.halign = 'left'; d.cell.styles.fontStyle = 'bold'; } if (t === 'subtotal' || t === 'resultado') d.cell.styles.fontStyle = 'bold'; if (t === 'resultado') d.cell.styles.fillColor = [229, 231, 235]; }
     });
     doc.setFontSize(7); doc.setTextColor(110);
-    doc.text('Prévia: notas fiscais (data de emissão) e lançamentos em contas de receita e despesa. Folha e impostos pagos contra contas "a pagar" não aparecem.', 8, doc.lastAutoTable.finalY + 5);
+    doc.text('Prévia: notas fiscais (data de emissão), lançamentos em contas de receita e despesa e, para folha e impostos, os pagamentos no mês de referência.', 8, doc.lastAutoTable.finalY + 5);
     doc.save(('Prévia da DR ' + ST.ano + ' - ' + (emp.nome || ST.eid)).replace(/[\\/:*?"<>|]/g, '') + '.pdf');
   }
 
