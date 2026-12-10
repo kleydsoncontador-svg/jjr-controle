@@ -108,6 +108,19 @@
     aguardando: ['O robô ainda não passou', 'var(--slate)'], semped: ['Sem pedido de documento na NIBO', 'var(--slate)'], fora: ['Não está na NIBO', 'var(--slate)'], ok: ['✓ tudo baixado', '#16a34a']
   };
   const PED_ST = { baixado: 'baixado agora', ja: 'já estava salvo', nao_chegou: 'NÃO CHEGOU', preparando: 'a NIBO vai mandar por e-mail', falha: 'FALHOU', fiscal: 'fiscal (o robô não baixa)' };
+  // mesmos códigos do robô (download_nibo.py: GRUPO_LMA + FATURAMENTO_E_ALUGUEL = Karater)
+  const GRUPO_LMA_KARATER = ['11', '12', '13', '14', '15', '44', '101', '119', '133', '174', '202', '206', '240'];
+  function pedidoInteressa(p, eid) {
+    const n = norm(p.nome);
+    // nota fiscal, XML e CT-e não interessam à contabilidade, em qualquer departamento (10/12/2026)
+    const nota = /^(despesas - )?(nfs?(-e)?\b|notas? (fiscais|fiscal|de (compra|servico|entrada|saida)))|\bxml\b|\bct-?e\b|conhecimento de (frete|transporte)|\bdanfe\b|cupom/.test(n);
+    if (nota && !/exceto|demais|faturamento recebido/.test(n)) return false;
+    if (!norm(p.pedido).includes('fiscal')) return true;
+    if (/aluguel|locac/.test(n)) return true;                       // aluguel: pedido de 04/12 ("trazer sempre o aluguel e o estoque")
+    if (/inventario|estoque/.test(n)) return true;
+    const receb = /faturamento recebido/.test(n) || (/faturamento|recebid|recebiment/.test(n) && !/notas?|\bnf|xml|cupom|danfe/.test(n));
+    return receb && GRUPO_LMA_KARATER.includes(String(eid));
+  }
   // situação de cada empresa ativa que tem Documentação Recebida na Visão geral (sem documentação = não é pendência)
   function niboEmpresas(mes) {
     const d = AT.nibo[mes]; if (!d) return [];
@@ -115,7 +128,7 @@
     return empresas(mes).map(e => {
       const eid = String(e.eid), docs = itensDoMes(S.chk(eid), 'documentos', e.eid, mes);
       if (!docs.length) return null;
-      const x = (d.empresas || {})[eid], ped = (x && x.pedidos) || [];
+      const x = (d.empresas || {})[eid], ped = ((x && x.pedidos) || []).filter(p => pedidoInteressa(p, eid));
       const q = st => ped.filter(p => st.includes(p.st));
       const falha = q(['falha']), falta = q(['nao_chegou']), prep = q(['preparando']), veio = q(['baixado', 'ja']);
       let st;
@@ -308,12 +321,16 @@
   }
 
   // ───────── janelas ─────────
-  function janela(titulo, corpo) {
+  function janela(titulo, corpo, cheia) {
     const w = document.createElement('div');
     w.dataset.atJanela = '1';
     w.style.cssText = 'position:fixed;top:52px;left:0;right:0;bottom:0;background:rgba(0,0,0,.55);z-index:905;display:flex;align-items:center;justify-content:center';
     w.innerHTML = '<div style="background:var(--white);color:var(--ink);border:1px solid var(--border);border-radius:10px;padding:16px;width:min(900px,94vw);max-height:calc(100vh - 80px);overflow:auto;font-size:13px">'
       + '<div style="display:flex;gap:10px;align-items:center;margin-bottom:10px"><button class="btn bo bsm" data-x>‹ Voltar</button><b style="font-size:16px">' + E(titulo) + '</b></div><div data-corpo>' + corpo + '</div></div>';
+    if (cheia) {
+      w.style.background = 'var(--white)';
+      w.firstChild.style.cssText = 'background:var(--white);color:var(--ink);padding:14px 22px;width:100%;height:100%;box-sizing:border-box;overflow:auto;font-size:13px;align-self:stretch';
+    }
     w.querySelector('[data-x]').onclick = () => w.remove();
     overlay().parentNode.appendChild(w); return w;
   }
@@ -388,25 +405,42 @@
       toast('Justificativa salva ✓', 'ok');
     } catch (e) { erro(e); }
   }
-  // janela comum aos dois relatórios: filtro por situação, justificativa, marcação à mão e PDF
+  // tela inteira comum aos dois relatórios: filtro em cada coluna, justificativa, marcação à mão e PDF
+  const TH = 'text-align:left;padding:4px 6px;position:sticky;background:var(--white);';
   function janelaRel(l, mes, resumo, grupos, cab, linhasRel) {
     const s = situacao(l, mes), just = (AT.run[mes].linhas[l.id] || {}).just || {};
     const cont = {}; linhasRel.forEach(x => cont[x.g] = (cont[x.g] || 0) + 1);
-    const tabela = '<table style="width:100%;border-collapse:collapse"><thead><tr>' + cab.concat('Justificativa').map(t => '<th style="text-align:left;padding:3px 6px">' + t + '</th>').join('') + '</tr></thead><tbody>'
-      + linhasRel.map(x => '<tr data-g="' + x.g + '" style="border-top:1px solid var(--border);vertical-align:top">' + x.cols.map(c => '<td style="padding:4px 6px">' + c + '</td>').join('') + '<td style="padding:4px 6px">' + campoJust(just, x.eid) + '</td></tr>').join('') + '</tbody></table>';
-    const w = janela(l.nome + ' — ' + mmaa(mes), '<div style="margin-bottom:6px">' + resumo + ' · situação: <b>' + VIS[s.st === 'fora' ? '' : s.st][3] + '</b></div>'
-      + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;align-items:center"><label>Mostrar <select class="fi" data-filtro><option value="">Todas (' + linhasRel.length + ')</option>'
-      + Object.keys(grupos).filter(g => cont[g]).map(g => '<option value="' + g + '">' + grupos[g] + ' (' + cont[g] + ')</option>').join('') + '</select></label><span style="flex:1"></span>' + b('pdfRel', 'PDF', '', 'bsm" style="background:#dc2626;color:#fff;border:0') + '</div>'
-      + '<div style="margin-bottom:8px">Marcar a caixinha à mão: ' + b('manual', '🟩 Concluído', 'data-v="ok"') + ' ' + b('manual', '🟥 Falhou', 'data-v="falha"') + ' ' + b('manual', 'Automático', 'data-v=""') + '</div>' + (linhasRel.length ? tabela : '<p>Nada para mostrar neste mês ainda.</p>'));
-    w.querySelector('[data-filtro]').onchange = ev => w.querySelectorAll('tr[data-g]').forEach(t => { t.style.display = !ev.target.value || t.dataset.g === ev.target.value ? '' : 'none'; });
+    const cols = cab.concat('Justificativa'), LARG = cols.length === 5 ? [20, 11, 43, 9, 17] : [24, 17, 41, 18];
+    const filtro = (t, i) => i === 1
+      ? '<select class="fi" data-f="' + i + '" style="width:100%;padding:3px;font-size:12px"><option value="">Todas (' + linhasRel.length + ')</option>' + Object.keys(grupos).filter(g => cont[g]).map(g => '<option value="' + g + '">' + grupos[g] + ' (' + cont[g] + ')</option>').join('') + '</select>'
+      : '<input class="fi" data-f="' + i + '" placeholder="🔎 filtrar" style="width:100%;padding:3px 6px;font-size:12px">';
+    const tabela = '<table style="width:100%;table-layout:fixed;border-collapse:collapse"><colgroup>' + LARG.map(x => '<col style="width:' + x + '%">').join('') + '</colgroup><thead><tr>'
+      + cols.map(t => '<th style="' + TH + 'top:0">' + t + '</th>').join('') + '</tr><tr data-filtros>' + cols.map((t, i) => '<th style="' + TH + 'top:24px;border-bottom:1px solid var(--border)">' + filtro(t, i) + '</th>').join('') + '</tr></thead><tbody>'
+      + linhasRel.map(x => '<tr data-g="' + x.g + '" style="border-top:1px solid var(--border);vertical-align:top">' + x.cols.map(c => '<td style="padding:5px 6px;overflow-wrap:anywhere">' + c + '</td>').join('') + '<td style="padding:5px 6px">' + campoJust(just, x.eid) + '</td></tr>').join('') + '</tbody></table>';
+    const w = janela(l.nome + ' — ' + mmaa(mes), '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px;align-items:center"><span>' + resumo + ' · situação: <b>' + VIS[s.st === 'fora' ? '' : s.st][3] + '</b> · <span data-cont></span></span><span style="flex:1"></span>'
+      + 'Marcar a caixinha à mão: ' + b('manual', '🟩 Concluído', 'data-v="ok"') + b('manual', '🟥 Falhou', 'data-v="falha"') + b('manual', 'Automático', 'data-v=""') + b('pdfRel', 'PDF', '', 'bsm" style="background:#dc2626;color:#fff;border:0') + '</div>'
+      + (linhasRel.length ? tabela : '<p>Nada para mostrar neste mês ainda.</p>'), true);
     const corpo = w.querySelector('[data-corpo]');
-    corpo.addEventListener('change', ev => { const i = ev.target.closest('[data-just]'); if (i) salvarJust(l.id, mes, i.dataset.just, i.value); });
+    const filtrar = () => {
+      const f = [...w.querySelectorAll('[data-f]')].map(x => ({ i: +x.dataset.f, v: x.value })).filter(x => x.v);
+      const trs = [...w.querySelectorAll('tr[data-g]')];
+      let n = 0;
+      trs.forEach(tr => {
+        const ok = f.every(x => x.i === 1 ? tr.dataset.g === x.v : norm(tr.cells[x.i].querySelector('[data-just]') ? tr.cells[x.i].querySelector('[data-just]').value : tr.cells[x.i].textContent).includes(norm(x.v)));
+        tr.style.display = ok ? '' : 'none'; if (ok) n++;
+      });
+      w.querySelector('[data-cont]').textContent = 'mostrando ' + n + ' de ' + trs.length;
+    };
+    filtrar();
+    corpo.addEventListener('input', ev => { if (ev.target.closest('[data-f]')) filtrar(); });
+    corpo.addEventListener('change', ev => { if (ev.target.closest('[data-f]')) return filtrar(); const i = ev.target.closest('[data-just]'); if (i) salvarJust(l.id, mes, i.dataset.just, i.value); });
     corpo.addEventListener('click', async ev => {
       const bt = ev.target.closest('[data-a]'); if (!bt) return;
       if (bt.dataset.a === 'emp') { ev.preventDefault(); w.remove(); fechar(); goEmpresa(bt.dataset.e); }
       else if (bt.dataset.a === 'pdfRel') {
         const t = w.querySelector('table'); if (!t) return;
         const c = t.cloneNode(true);
+        c.querySelectorAll('tr[data-filtros]').forEach(tr => tr.remove());
         c.querySelectorAll('tr[data-g]').forEach(tr => { if (tr.style.display === 'none') tr.remove(); });
         c.querySelectorAll('input[data-just]').forEach(i => i.replaceWith(w.querySelector('input[data-just="' + i.dataset.just + '"]').value));
         c.querySelectorAll('details').forEach(d => d.setAttribute('open', ''));
@@ -444,7 +478,7 @@
     const resumo = (d ? v.length + ' empresa(s) ativas com Documentação Recebida · robô atualizou em ' + E(String(d.atualizado || '').replace('T', ' ').slice(0, 16))
       : leu === false ? 'Libere a “Pasta de Clientes” (botão 🔑 na linha da NIBO) para ler o resultado do robô' : 'O robô ainda não anotou nada deste mês: rode o ▶ da NIBO')
       + (d && leu === false ? ' (mostrando o último salvo; a pasta não está liberada)' : '');
-    const nomes = a => a.map(p => E(p.nome)).join('; ');
+    const nomes = a => a.map(p => '<div style="margin-left:8px">• ' + E(p.nome) + '</div>').join('');
     janelaRel(l, mes, resumo, Object.fromEntries(Object.entries(NIBO_ST).map(([k, x]) => [k, x[0]])),
       ['Empresa', 'Situação', 'Pedidos da NIBO', 'Faltam marcar na Visão geral'],
       v.map(x => ({ eid: x.eid, g: x.st, cols: [
