@@ -1,0 +1,335 @@
+// AUTOMAÇÃO TOTAL (pedido do dono 09/12/2026) — painel das cadeias de processos do mês.
+// O site é o PAINEL: define as tarefas, a periodicidade, o vínculo com as tarefas da Visão geral e mostra o resultado (verde/vermelho/relatório por empresa).
+// Quem EXECUTA é o Claude Code (comando gerado pelo botão Processar); ele grava o resultado em dados_app 'autot_run_AAAA-MM'.
+// Gravações aqui: só nas chaves 'autot_cfg' / 'autot_run_*' e, para empresa com resultado OK, o ✓ em TAREFA VAZIA vinculada (nunca desmarca nem troca N/A, S/M ou ≠).
+(function (root) {
+  const E = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  const MES3 = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+  const TODOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+  const mmaa = m => m.slice(5) + '/' + m.slice(0, 4);
+  const KCFG = 'autot_cfg', kRun = m => 'autot_run_' + m;
+  const LANC = 'Lançamentos Contábeis Extratos de Contas Correntes';
+
+  const L = (id, nome, filtro, cmd, extra) => Object.assign({ id, nome, meses: TODOS.slice(), filtro: filtro || [], cmd: cmd || '' }, extra || {});
+  const PADRAO = () => ({ cadeias: [
+    { id: 'c1', nome: 'Processo 1 — Documentos e lançamentos', linhas: [
+      L('nibo', 'Arquivar documentos da NIBO', [], 'Rodar o bot de download da NIBO (C:\\Users\\kleyd\\nibo_downloader\\download_nibo.py) para a competência e depois CONFERIR no site da NIBO se ficou algo sem baixar ou sem marcar como Verificado.'),
+      L('pastas', 'Verificar pastas (✓ nos documentos recebidos)', [], 'Conferir nas pastas da rede os documentos recebidos e marcar o ✓ na Visão geral (mesma regra do botão "Verificar pastas": só caixinha vazia).'),
+      L('extratos', 'Importar extratos (Mister Contador e sem automação)', ['C/C*'], 'Importar no site os extratos de X:\\03 - CONTABIL\\Extratos Mister Contador e X:\\03 - CONTABIL\\Extratos sem Automação, em cada empresa e conta. Conferir saldo e período lidos.'),
+      L('aplic', 'Importar aplicações financeiras', ['Aplic*'], 'Subir os extratos de aplicação em Ganhos/Rendimentos (Aplicações Financeiras) de cada empresa.'),
+      L('fluxo', 'Importar fluxo de caixa', ['*Fluxo de Caixa*'], 'Subir os fluxos de caixa no site. (Pasta única de fluxos: informar o caminho aqui quando for criada.)'),
+      L('comp_pag', 'Importar comprovantes de pagamento', ['Comprovante*Pagamento*'], 'Importar os comprovantes de pagamento das pastas de cada empresa.'),
+      L('comp_rec', 'Importar comprovantes de recebimento', ['Comprovante*Recebimento*'], 'Importar os comprovantes de recebimento das pastas de cada empresa.'),
+      L('cartao', 'Importar e converter faturas de cartão de crédito', ['*Fatura*Cart*'], 'Importar e converter as faturas de cartão da competência. (Pasta única de faturas: informar o caminho aqui quando for criada.)'),
+      L('lanc', 'Processar lançamentos contábeis', [LANC], 'Em cada empresa: Processar Pagamentos, Recebimentos, FOPAG e Tributos. Só classificar o que der match por regra/documento; o que não der, registrar no relatório com o motivo.'),
+      L('txt', 'Gerar TXT', [LANC], 'Gerar o TXT para a pasta padrão APENAS das empresas 100% classificadas; as demais entram no relatório como falha, dizendo o que falta.')
+    ] },
+    { id: 'c2', nome: 'Processo 2 — Relatórios do mês', linhas: [
+      L('razao', 'Importar Livros Razão do mês', [], 'Importar no site o Livro Razão do mês de cada empresa.'),
+      L('balancete', 'Importar balancetes do mês', [], 'Importar no site o balancete do mês de cada empresa.'),
+      L('dre', 'Importar DRE do mês', [], 'Importar no site a DRE do mês de cada empresa.')
+    ] },
+    { id: 'c3', nome: 'Processo 3 — Lucros e dividendos', linhas: [
+      L('lucros', 'Apuração de lucros / dividendos a distribuir', ['Preencher Lucros/Dividendos'], 'Apurar os lucros/dividendos a distribuir no módulo Lucros/Dividendos.')
+    ] },
+    { id: 'c4', nome: 'Processo 4 — Composição de saldos', linhas: [
+      L('compsaldo', 'Composição de saldos', ['Composição de Saldos'], 'Montar a Composição de Saldos do mês de cada empresa.')
+    ] }
+  ] });
+
+  const AT = { cfg: null, run: {}, ano: 0, rel: null };
+  const ehAdmin = () => typeof _ehKleydson === 'function' && typeof currentUser !== 'undefined' && _ehKleydson(currentUser);
+  const fechAtual = () => (typeof S !== 'undefined' && S.fechAtual && S.fechAtual()) || new Date().toISOString().slice(0, 7);
+  const linhas = () => AT.cfg.cadeias.flatMap(c => c.linhas);
+  const acharLinha = id => linhas().find(l => l.id === id);
+
+  // ───────── dados ─────────
+  async function lerChaves(chaves) {
+    const { data, error } = await _supaClient.from('dados_app').select('key,value').in('key', chaves);
+    if (error) throw error;
+    const m = {}; (data || []).forEach(r => { m[r.key] = r.value; }); return m;
+  }
+  async function carregar() {
+    const meses = TODOS.map(n => AT.ano + '-' + String(n).padStart(2, '0'));
+    const m = await lerChaves([KCFG].concat(meses.map(kRun)));
+    AT.cfg = (m[KCFG] && m[KCFG].cadeias) ? m[KCFG] : PADRAO();
+    AT.run = {}; meses.forEach(x => { AT.run[x] = m[kRun(x)] || { linhas: {} }; });
+  }
+  // muda a configuração sempre sobre a versão mais recente do banco
+  async function gravarCfg(mudar) {
+    AT.cfg = await ccGravarAtomico(KCFG, atual => { const c = (atual && atual.cadeias) ? JSON.parse(JSON.stringify(atual)) : PADRAO(); mudar(c); return c; });
+  }
+  async function gravarRun(mes, mudar) {
+    AT.run[mes] = await ccGravarAtomico(kRun(mes), atual => { const r = (atual && atual.linhas) ? JSON.parse(JSON.stringify(atual)) : { linhas: {} }; mudar(r); return r; });
+  }
+
+  // ───────── empresas que cumprem a linha ─────────
+  const re = pad => new RegExp('^' + norm(pad).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$');
+  const bate = (nome, filtro) => filtro.some(p => re(p).test(norm(nome)));
+  function empresas(mes) {
+    return S.emps().filter(e => e.status !== 'inativo' && !(e.entrada && String(e.entrada).slice(0, 7) > mes))
+      .sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR'));
+  }
+  function itensDoMes(chk, lista, eid, mes) {
+    return ((chk && chk[lista]) || []).filter(i => !_chkEhInv(i) && !foraDoTrimestre(i, mes, eid) && !(i.fimAPartir && mes >= i.fimAPartir));
+  }
+  function aplicaveis(linha, mes) {
+    const es = empresas(mes);
+    if (!linha.filtro.length) return es;
+    return es.filter(e => { const chk = S.chk(String(e.eid)); return itensDoMes(chk, 'documentos', e.eid, mes).concat(itensDoMes(chk, 'tarefas', e.eid, mes)).some(i => bate(i.nome, linha.filtro)); });
+  }
+  const nomeEmp = eid => { const e = S.empsRaw().find(x => String(x.eid) === String(eid)); return e ? e.nome : '(empresa ' + eid + ')'; };
+
+  // ✓ automático na TAREFA vinculada (Visão geral) quando a empresa terminou OK
+  async function marcarTarefas() {
+    let marcadas = 0;
+    for (const mes of Object.keys(AT.run)) {
+      const novos = [];
+      for (const l of linhas()) {
+        if (!l.filtro.length) continue;
+        const res = (AT.run[mes].linhas[l.id] || {}).empresas || {};
+        for (const [eid, r] of Object.entries(res)) {
+          if (r.st !== 'ok' || r.marcado) continue;
+          const chk = S.chk(String(eid)); let mudou = false;
+          itensDoMes(chk, 'tarefas', eid, mes).forEach(i => {
+            if (!bate(i.nome, l.filtro) || _itemAutoValor(i, eid, mes) !== null) return; // itens automáticos do site se marcam sozinhos
+            if (!(i.meses || {})[mes]) { i.meses = i.meses || {}; i.meses[mes] = 'ok'; mudou = true; marcadas++; }
+          });
+          if (mudou) S.saveChk(String(eid), chk);
+          novos.push([l.id, eid]);
+        }
+      }
+      if (novos.length) await gravarRun(mes, r => novos.forEach(([id, eid]) => { const x = r.linhas[id] && r.linhas[id].empresas && r.linhas[id].empresas[eid]; if (x) x.marcado = true; }));
+    }
+    if (marcadas) toast(marcadas + ' tarefa(s) marcada(s) ✓ na Visão geral', 'ok');
+  }
+
+  // ───────── situação de cada caixinha ─────────
+  function situacao(linha, mes) {
+    if (!linha.meses.includes(+mes.slice(5))) return { st: 'fora' };
+    const x = AT.run[mes].linhas[linha.id];
+    if (!x) return { st: '' };
+    if (x.manual) return { st: x.manual, manual: true };
+    const v = Object.values(x.empresas || {});
+    if (!v.length) return { st: '' };
+    const falhas = v.filter(r => r.st === 'falha').length;
+    if (falhas) return { st: 'falha', falhas };
+    const feitas = new Set(Object.keys(x.empresas));
+    return { st: aplicaveis(linha, mes).every(e => feitas.has(String(e.eid))) ? 'ok' : 'parcial' };
+  }
+  const VIS = { ok: ['#16a34a', '#fff', '✓', 'Concluído'], falha: ['#dc2626', '#fff', '!', 'Falhou'], parcial: ['#f59e0b', '#111', '…', 'Parcial'], '': ['transparent', 'var(--slate)', '', 'Não processado'] };
+
+  // ───────── tela ─────────
+  function overlay() {
+    let ov = document.getElementById('atModal');
+    if (!ov) {
+      ov = document.createElement('div'); ov.id = 'atModal';
+      ov.style.cssText = 'position:fixed;inset:0;background:var(--white);color:var(--ink);z-index:8990;overflow:auto';
+      ov.addEventListener('click', clique);
+      document.body.appendChild(ov);
+    }
+    return ov;
+  }
+  async function abrir() {
+    if (!ehAdmin()) { toast('Automação Total é de acesso restrito.', 'err'); return; }
+    AT.ano = +fechAtual().slice(0, 4);
+    overlay().innerHTML = '<div style="padding:40px">Carregando Automação Total…</div>';
+    try { await carregar(); desenhar(); await marcarTarefas(); desenhar(); }
+    catch (e) { console.error(e); overlay().innerHTML = '<div style="padding:40px"><button class="btn bo" data-a="fechar">‹ Voltar</button><p>Não consegui carregar: ' + E(e.message || e) + '</p></div>'; }
+  }
+  const b = (a, txt, extra, cls) => '<button class="btn ' + (cls || 'bo bsm') + '" data-a="' + a + '" ' + (extra || '') + '>' + txt + '</button>';
+  function desenhar() {
+    const ov = overlay(), y = ov.scrollTop;
+    const th = 'padding:6px 4px;border-bottom:1px solid var(--border);font-size:11px;color:var(--slate);text-align:center';
+    let h = '<div style="padding:20px 28px"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px">' + b('fechar', '‹ Voltar')
+      + '<b style="font-size:20px">⚡ Automação Total</b><span style="flex:1"></span>'
+      + b('ano', '‹', 'data-n="-1"') + '<b>' + AT.ano + '</b>' + b('ano', '›', 'data-n="1"')
+      + b('atualizar', '🔄 Atualizar') + b('pdf', 'PDF', '', 'bsm" style="background:#dc2626;color:#fff;border:0') + b('processar', '▶ Processar tudo', 'data-c=""', 'bp') + '</div>'
+      + '<div style="font-size:12px;color:var(--slate);margin-bottom:14px">Cada caixinha é a linha × mês: verde concluído · vermelho falhou · amarelo parcial · vazio não processado · “—” fora da periodicidade. Clique nela para ver o relatório por empresa.</div>';
+    AT.cfg.cadeias.forEach(c => {
+      h += '<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:16px">'
+        + '<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap"><b style="font-size:15px">' + E(c.nome) + '</b>' + b('nomeCadeia', '✏️', 'data-c="' + c.id + '" title="Mudar o nome"') + '<span style="flex:1"></span>'
+        + b('novaLinha', '＋ Tarefa', 'data-c="' + c.id + '"') + b('processar', '▶ Processar', 'data-c="' + c.id + '"', 'bp bsm') + '</div>'
+        + '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr><th style="' + th + ';text-align:left;min-width:300px">Tarefa</th>' + MES3.map(m => '<th style="' + th + ';width:46px">' + m + '</th>').join('') + '<th style="' + th + '"></th></tr></thead><tbody>';
+      c.linhas.forEach((l, i) => {
+        h += '<tr><td style="padding:5px 4px;border-bottom:1px solid var(--border);font-size:13px"><span style="color:var(--slate);margin-right:6px">' + (i + 1) + '.</span>' + E(l.nome)
+          + (l.filtro.length ? '<div style="font-size:10.5px;color:var(--slate);margin-left:18px">vinculada a: ' + E(l.filtro.join(' · ')) + '</div>' : '') + '</td>';
+        TODOS.forEach(n => {
+          const mes = AT.ano + '-' + String(n).padStart(2, '0'), s = situacao(l, mes);
+          if (s.st === 'fora') { h += '<td style="text-align:center;border-bottom:1px solid var(--border);color:var(--slate)">—</td>'; return; }
+          const v = VIS[s.st];
+          h += '<td style="text-align:center;border-bottom:1px solid var(--border)"><span data-a="rel" data-l="' + l.id + '" data-m="' + mes + '" title="' + E(v[3] + ' — ' + mmaa(mes) + (s.manual ? ' (marcado à mão)' : '') + (s.falhas ? ': ' + s.falhas + ' empresa(s)' : '')) + '" style="cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:6px;border:1px solid var(--border);font-weight:700;background:' + v[0] + ';color:' + v[1] + '">' + v[2] + '</span></td>';
+        });
+        h += '<td style="text-align:right;white-space:nowrap;border-bottom:1px solid var(--border)">' + (l.id === 'pastas' ? b('pastasAqui', '▶ aqui', 'title="Roda agora, no próprio site, o Verificar pastas do fechamento atual"') + ' ' : '') + b('gear', '⚙️', 'data-l="' + l.id + '" title="Nome, meses, vínculo e instrução"') + '</td></tr>';
+      });
+      h += '</tbody></table></div></div>';
+    });
+    ov.innerHTML = h + '</div>';
+    ov.scrollTop = y;
+  }
+
+  // ───────── janelas ─────────
+  function janela(titulo, corpo) {
+    const w = document.createElement('div');
+    w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:8995;display:flex;align-items:center;justify-content:center';
+    w.innerHTML = '<div style="background:var(--white);color:var(--ink);border:1px solid var(--border);border-radius:10px;padding:16px;width:min(900px,94vw);max-height:90vh;overflow:auto;font-size:13px">'
+      + '<div style="display:flex;gap:10px;align-items:center;margin-bottom:10px"><button class="btn bo bsm" data-x>‹ Voltar</button><b style="font-size:16px">' + E(titulo) + '</b></div><div data-corpo>' + corpo + '</div></div>';
+    w.querySelector('[data-x]').onclick = () => w.remove();
+    overlay().parentNode.appendChild(w); return w;
+  }
+  const erro = e => { console.error(e); toast('Não gravou: ' + (e.message || e), 'err'); };
+
+  function gear(id) {
+    const l = acharLinha(id);
+    const nomes = new Set(l.filtro);
+    S.empsRaw().forEach(e => { const c = S.chk(String(e.eid)); (c.tarefas || []).forEach(t => t.nome && nomes.add(t.nome)); (c.documentos || []).forEach(t => t.nome && !_chkEhInv(t) && nomes.add(t.nome)); });
+    const lista = [...nomes].sort((a, x) => (l.filtro.includes(x) - l.filtro.includes(a)) || a.localeCompare(x, 'pt-BR'));
+    const w = janela('⚙️ Configurar tarefa', '<label>Nome</label><input class="fi" data-nome style="width:100%;margin-bottom:10px" value="' + E(l.nome) + '">'
+      + '<label>Meses em que é cumprida</label><div style="margin:4px 0">' + b('p', 'Todos', 'data-p="1,2,3,4,5,6,7,8,9,10,11,12"') + ' ' + b('p', 'Trimestral', 'data-p="3,6,9,12"') + ' ' + b('p', 'Anual (dez)', 'data-p="12"') + '</div>'
+      + '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">' + TODOS.map(n => '<label style="display:flex;gap:4px"><input type="checkbox" data-mes="' + n + '"' + (l.meses.includes(n) ? ' checked' : '') + '>' + MES3[n - 1] + '</label>').join('') + '</div>'
+      + '<label>Tarefas/documentos da Visão geral vinculados (empresa sem nenhum deles é pulada; nenhum marcado = todas as empresas; * = qualquer texto)</label><input class="fi" data-busca placeholder="🔍 filtrar" style="width:100%;margin:4px 0">'
+      + '<div style="max-height:200px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:6px;margin-bottom:10px">' + lista.map(n => '<label data-item style="display:flex;gap:6px"><input type="checkbox" data-f value="' + E(n) + '"' + (l.filtro.includes(n) ? ' checked' : '') + '>' + E(n) + '</label>').join('') + '</div>'
+      + '<label>Instrução que vai no comando para o Claude</label><textarea class="fi" data-cmd rows="4" style="width:100%">' + E(l.cmd) + '</textarea>'
+      + '<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">' + b('salvar', '✓ Salvar', '', 'bp') + b('sobe', '↑ Subir') + b('desce', '↓ Descer') + '<span style="flex:1"></span>' + b('excluir', '🗑 Excluir tarefa') + '</div>');
+    w.querySelector('[data-busca]').oninput = ev => w.querySelectorAll('[data-item]').forEach(x => { x.style.display = norm(x.textContent).includes(norm(ev.target.value)) ? 'flex' : 'none'; });
+    w.querySelector('[data-corpo]').onclick = async ev => {
+      const bt = ev.target.closest('[data-a]'); if (!bt) return; const a = bt.dataset.a;
+      if (a === 'p') { const p = bt.dataset.p.split(',').map(Number); w.querySelectorAll('[data-mes]').forEach(c => { c.checked = p.includes(+c.dataset.mes); }); return; }
+      if (a === 'excluir' && !confirm('Excluir a tarefa "' + l.nome + '" do painel? O histórico já gravado não é apagado.')) return;
+      try {
+        await gravarCfg(cfg => {
+          const c = cfg.cadeias.find(c => c.linhas.some(x => x.id === id)); if (!c) return;
+          const i = c.linhas.findIndex(x => x.id === id), x = c.linhas[i];
+          if (a === 'excluir') c.linhas.splice(i, 1);
+          else if (a === 'sobe' && i > 0) c.linhas.splice(i - 1, 0, c.linhas.splice(i, 1)[0]);
+          else if (a === 'desce' && i < c.linhas.length - 1) c.linhas.splice(i + 1, 0, c.linhas.splice(i, 1)[0]);
+          else if (a === 'salvar') {
+            x.nome = w.querySelector('[data-nome]').value.trim() || x.nome;
+            x.meses = [...w.querySelectorAll('[data-mes]:checked')].map(c => +c.dataset.mes);
+            x.filtro = [...w.querySelectorAll('[data-f]:checked')].map(c => c.value);
+            x.cmd = w.querySelector('[data-cmd]').value.trim();
+          }
+        });
+        w.remove(); desenhar();
+      } catch (e) { erro(e); }
+    };
+  }
+
+  function relatorio(id, mes) {
+    const l = acharLinha(id), s = situacao(l, mes);
+    const res = (AT.run[mes].linhas[id] || {}).empresas || {};
+    const apl = aplicaveis(l, mes), ids = new Set(apl.map(e => String(e.eid)));
+    Object.keys(res).forEach(x => ids.add(x));
+    const ordem = { falha: 0, '': 1, ok: 2, pulada: 3 };
+    const rows = [...ids].map(eid => ({ eid, r: res[eid] || { st: '' } })).sort((a, c) => (ordem[a.r.st] - ordem[c.r.st]) || nomeEmp(a.eid).localeCompare(nomeEmp(c.eid), 'pt-BR'));
+    const ST = { ok: '<b style="color:#16a34a">✓ concluído</b>', falha: '<b style="color:#dc2626">✗ falhou</b>', pulada: 'pulada', '': '<span style="color:var(--slate)">não processada</span>' };
+    const tabela = '<table style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left">ID</th><th style="text-align:left">Empresa</th><th style="text-align:left">Situação</th><th style="text-align:left">O que aconteceu</th></tr></thead><tbody>'
+      + rows.map(x => '<tr data-st="' + x.r.st + '" style="border-top:1px solid var(--border)"><td>' + E(x.eid) + '</td><td><a href="#" data-a="emp" data-e="' + E(x.eid) + '">' + E(nomeEmp(x.eid)) + '</a></td><td style="white-space:nowrap">' + ST[x.r.st] + '</td><td style="white-space:pre-wrap">' + E(x.r.msg || '') + '</td></tr>').join('') + '</tbody></table>';
+    const w = janela(l.nome + ' — ' + mmaa(mes), '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;align-items:center">'
+      + '<span>' + apl.length + ' empresa(s) se aplicam · situação: <b>' + VIS[s.st === 'fora' ? '' : s.st][3] + '</b></span><span style="flex:1"></span>'
+      + '<label style="display:flex;gap:4px"><input type="checkbox" data-soerro>Só com erro</label>' + b('pdfRel', 'PDF', '', 'bsm" style="background:#dc2626;color:#fff;border:0') + '</div>'
+      + '<div style="margin-bottom:8px">Marcar a caixinha à mão: ' + b('manual', '🟩 Concluído', 'data-v="ok"') + ' ' + b('manual', '🟥 Falhou', 'data-v="falha"') + ' ' + b('manual', 'Automático', 'data-v=""') + '</div>' + tabela);
+    w.querySelector('[data-soerro]').onchange = ev => w.querySelectorAll('tr[data-st]').forEach(t => { t.style.display = !ev.target.checked || t.dataset.st === 'falha' ? '' : 'none'; });
+    w.querySelector('[data-corpo]').addEventListener('click', async ev => {
+      const bt = ev.target.closest('[data-a]'); if (!bt) return;
+      if (bt.dataset.a === 'emp') { ev.preventDefault(); w.remove(); fechar(); goEmpresa(bt.dataset.e); }
+      else if (bt.dataset.a === 'pdfRel') imprimir(l.nome + ' — ' + mmaa(mes), w.querySelector('table').outerHTML);
+      else if (bt.dataset.a === 'manual') {
+        try { await gravarRun(mes, r => { const x = r.linhas[id] || (r.linhas[id] = { empresas: {} }); if (bt.dataset.v) x.manual = bt.dataset.v; else delete x.manual; }); w.remove(); desenhar(); }
+        catch (e) { erro(e); }
+      }
+    });
+  }
+
+  function imprimir(titulo, html) {
+    const j = window.open('', '_blank'); if (!j) { toast('O navegador bloqueou a janela do PDF.', 'err'); return; }
+    j.document.write('<!doctype html><meta charset="utf-8"><title>' + E(titulo) + '</title><style>@page{size:landscape}body{font:11px Arial;color:#111}table{border-collapse:collapse;width:100%;margin-bottom:14px}td,th{border:1px solid #ccc;padding:3px 5px}a{color:#111;text-decoration:none}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}</style><h2>' + E(titulo) + '</h2>' + html);
+    j.document.close(); setTimeout(() => j.print(), 300);
+  }
+  function pdfPainel() {
+    const COR = { ok: ['#16a34a', '✓'], falha: ['#dc2626', '✗'], parcial: ['#f59e0b', '…'], fora: ['#eee', '—'], '': ['#fff', ''] };
+    imprimir('Automação Total ' + AT.ano, AT.cfg.cadeias.map(c => '<h3>' + E(c.nome) + '</h3><table><tr><th>Tarefa</th>' + MES3.map(m => '<th>' + m + '</th>').join('') + '</tr>'
+      + c.linhas.map(l => '<tr><td>' + E(l.nome) + '</td>' + TODOS.map(n => { const v = COR[situacao(l, AT.ano + '-' + String(n).padStart(2, '0')).st]; return '<td style="text-align:center;background:' + v[0] + '">' + v[1] + '</td>'; }).join('') + '</tr>').join('') + '</table>').join(''));
+  }
+
+  // ───────── Processar: gera o comando para o Claude Code ─────────
+  function mesesEntre(de, ate) { const r = []; let [y, m] = de.split('-').map(Number); for (let i = 0; i < 36; i++) { const x = y + '-' + String(m).padStart(2, '0'); if (x > ate) break; r.push(x); if (++m > 12) { m = 1; y++; } } return r; }
+  function montarComando(cadeias, de, ate, eid, ids) {
+    const meses = mesesEntre(de, ate);
+    let t = 'PROCESSAR AUTOMAÇÃO TOTAL (JJR Controle)\n'
+      + 'Competência: ' + mmaa(de) + (ate !== de ? ' a ' + mmaa(ate) : '') + '\n'
+      + 'Empresas: ' + (eid ? 'SOMENTE #' + eid + ' - ' + nomeEmp(eid) : 'todas as ativas (respeitando o vínculo de cada tarefa)') + '\n\n';
+    cadeias.forEach(c => {
+      const ls = c.linhas.filter(l => ids.includes(l.id) && meses.some(m => l.meses.includes(+m.slice(5))));
+      if (!ls.length) return;
+      t += '## ' + c.nome + ' (em ordem)\n';
+      ls.forEach((l, i) => {
+        t += (i + 1) + '. [' + l.id + '] ' + l.nome + '\n';
+        const ms = meses.filter(m => l.meses.includes(+m.slice(5)));
+        if (ms.length !== meses.length) t += '   Só nos meses: ' + ms.map(mmaa).join(', ') + '\n';
+        if (l.filtro.length) t += '   Só empresas que tenham na Visão geral: ' + l.filtro.join(' | ') + '\n';
+        if (l.cmd) t += '   ' + l.cmd + '\n';
+      });
+      t += '\n';
+    });
+    t += 'REGRAS\n'
+      + '- Seguir a ordem; nunca apagar nem sobrescrever dados; o que não der para fazer com segurança vira "falha" com o motivo.\n'
+      + '- Grave o resultado de cada tarefa/empresa no Supabase, tabela dados_app, chave autot_run_AAAA-MM (uma por competência), MESCLANDO com o que já existe:\n'
+      + '  {"linhas":{"<id da tarefa>":{"empresas":{"<código da empresa>":{"st":"ok|falha|pulada","msg":"o que foi feito ou o que faltou","em":"data ISO"}}}}}\n'
+      + '- Não marque as tarefas da Visão geral por fora: o módulo marca o ✓ sozinho quando o resultado é "ok".\n'
+      + '- No fim, resuma o que falhou por empresa.';
+    return t;
+  }
+  function processar(cid) {
+    const cadeias = AT.cfg.cadeias.filter(c => !cid || c.id === cid), f = fechAtual();
+    const es = empresas(f);
+    const w = janela('▶ Processar ' + (cid ? cadeias[0].nome : 'os ' + cadeias.length + ' processos'),
+      '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px"><label>De <input type="month" class="fi" data-de value="' + f + '"></label><label>até <input type="month" class="fi" data-ate value="' + f + '"></label>'
+      + '<label>Empresa <select class="fi" data-emp style="max-width:320px"><option value="">Todas</option>' + es.map(e => '<option value="' + E(e.eid) + '">' + E(e.eid + ' - ' + e.nome) + '</option>').join('') + '</select></label></div>'
+      + cadeias.map(c => '<div style="margin-bottom:6px"><b>' + E(c.nome) + '</b>' + c.linhas.map(l => '<label style="display:flex;gap:6px"><input type="checkbox" data-id="' + E(l.id) + '" checked>' + E(l.nome) + '</label>').join('') + '</div>').join('')
+      + '<div style="margin:10px 0">' + b('gerar', 'Gerar comando', '', 'bp') + '</div><div data-saida></div>');
+    w.querySelector('[data-corpo]').onclick = async ev => {
+      const bt = ev.target.closest('[data-a]'); if (!bt) return;
+      if (bt.dataset.a === 'gerar') {
+        const de = w.querySelector('[data-de]').value, ate = w.querySelector('[data-ate]').value || de;
+        const ids = [...w.querySelectorAll('[data-id]:checked')].map(c => c.dataset.id);
+        if (!de || ate < de) { toast('Confira o período.', 'err'); return; }
+        if (!ids.length) { toast('Marque ao menos uma tarefa.', 'err'); return; }
+        w.querySelector('[data-saida]').innerHTML = '<textarea class="fi" data-txt rows="14" style="width:100%;font-family:var(--mono);font-size:11.5px"></textarea><div style="margin-top:6px">' + b('copiar', '📋 Copiar comando', '', 'bp') + ' <span style="color:var(--slate)">Cole na conversa JJR Controle do Claude Code e envie.</span></div>';
+        w.querySelector('[data-txt]').value = montarComando(cadeias, de, ate, w.querySelector('[data-emp]').value, ids);
+      } else if (bt.dataset.a === 'copiar') {
+        const tx = w.querySelector('[data-txt]');
+        try { await navigator.clipboard.writeText(tx.value); } catch (e) { tx.select(); document.execCommand('copy'); }
+        toast('Comando copiado ✓', 'ok');
+      }
+    };
+  }
+
+  const fechar = () => { const ov = document.getElementById('atModal'); if (ov) ov.remove(); };
+  async function clique(ev) {
+    const el = ev.target.closest('[data-a]'); if (!el) return;
+    const { a, c, l, m, n } = el.dataset;
+    try {
+      if (a === 'fechar') fechar();
+      else if (a === 'ano') { AT.ano += +n; await carregar(); desenhar(); }
+      else if (a === 'atualizar') { await carregar(); desenhar(); await marcarTarefas(); desenhar(); toast('Atualizado ✓', 'ok'); }
+      else if (a === 'pdf') pdfPainel();
+      else if (a === 'processar') processar(c);
+      else if (a === 'rel') relatorio(l, m);
+      else if (a === 'gear') gear(l);
+      else if (a === 'pastasAqui') { if (window.VerificarPastas) VerificarPastas.verificar(); }
+      else if (a === 'nomeCadeia') {
+        const atual = AT.cfg.cadeias.find(x => x.id === c).nome, novo = (prompt('Nome do processo:', atual) || '').trim();
+        if (novo && novo !== atual) { await gravarCfg(cfg => { const x = cfg.cadeias.find(x => x.id === c); if (x) x.nome = novo; }); desenhar(); }
+      } else if (a === 'novaLinha') {
+        const nome = (prompt('Nome da nova tarefa:') || '').trim(); if (!nome) return;
+        const id = 't' + Date.now().toString(36);
+        await gravarCfg(cfg => { const x = cfg.cadeias.find(x => x.id === c); if (x) x.linhas.push(L(id, nome)); });
+        desenhar(); gear(id);
+      }
+    } catch (e) { erro(e); }
+  }
+
+  root.AutomacaoTotal = { abrir, fechar, _montarComando: montarComando, _padrao: PADRAO };
+})(window);
