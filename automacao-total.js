@@ -8,7 +8,7 @@
   const MES3 = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
   const TODOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
   const mmaa = m => m.slice(5) + '/' + m.slice(0, 4);
-  const KCFG = 'autot_cfg', kRun = m => 'autot_run_' + m;
+  const KCFG = 'autot_cfg', kRun = m => 'autot_run_' + m, kNibo = m => 'autot_nibo_' + m;
   const LANC = 'Lançamentos Contábeis Extratos de Contas Correntes';
 
   // pastas padrão que o robô da NIBO alimenta (10/12/2026): {tipo}\{AAAA-MM}, arquivo "Empresa - ID - nome"
@@ -58,7 +58,7 @@
     ] }
   ] });
 
-  const AT = { cfg: null, run: {}, ano: 0, rel: null };
+  const AT = { cfg: null, run: {}, nibo: {}, ano: 0, rel: null };
   const ehAdmin = () => typeof _ehKleydson === 'function' && typeof currentUser !== 'undefined' && _ehKleydson(currentUser);
   const fechAtual = () => (typeof S !== 'undefined' && S.fechAtual && S.fechAtual()) || new Date().toISOString().slice(0, 7);
   const linhas = () => AT.cfg.cadeias.flatMap(c => c.linhas);
@@ -78,9 +78,53 @@
   }
   async function carregar() {
     const meses = TODOS.map(n => AT.ano + '-' + String(n).padStart(2, '0'));
-    const m = await lerChaves([KCFG].concat(meses.map(kRun)));
+    const m = await lerChaves([KCFG].concat(meses.map(kRun), meses.map(kNibo)));
     AT.cfg = (m[KCFG] && m[KCFG].cadeias) ? m[KCFG] : PADRAO();
-    AT.run = {}; meses.forEach(x => { AT.run[x] = m[kRun(x)] || { linhas: {} }; });
+    AT.run = {}; AT.nibo = {}; meses.forEach(x => { AT.run[x] = m[kRun(x)] || { linhas: {} }; AT.nibo[x] = m[kNibo(x)] || null; });
+    await sincNibo(false);
+  }
+
+  // ───────── NIBO: o robô anota todos os pedidos em CLIENTES\@ Robôs JJR; o site lê e grava com o seu login ─────────
+  async function sincNibo(pedir) {
+    try {
+      const raiz = await _lancctbCarregarHandleGenerico('raizClientes');
+      if (!raiz) return false;
+      if ((await raiz.queryPermission({ mode: 'read' })) !== 'granted' && !(pedir && (await raiz.requestPermission({ mode: 'read' })) === 'granted')) return false;
+      const dir = await raiz.getDirectoryHandle('@ Robôs JJR');
+      for (const mes of Object.keys(AT.nibo)) {
+        try {
+          const d = JSON.parse(await (await (await dir.getFileHandle('nibo_pedidos_' + mes + '.json')).getFile()).text());
+          const atual = AT.nibo[mes];
+          if (!d || !d.empresas || (atual && atual.atualizado === d.atualizado && (atual.lista || []).length === (d.lista || []).length)) continue;
+          AT.nibo[mes] = await ccGravarAtomico(kNibo(mes), () => d);
+        } catch (e) { if (e.name !== 'NotFoundError') console.warn('NIBO ' + mes, e); }
+      }
+      return true;
+    } catch (e) { if (e.name !== 'NotFoundError') console.warn('NIBO', e); return false; }
+  }
+
+  const NIBO_ST = {
+    falha: ['✗ falha na leitura/download', '#dc2626'], nada: ['Não chegou nada', '#d97706'], parte: ['Falta parte', '#d97706'],
+    aguardando: ['O robô ainda não passou', 'var(--slate)'], semped: ['Sem pedido de documento na NIBO', 'var(--slate)'], fora: ['Não está na NIBO', 'var(--slate)'], ok: ['✓ tudo baixado', '#16a34a']
+  };
+  const PED_ST = { baixado: 'baixado agora', ja: 'já estava salvo', nao_chegou: 'NÃO CHEGOU', preparando: 'a NIBO vai mandar por e-mail', falha: 'FALHOU', fiscal: 'fiscal (o robô não baixa)' };
+  // situação de cada empresa ativa que tem Documentação Recebida na Visão geral (sem documentação = não é pendência)
+  function niboEmpresas(mes) {
+    const d = AT.nibo[mes]; if (!d) return [];
+    const lista = new Set((d.lista || []).map(String));
+    return empresas(mes).map(e => {
+      const eid = String(e.eid), docs = itensDoMes(S.chk(eid), 'documentos', e.eid, mes);
+      if (!docs.length) return null;
+      const x = (d.empresas || {})[eid], ped = (x && x.pedidos) || [];
+      const q = st => ped.filter(p => st.includes(p.st));
+      const falha = q(['falha']), falta = q(['nao_chegou']), prep = q(['preparando']), veio = q(['baixado', 'ja']);
+      let st;
+      if (!x) st = lista.size && !lista.has(eid) ? 'fora' : 'aguardando';
+      else if (x.erro || falha.length) st = 'falha';
+      else if (!veio.length && !prep.length) st = falta.length ? 'nada' : 'semped';
+      else st = falta.length || prep.length ? 'parte' : 'ok';
+      return { eid, nome: e.nome, st, ped, falha, falta, prep, veio, erro: x && x.erro, semMarca: docs.filter(i => !(i.meses || {})[mes]).length };
+    }).filter(Boolean);
   }
   // muda a configuração sempre sobre a versão mais recente do banco
   async function gravarCfg(mudar) {
@@ -148,10 +192,11 @@
     nfse: { nome: 'Pasta Portal NFS-e', ler: () => _lancctbCarregarHandleNfsePortal(), salvar: h => _lancctbSalvarHandleNfsePortal(h) },
     mister: Object.assign({ nome: 'Extratos Mister Contador' }, gen('raizExtratosMister')),
     semauto: Object.assign({ nome: 'Extratos sem Automação' }, gen('raizExtratosSemAuto')),
+    clientes: Object.assign({ nome: 'Pasta de Clientes', exige: 'CLIENTES' }, gen('raizClientes')),
     unecont: Object.assign({ nome: 'Pasta UneCont' }, gen('pastaUnecont')),
     livros: Object.assign({ nome: 'Relatórios Fiscal' }, gen('raizLivrosFiscais'))
   };
-  const PASTAS_DA_LINHA = { imp_nf: ['sieg', 'nfse'], extratos: ['mister', 'semauto'], imp_une: ['unecont'], imp_livros: ['livros'] };
+  const PASTAS_DA_LINHA = { nibo: ['clientes'], imp_nf: ['sieg', 'nfse'], extratos: ['mister', 'semauto'], imp_une: ['unecont'], imp_livros: ['livros'] };
   const estadoPasta = async k => { const h = await PASTAS[k].ler(); if (!h) return 'sem'; return (await h.queryPermission({ mode: 'read' })) === 'granted' ? 'ok' : 'reautorizar'; };
   async function pintarPastas() {
     for (const el of document.querySelectorAll('#atModal [data-a="pasta"]')) {
@@ -169,7 +214,7 @@
       const h = await p.ler();
       // pasta guardada mas sem permissão: só pede a permissão de novo, sem escolher outra vez
       if (h && (await h.queryPermission({ mode: 'read' })) !== 'granted' && (await h.requestPermission({ mode: 'read' })) === 'granted') { toast('Acesso liberado ✓', 'ok'); }
-      else { const nova = await window.showDirectoryPicker({ mode: 'read' }); await p.salvar(nova); toast(p.nome + ': ' + nova.name + ' ✓', 'ok'); }
+      else { const nova = await window.showDirectoryPicker({ mode: 'read' }); if (p.exige && nova.name !== p.exige) { toast('Escolha a pasta ' + p.exige + ' (X:\\03 - CONTABIL\\CLIENTES).', 'err'); return; } await p.salvar(nova); toast(p.nome + ': ' + nova.name + ' ✓', 'ok'); }
     } catch (e) { if (e.name !== 'AbortError') erro(e); }
     await pintarPastas();
   }
@@ -180,8 +225,15 @@
   function situacao(linha, mes) {
     if (!linha.meses.includes(+mes.slice(5))) return { st: 'fora' };
     const x = AT.run[mes].linhas[linha.id];
+    if (x && x.manual) return { st: x.manual, manual: true };
+    if (linha.id === 'nibo' && AT.nibo[mes]) {
+      const v = niboEmpresas(mes);
+      if (!v.some(r => r.st !== 'aguardando' && r.st !== 'fora')) return { st: '' };
+      const falhas = v.filter(r => r.st === 'falha').length;
+      if (falhas) return { st: 'falha', falhas };
+      return { st: v.some(r => ['nada', 'parte', 'aguardando'].includes(r.st)) ? 'parcial' : 'ok' };
+    }
     if (!x) return { st: '' };
-    if (x.manual) return { st: x.manual, manual: true };
     const v = Object.values(x.empresas || {});
     if (!v.length) return { st: '' };
     const falhas = v.filter(r => r.st === 'falha').length;
@@ -328,30 +380,81 @@
     };
   }
 
-  function relatorio(id, mes) {
-    const l = acharLinha(id), s = situacao(l, mes);
-    const res = (AT.run[mes].linhas[id] || {}).empresas || {};
-    const apl = aplicaveis(l, mes), ids = new Set(apl.map(e => String(e.eid)));
-    Object.keys(res).forEach(x => ids.add(x));
-    const ordem = { falha: 0, '': 1, ok: 2, pulada: 3 };
-    const rows = [...ids].map(eid => ({ eid, r: res[eid] || { st: '' } })).sort((a, c) => (ordem[a.r.st] - ordem[c.r.st]) || nomeEmp(a.eid).localeCompare(nomeEmp(c.eid), 'pt-BR'));
-    const ST = { ok: '<b style="color:#16a34a">✓ concluído</b>', falha: '<b style="color:#dc2626">✗ falhou</b>', pulada: 'pulada', '': '<span style="color:var(--slate)">não processada</span>' };
-    const tabela = '<table style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left">ID</th><th style="text-align:left">Empresa</th><th style="text-align:left">Situação</th><th style="text-align:left">O que aconteceu</th></tr></thead><tbody>'
-      + rows.map(x => '<tr data-st="' + x.r.st + '" style="border-top:1px solid var(--border)"><td>' + E(x.eid) + '</td><td><a href="#" data-a="emp" data-e="' + E(x.eid) + '">' + E(nomeEmp(x.eid)) + '</a></td><td style="white-space:nowrap">' + ST[x.r.st] + '</td><td style="white-space:pre-wrap">' + E(x.r.msg || '') + '</td></tr>').join('') + '</tbody></table>';
-    const w = janela(l.nome + ' — ' + mmaa(mes), '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;align-items:center">'
-      + '<span>' + apl.length + ' empresa(s) se aplicam · situação: <b>' + VIS[s.st === 'fora' ? '' : s.st][3] + '</b></span><span style="flex:1"></span>'
-      + '<label style="display:flex;gap:4px"><input type="checkbox" data-soerro>Só com erro</label>' + b('pdfRel', 'PDF', '', 'bsm" style="background:#dc2626;color:#fff;border:0') + '</div>'
-      + '<div style="margin-bottom:8px">Marcar a caixinha à mão: ' + b('manual', '🟩 Concluído', 'data-v="ok"') + ' ' + b('manual', '🟥 Falhou', 'data-v="falha"') + ' ' + b('manual', 'Automático', 'data-v=""') + '</div>' + tabela);
-    w.querySelector('[data-soerro]').onchange = ev => w.querySelectorAll('tr[data-st]').forEach(t => { t.style.display = !ev.target.checked || t.dataset.st === 'falha' ? '' : 'none'; });
-    w.querySelector('[data-corpo]').addEventListener('click', async ev => {
+  const TIPO_FALHA = { nao_achou: 'Não achei o arquivo', leitura: 'Achei, mas deu problema na leitura', cadastro: 'Falta cadastro ou pasta' };
+  const campoJust = (just, eid) => '<input class="fi" data-just="' + E(eid) + '" value="' + E(just[eid] || '') + '" placeholder="justificativa" style="width:100%;min-width:150px;padding:3px 6px;font-size:12px">';
+  async function salvarJust(id, mes, eid, texto) {
+    try {
+      await gravarRun(mes, r => { const x = r.linhas[id] || (r.linhas[id] = { empresas: {} }); x.just = x.just || {}; if (texto.trim()) x.just[eid] = texto.trim(); else delete x.just[eid]; });
+      toast('Justificativa salva ✓', 'ok');
+    } catch (e) { erro(e); }
+  }
+  // janela comum aos dois relatórios: filtro por situação, justificativa, marcação à mão e PDF
+  function janelaRel(l, mes, resumo, grupos, cab, linhasRel) {
+    const s = situacao(l, mes), just = (AT.run[mes].linhas[l.id] || {}).just || {};
+    const cont = {}; linhasRel.forEach(x => cont[x.g] = (cont[x.g] || 0) + 1);
+    const tabela = '<table style="width:100%;border-collapse:collapse"><thead><tr>' + cab.concat('Justificativa').map(t => '<th style="text-align:left;padding:3px 6px">' + t + '</th>').join('') + '</tr></thead><tbody>'
+      + linhasRel.map(x => '<tr data-g="' + x.g + '" style="border-top:1px solid var(--border);vertical-align:top">' + x.cols.map(c => '<td style="padding:4px 6px">' + c + '</td>').join('') + '<td style="padding:4px 6px">' + campoJust(just, x.eid) + '</td></tr>').join('') + '</tbody></table>';
+    const w = janela(l.nome + ' — ' + mmaa(mes), '<div style="margin-bottom:6px">' + resumo + ' · situação: <b>' + VIS[s.st === 'fora' ? '' : s.st][3] + '</b></div>'
+      + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;align-items:center"><label>Mostrar <select class="fi" data-filtro><option value="">Todas (' + linhasRel.length + ')</option>'
+      + Object.keys(grupos).filter(g => cont[g]).map(g => '<option value="' + g + '">' + grupos[g] + ' (' + cont[g] + ')</option>').join('') + '</select></label><span style="flex:1"></span>' + b('pdfRel', 'PDF', '', 'bsm" style="background:#dc2626;color:#fff;border:0') + '</div>'
+      + '<div style="margin-bottom:8px">Marcar a caixinha à mão: ' + b('manual', '🟩 Concluído', 'data-v="ok"') + ' ' + b('manual', '🟥 Falhou', 'data-v="falha"') + ' ' + b('manual', 'Automático', 'data-v=""') + '</div>' + (linhasRel.length ? tabela : '<p>Nada para mostrar neste mês ainda.</p>'));
+    w.querySelector('[data-filtro]').onchange = ev => w.querySelectorAll('tr[data-g]').forEach(t => { t.style.display = !ev.target.value || t.dataset.g === ev.target.value ? '' : 'none'; });
+    const corpo = w.querySelector('[data-corpo]');
+    corpo.addEventListener('change', ev => { const i = ev.target.closest('[data-just]'); if (i) salvarJust(l.id, mes, i.dataset.just, i.value); });
+    corpo.addEventListener('click', async ev => {
       const bt = ev.target.closest('[data-a]'); if (!bt) return;
       if (bt.dataset.a === 'emp') { ev.preventDefault(); w.remove(); fechar(); goEmpresa(bt.dataset.e); }
-      else if (bt.dataset.a === 'pdfRel') imprimir(l.nome + ' — ' + mmaa(mes), w.querySelector('table').outerHTML);
-      else if (bt.dataset.a === 'manual') {
-        try { await gravarRun(mes, r => { const x = r.linhas[id] || (r.linhas[id] = { empresas: {} }); if (bt.dataset.v) x.manual = bt.dataset.v; else delete x.manual; }); w.remove(); desenhar(); }
+      else if (bt.dataset.a === 'pdfRel') {
+        const t = w.querySelector('table'); if (!t) return;
+        const c = t.cloneNode(true);
+        c.querySelectorAll('tr[data-g]').forEach(tr => { if (tr.style.display === 'none') tr.remove(); });
+        c.querySelectorAll('input[data-just]').forEach(i => i.replaceWith(w.querySelector('input[data-just="' + i.dataset.just + '"]').value));
+        c.querySelectorAll('details').forEach(d => d.setAttribute('open', ''));
+        imprimir(l.nome + ' — ' + mmaa(mes), c.outerHTML);
+      } else if (bt.dataset.a === 'manual') {
+        try { await gravarRun(mes, r => { const x = r.linhas[l.id] || (r.linhas[l.id] = { empresas: {} }); if (bt.dataset.v) x.manual = bt.dataset.v; else delete x.manual; }); w.remove(); desenhar(); }
         catch (e) { erro(e); }
       }
     });
+  }
+  const linkEmp = (eid, nome) => '<a href="#" data-a="emp" data-e="' + E(eid) + '">' + E(eid + ' - ' + nome) + '</a>';
+
+  function relatorio(id, mes) {
+    const l = acharLinha(id);
+    const res = (AT.run[mes].linhas[id] || {}).empresas || {};
+    const apl = aplicaveis(l, mes), ids = new Set(apl.map(e => String(e.eid)));
+    Object.keys(res).forEach(x => ids.add(x));
+    const ordem = { leitura: 0, nao_achou: 1, cadastro: 2, falha: 3, '': 4, ok: 5, pulada: 6 };
+    const rows = [...ids].map(eid => { const r = res[eid] || { st: '' }; return { eid, r, g: r.st === 'falha' ? (r.tipo || 'falha') : r.st }; })
+      .sort((a, c) => (ordem[a.g] - ordem[c.g]) || nomeEmp(a.eid).localeCompare(nomeEmp(c.eid), 'pt-BR'));
+    const rot = g => g === 'ok' ? '<b style="color:#16a34a">✓ concluído</b>' : g === 'pulada' ? 'pulada' : g === '' ? '<span style="color:var(--slate)">não processada</span>' : '<b style="color:#dc2626">✗ ' + (TIPO_FALHA[g] || 'falhou') + '</b>';
+    janelaRel(l, mes, apl.length + ' empresa(s) se aplicam',
+      { leitura: TIPO_FALHA.leitura, nao_achou: TIPO_FALHA.nao_achou, cadastro: TIPO_FALHA.cadastro, falha: 'Falhou', '': 'Não processadas', ok: 'Concluídas', pulada: 'Puladas' },
+      ['Empresa', 'Situação', 'O que aconteceu'],
+      rows.map(x => ({ eid: x.eid, g: x.g, cols: [linkEmp(x.eid, nomeEmp(x.eid)), rot(x.g), '<span style="white-space:pre-wrap">' + E(x.r.msg || '') + '</span>'] })));
+  }
+
+  // NIBO: o que chegou e o que não chegou, empresa por empresa, com todos os pedidos
+  async function relatorioNibo(mes) {
+    const l = acharLinha('nibo');
+    const leu = await sincNibo(true);
+    const v = niboEmpresas(mes), ordem = Object.keys(NIBO_ST);
+    v.sort((a, c) => (ordem.indexOf(a.st) - ordem.indexOf(c.st)) || a.nome.localeCompare(c.nome, 'pt-BR'));
+    const d = AT.nibo[mes];
+    const resumo = (d ? v.length + ' empresa(s) ativas com Documentação Recebida · robô atualizou em ' + E(String(d.atualizado || '').replace('T', ' ').slice(0, 16))
+      : leu === false ? 'Libere a “Pasta de Clientes” (botão 🔑 na linha da NIBO) para ler o resultado do robô' : 'O robô ainda não anotou nada deste mês: rode o ▶ da NIBO')
+      + (d && leu === false ? ' (mostrando o último salvo; a pasta não está liberada)' : '');
+    const nomes = a => a.map(p => E(p.nome)).join('; ');
+    janelaRel(l, mes, resumo, Object.fromEntries(Object.entries(NIBO_ST).map(([k, x]) => [k, x[0]])),
+      ['Empresa', 'Situação', 'Pedidos da NIBO', 'Faltam marcar na Visão geral'],
+      v.map(x => ({ eid: x.eid, g: x.st, cols: [
+        linkEmp(x.eid, x.nome), '<b style="color:' + NIBO_ST[x.st][1] + '">' + NIBO_ST[x.st][0] + '</b>',
+        (x.erro ? '<div style="color:#dc2626">' + E(x.erro) + '</div>' : '')
+          + (x.falta.length ? '<div><b>Não chegou:</b> ' + nomes(x.falta) + '</div>' : '') + (x.falha.length ? '<div style="color:#dc2626"><b>Falhou:</b> ' + nomes(x.falha) + '</div>' : '')
+          + (x.prep.length ? '<div><b>Vem por e-mail:</b> ' + nomes(x.prep) + '</div>' : '')
+          + (x.ped.length ? '<details><summary style="cursor:pointer">todos os ' + x.ped.length + ' pedido(s) · ' + x.veio.length + ' recebido(s)</summary>' + x.ped.map(p => '<div style="font-size:12px">' + E(p.nome) + ' — <b>' + (PED_ST[p.st] || E(p.st)) + '</b>' + (p.pasta ? ' <span style="color:var(--slate)">→ ' + E(p.pasta) + '</span>' : '') + (p.msg ? ' (' + E(p.msg) + ')' : '') + '</div>').join('') + '</details>' : ''),
+        x.semMarca ? x.semMarca + ' item(ns)' : '—'
+      ] })));
   }
 
   function imprimir(titulo, html) {
@@ -454,7 +557,7 @@
         await gravarRun(mes, r => {
           const x = r.linhas.extratos || (r.linhas.extratos = { empresas: {} });
           delete x.manual; x.empresas = x.empresas || {};
-          Object.entries(res).forEach(([e, v]) => { x.empresas[e] = { st: v.st, msg: v.msg, em }; });
+          Object.entries(res).forEach(([e, v]) => { x.empresas[e] = { st: v.st, msg: v.msg, tipo: v.tipo || '', em }; });
         });
         if (document.getElementById('atModal')) desenhar();
       }
@@ -536,7 +639,7 @@
         const cad = c && AT.cfg.cadeias.find(x => x.id === c);
         if (cad && cad.linhas.length && cad.linhas.every(x => ROBOS[x.id])) robosAqui(cad.linhas.map(x => x.id)); else processar(c);
       }
-      else if (a === 'rel') relatorio(l, m);
+      else if (a === 'rel') { if (l === 'nibo') await relatorioNibo(m); else relatorio(l, m); }
       else if (a === 'gear') gear(l);
       else if (a === 'pastasAqui') { if (window.VerificarPastas) VerificarPastas.verificar(); }
       else if (a === 'rec') { const f = fechados(); setFechados(f.includes(c) ? f.filter(x => x !== c) : f.concat(c)); desenhar(); }
