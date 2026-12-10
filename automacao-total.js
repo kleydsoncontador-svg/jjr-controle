@@ -458,9 +458,8 @@
     const res = (AT.run[mes].linhas[id] || {}).empresas || {};
     const apl = aplicaveis(l, mes), ids = new Set(apl.map(e => String(e.eid)));
     Object.keys(res).forEach(x => ids.add(x));
-    const ordem = { leitura: 0, nao_achou: 1, cadastro: 2, falha: 3, '': 4, ok: 5, pulada: 6 };
     const rows = [...ids].map(eid => { const r = res[eid] || { st: '' }; return { eid, r, g: r.st === 'falha' ? (r.tipo || 'falha') : r.st }; })
-      .sort((a, c) => (ordem[a.g] - ordem[c.g]) || nomeEmp(a.eid).localeCompare(nomeEmp(c.eid), 'pt-BR'));
+      .sort((a, c) => Number(a.eid) - Number(c.eid));
     const rot = g => g === 'ok' ? '<b style="color:#16a34a">✓ concluído</b>' : g === 'pulada' ? 'pulada' : g === '' ? '<span style="color:var(--slate)">não processada</span>' : '<b style="color:#dc2626">✗ ' + (TIPO_FALHA[g] || 'falhou') + '</b>';
     janelaRel(l, mes, apl.length + ' empresa(s) se aplicam',
       { leitura: TIPO_FALHA.leitura, nao_achou: TIPO_FALHA.nao_achou, cadastro: TIPO_FALHA.cadastro, falha: 'Falhou', '': 'Não processadas', ok: 'Concluídas', pulada: 'Puladas' },
@@ -472,8 +471,8 @@
   async function relatorioNibo(mes) {
     const l = acharLinha('nibo');
     const leu = await sincNibo(true);
-    const v = niboEmpresas(mes), ordem = Object.keys(NIBO_ST);
-    v.sort((a, c) => (ordem.indexOf(a.st) - ordem.indexOf(c.st)) || a.nome.localeCompare(c.nome, 'pt-BR'));
+    const v = niboEmpresas(mes);
+    v.sort((a, c) => Number(a.eid) - Number(c.eid));   // por ID da empresa (pedido do dono 10/12/2026)
     const d = AT.nibo[mes];
     const resumo = (d ? v.length + ' empresa(s) ativas com Documentação Recebida · robô atualizou em ' + E(String(d.atualizado || '').replace('T', ' ').slice(0, 16))
       : leu === false ? 'Libere a “Pasta de Clientes” (botão 🔑 na linha da NIBO) para ler o resultado do robô' : 'O robô ainda não anotou nada deste mês: rode o ▶ da NIBO')
