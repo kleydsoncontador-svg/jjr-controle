@@ -471,21 +471,26 @@
       const lista = arqs.filter(a => sel.has(a.ym)); if (!lista.length) { toast('Marque ao menos um mês.', 'err'); return; }
       const btn = ov.querySelector('#escfisLoteOk'); btn.disabled = true; const msg = ov.querySelector('#escfisLoteMsg');
       const rep = { ok: [], pulados: 0, semEmp: [], erros: [], notas: 0 };
+      const porMes = {}, mfi = mapaFiliais(); // resultado por empresa, para o % da Automação Total
+      const anota = (a, st, msg) => { const e = String(mfi[a.eid] || a.eid), m = porMes[a.ym] || (porMes[a.ym] = {}); if (!m[e] || st === 'falha') m[e] = { st, msg }; };
       for (let i = 0; i < lista.length; i++) {
         const a = lista[i]; msg.innerHTML = 'Lendo <b>' + E(a.nome) + '</b> (' + (i + 1) + ' de ' + lista.length + ')…';
         if (emps.size && !emps.has(a.eid)) { rep.semEmp.push(a.nome); continue; }
+        const nErros = rep.erros.length;
         try {
           const file = await a.fh.getFile(), atual = sOk(kMes(a.eid, a.ym, a.lv));
-          if (!forcar && atual && atual.arquivo === a.nome && atual.tam === file.size && atual.mod === file.lastModified && atual.rows && atual.rows.length) { rep.pulados++; continue; }
+          if (!forcar && atual && atual.arquivo === a.nome && atual.tam === file.size && atual.mod === file.lastModified && atual.rows && atual.rows.length) { rep.pulados++; anota(a, 'ok', 'livro já importado'); continue; }
           const r = await lerArquivo(file, a.lv);
           if (r.eid && r.eid !== a.eid) { rep.erros.push(a.nome + ': o cabeçalho do PDF é da empresa ' + r.eid); continue; }
           const rows = agrupar(r.rows.filter(x => x.data && (x.numero || x.valor)).map(x => Object.assign(x, { livro: a.lv, es: a.lv === 'E' ? 'E' : 'S' })));
           if (!rows.length) { rep.erros.push(a.nome + ': nenhuma nota reconhecida'); continue; }
           const fora = rows.filter(x => x.data.slice(0, 7) !== a.ym).length;
           gravarLivro(a.eid, a.ym, a.lv, rows, { arquivo: a.nome, tam: file.size, mod: file.lastModified, total: R2(rows.reduce((s, x) => s + x.valor, 0)), foraDoMes: fora });
-          rep.ok.push(a.nome); rep.notas += rows.length;
+          rep.ok.push(a.nome); rep.notas += rows.length; anota(a, 'ok', 'livro importado');
         } catch (e) { rep.erros.push(a.nome + ': ' + e.message); }
+        finally { if (rep.erros.length > nErros) anota(a, 'falha', rep.erros[rep.erros.length - 1]); }
       }
+      if (window.AutomacaoTotal) await AutomacaoTotal.anotar('imp_livros', porMes);
       btn.disabled = false;
       msg.innerHTML = '<b style="color:var(--green)">✓ ' + rep.ok.length + ' livro(s) importado(s), ' + rep.notas + ' nota(s).</b>' + (rep.pulados ? '<br>' + rep.pulados + ' já estavam importados e sem alteração (pulados).' : '')
         + (rep.semEmp.length ? '<br><span style="color:var(--amber)">' + rep.semEmp.length + ' de empresa não cadastrada no site: ' + E(rep.semEmp.slice(0, 8).join(', ')) + (rep.semEmp.length > 8 ? '…' : '') + '</span>' : '')

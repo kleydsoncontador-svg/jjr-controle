@@ -715,7 +715,10 @@
         return;
       }
       // com uma empresa só, não dá para dizer que o mês inteiro foi concluído
-      if (e) toast('Rodou uma empresa só: o mês não foi marcado.', 'ok');
+      if (e) {
+        for (const mes of mesesEntre(de, ate)) for (const id of marcados) if (acharLinha(id).meses.includes(+mes.slice(5))) await anotar(id, { [mes]: { [String(e.eid)]: { st: 'ok', msg: 'robô concluído (marcado em “Terminaram”)' } } });
+        toast('Marcado só para ' + e.eid + ' - ' + e.nome + ' ✓', 'ok');
+      }
       else {
         try {
           for (const mes of mesesEntre(de, ate)) await gravarRun(mes, r => marcados.forEach(id => {
@@ -727,6 +730,58 @@
       w.remove(); desenhar();
       if (window.VerificarPastas) VerificarPastas.verificar();
     };
+  }
+
+  // ───────── resultado das importações, empresa por empresa (alimenta o % da Visão geral) ─────────
+  // porMes = { 'AAAA-MM': { eid: {st, msg} } }. Só acrescenta/atualiza a empresa informada; o resto da chave fica como está.
+  async function anotar(id, porMes) {
+    const em = new Date().toISOString();
+    try {
+      for (const [mes, emps] of Object.entries(porMes || {})) {
+        if (!Object.keys(emps).length) continue;
+        await gravarRun(mes, r => {
+          const x = r.linhas[id] || (r.linhas[id] = { empresas: {} }); x.empresas = x.empresas || {};
+          Object.entries(emps).forEach(([e, v]) => { x.empresas[e] = Object.assign({ marcado: true, em }, v); });
+        });
+      }
+      if (typeof document !== 'undefined' && document.getElementById('atModal') && AT.cfg) desenhar();
+      if (typeof _atotRecarregar === 'function') _atotRecarregar();
+    } catch (e) { console.warn('anotar ' + id, e); toast('A importação rodou, mas não consegui anotar na Automação Total: ' + (e.message || e), 'err'); }
+  }
+  // UneCont lida com um mês escolhido, para todas: quem não tinha nota também foi conferida
+  const empresasDaLinha = (id, mes) => { const l = AT.cfg && acharLinha(id); return l ? aplicaveis(l, mes).map(e => String(e.eid)) : empresas(mes).map(e => String(e.eid)); };
+
+  // Visão geral: quanto das tarefas da Automação Total cada empresa já cumpriu no mês → { eid: {feitas, total, faltam:[nomes]} }
+  async function percentuais(mes) {
+    const m = await lerChaves([KCFG, kRun(mes), kNibo(mes)]);
+    AT.cfg = (m[KCFG] && m[KCFG].cadeias) ? m[KCFG] : PADRAO();
+    AT.run[mes] = m[kRun(mes)] || { linhas: {} }; AT.nibo[mes] = m[kNibo(mes)] || null;
+    const ls = linhas().filter(l => l.meses.includes(+mes.slice(5)));
+    const vale = new Map(ls.map(l => [l.id, new Set(aplicaveis(l, mes).map(e => String(e.eid)))]));
+    const nibo = AT.nibo[mes] ? new Map(niboEmpresas(mes).map(r => [r.eid, r.st])) : null;
+    const res = {};
+    empresas(mes).forEach(e => {
+      const eid = String(e.eid), fm = (e.fechMes || {})[mes] || {}, faltam = [];
+      let total = 0, feitas = 0;
+      ls.forEach(l => {
+        if (!vale.get(l.id).has(eid)) return;                       // vínculo: a empresa não tem a tarefa/documento cadastrado
+        const x = AT.run[mes].linhas[l.id], r = x && x.empresas && x.empresas[eid];
+        if (r && r.st === 'pulada') return;
+        if (l.id === 'imp_folha' && fm.fopag === 'na') return;
+        if (l.id === 'imp_livros' && fm.fiscal === 'na') return;
+        let st = '';
+        if (l.id === 'nibo') {
+          const n = nibo && nibo.get(eid);
+          if (nibo ? (!n || n === 'fora' || n === 'semped') : !itensDoMes(S.chk(eid), 'documentos', e.eid, mes).length) return;
+          if (['falha', 'ok', 'nada', 'parte'].includes(n)) st = n === 'ok' ? 'ok' : 'x';
+        }
+        if (!st) st = (r && r.st) ? r.st : ((x && x.manual) || '');
+        total++;
+        if (st === 'ok') feitas++; else faltam.push(l.nome);
+      });
+      res[eid] = { feitas, total, faltam };
+    });
+    return res;
   }
 
   // ───────── Folha e tributos: lê os PDFs da pasta do mês (o que já está no site é ignorado) ─────────
@@ -758,13 +813,10 @@
     const files = [];
     for (const h of arqs) files.push(await h.getFile());
     const rep = await c.importar(files, eid);
-    if (eid && rep) {
-      await gravarRun(mes, r => {
-        const x = r.linhas[id] || (r.linhas[id] = { empresas: {} }); x.empresas = x.empresas || {};
-        const n = rep.porEmp.get(eid) || 0;
-        x.empresas[eid] = { st: rep.erros ? 'falha' : 'ok', msg: rep.erros ? 'Erro ao gravar: veja o relatório da importação' : n + ' linha(s) nova(s); o que já estava no site foi ignorado', marcado: true, em: new Date().toISOString() };
-      });
-      if (document.getElementById('atModal')) desenhar();
+    if (rep) {
+      // só conta como cumprida a empresa que veio nos PDFs (quem não tinha arquivo continua pendente)
+      const vistas = [...(rep.vistas || [])].filter(x => !eid || x === eid);
+      await anotar(id, { [mes]: Object.fromEntries(vistas.map(x => [x, { st: rep.erros ? 'falha' : 'ok', msg: rep.erros ? 'Erro ao gravar: veja o relatório da importação' : (rep.porEmp.get(x) || 0) + ' linha(s) nova(s); o que já estava no site foi ignorado' }])) });
     }
     return true;
   }
@@ -841,7 +893,7 @@
     const el = ev.target.closest('[data-a]'); if (!el) return;
     const { a, c, l, m, n } = el.dataset;
     try {
-      if (a === 'fechar') fechar();
+      if (a === 'fechar') { fechar(); if (typeof _atotRecarregar === 'function') _atotRecarregar(); }
       else if (a === 'ano') { AT.ano += +n; await carregar(); desenhar(); }
       else if (a === 'atualizar') { await carregar(); desenhar(); await marcarTarefas(); desenhar(); toast('Atualizado ✓', 'ok'); }
       else if (a === 'pdf') pdfPainel();
@@ -873,5 +925,5 @@
     } catch (e) { erro(e); }
   }
 
-  root.AutomacaoTotal = { abrir, fechar, _verRecado: verRecadoDosRobos, _montarComando: montarComando, _padrao: PADRAO, _linkRobos: linkRobos };
+  root.AutomacaoTotal = { abrir, fechar, anotar, empresasDaLinha, percentuais, _verRecado: verRecadoDosRobos, _montarComando: montarComando, _padrao: PADRAO, _linkRobos: linkRobos };
 })(window);
