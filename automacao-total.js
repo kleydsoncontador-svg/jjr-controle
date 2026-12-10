@@ -558,6 +558,38 @@
     };
   }
 
+  // ───────── Aviso de "terminou": só para o Kleydson (pedido de 10/12/2026) ─────────
+  const KAVISO = 'at_aviso_visto';
+  const pedirPermissaoAviso = () => { try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (e) { /* sem aviso do Windows */ } };
+  async function liberarLeituraDoRecado() {
+    try { const raiz = await _lancctbCarregarHandleGenerico('raizClientes'); if (raiz && (await raiz.queryPermission({ mode: 'read' })) !== 'granted') await raiz.requestPermission({ mode: 'read' }); } catch (e) { console.warn('aviso', e); }
+  }
+  // o cartão fica na tela até fechar; o mesmo recado não volta depois de fechado
+  function avisarFim(id, ok, texto) {
+    if (!ehAdmin() || localStorage.getItem(KAVISO) === id) return;
+    const antes = document.getElementById('atAviso');
+    if (antes) { if (antes.dataset.id === id) return; antes.remove(); }
+    const el = document.createElement('div');
+    el.id = 'atAviso'; el.dataset.id = id;
+    el.style.cssText = 'position:fixed;right:14px;top:62px;z-index:99997;max-width:min(380px,92vw);background:' + (ok ? '#166534' : '#B91C1C') + ';color:#fff;padding:12px 14px;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.35);font-size:13px;line-height:1.45;display:flex;gap:10px;align-items:flex-start';
+    el.innerHTML = '<div><b>' + (ok ? '✅ Terminou' : '⚠ Terminou com falha') + '</b><br>' + E(texto) + '</div><button type="button" title="Fechar" style="background:none;border:0;color:#fff;font-size:18px;line-height:1;cursor:pointer">×</button>';
+    el.querySelector('button').onclick = () => { localStorage.setItem(KAVISO, id); el.remove(); };
+    document.body.appendChild(el);
+    try { if (window.Notification && Notification.permission === 'granted' && document.hidden) new Notification(ok ? 'JJR: terminou' : 'JJR: terminou com falha', { body: texto, tag: id }); } catch (e) { /* só o cartão */ }
+  }
+  // robôs deste computador/rede: leem um arquivo local, não pesam no banco
+  async function verRecadoDosRobos() {
+    if (!ehAdmin()) return;
+    try {
+      const raiz = await _lancctbCarregarHandleGenerico('raizClientes');
+      if (!raiz || (await raiz.queryPermission({ mode: 'read' })) !== 'granted') return;
+      const arq = await (await raiz.getDirectoryHandle('@ Robôs JJR')).getFileHandle('robos_status.json');
+      const d = JSON.parse(await (await arq.getFile()).text());
+      if (d && d.id && Date.now() - new Date(d.em).getTime() < 3 * 864e5) avisarFim('robos-' + d.id, !!d.ok, 'Robôs: ' + d.texto);
+    } catch (e) { if (e.name !== 'NotFoundError') console.warn('recado', e); }
+  }
+  if (typeof document !== 'undefined') setInterval(verRecadoDosRobos, 60000);
+
   // ───────── Importar extratos: roda no próprio site (pedido do dono 10/12/2026) ─────────
   let rodandoExtratos = false;
   function extratosAqui() {
@@ -570,7 +602,7 @@
       const bt = ev.target.closest('[data-a="rodar"]'); if (!bt) return;
       const de = w.querySelector('[data-de]').value, ate = w.querySelector('[data-ate]').value || de, eid = w.querySelector('[data-emp]').value;
       if (!de || ate < de) { toast('Confira o período.', 'err'); return; }
-      w.remove(); rodarExtratos(de, ate, eid);
+      pedirPermissaoAviso(); w.remove(); rodarExtratos(de, ate, eid);
     };
   }
   async function rodarExtratos(de, ate, eid) {
@@ -596,7 +628,8 @@
       }
       await marcarTarefas();
       if (document.getElementById('atModal')) desenhar();
-    } catch (e) { erro(e); }
+      avisarFim('extratos-' + Date.now(), true, 'Importação de extratos (' + de.split('-').reverse().join('/') + (ate !== de ? ' a ' + ate.split('-').reverse().join('/') : '') + '). Veja o resultado nas caixinhas da Automação Total.');
+    } catch (e) { erro(e); avisarFim('extratos-' + Date.now(), false, 'Importação de extratos parou: ' + (e.message || e)); }
     finally { rodandoExtratos = false; }
   }
 
@@ -640,6 +673,7 @@
         }
         window.location.href = linkRobos(de, ate, marcados.map(id => ROBOS[id]), emp);
         w.querySelector('[data-aviso]').style.display = '';
+        pedirPermissaoAviso(); liberarLeituraDoRecado();
         return;
       }
       // com uma empresa só, não dá para dizer que o mês inteiro foi concluído
@@ -695,5 +729,5 @@
     } catch (e) { erro(e); }
   }
 
-  root.AutomacaoTotal = { abrir, fechar, _montarComando: montarComando, _padrao: PADRAO, _linkRobos: linkRobos };
+  root.AutomacaoTotal = { abrir, fechar, _verRecado: verRecadoDosRobos, _montarComando: montarComando, _padrao: PADRAO, _linkRobos: linkRobos };
 })(window);
