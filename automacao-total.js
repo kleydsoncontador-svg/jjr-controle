@@ -111,7 +111,7 @@
 
   const NIBO_ST = {
     falha: ['✗ falha na leitura/download', '#dc2626'], nada: ['Não chegou nada', '#d97706'], parte: ['Falta parte', '#d97706'],
-    aguardando: ['O robô ainda não passou', 'var(--slate)'], semped: ['Sem pedido de documento na NIBO', 'var(--slate)'], fora: ['Não está na NIBO', 'var(--slate)'], ok: ['✓ tudo baixado', '#16a34a']
+    aguardando: ['O robô ainda não passou', 'var(--slate)'], semped: ['Sem pedido de documento na NIBO', 'var(--slate)'], fora: ['Não está na NIBO', 'var(--slate)'], ok: ['✓ concluído', '#16a34a']
   };
   const PED_ST = { baixado: 'baixado agora', ja: 'já estava salvo', nao_chegou: 'NÃO CHEGOU', preparando: 'a NIBO vai mandar por e-mail', falha: 'FALHOU', fiscal: 'fiscal (o robô não baixa)', movido: 'era de outro mês: NÃO CHEGOU o deste mês' };
   // mesmos códigos do robô (download_nibo.py: GRUPO_LMA + FATURAMENTO_E_ALUGUEL = Karater)
@@ -142,7 +142,14 @@
       else if (x.erro || falha.length) st = 'falha';
       else if (!veio.length && !prep.length) st = falta.length ? 'nada' : 'semped';
       else st = falta.length || prep.length ? 'parte' : 'ok';
-      return { eid, nome: e.nome, st, ped, falha, falta, prep, veio, erro: x && x.erro, semMarca: docs.filter(i => !(i.meses || {})[mes]).length };
+      const semMarca = docs.filter(i => !(i.meses || {})[mes]).length;
+      // 10/12/2026 (pedido do dono): sem item em aberto na Visão geral não há pendência, mesmo sem ter chegado nada; e ele pode concluir à mão
+      const r = ((((AT.run[mes] || {}).linhas || {}).nibo || {}).empresas || {})[eid], mao = r && r.msg === 'marcado à mão' ? r.st : '';
+      let motivo = '';
+      if (mao === 'ok') { st = 'ok'; motivo = 'mao'; }
+      else if (mao === 'falha') st = 'falha';
+      else if ((st === 'nada' || st === 'parte') && !semMarca) { st = 'ok'; motivo = 'sempend'; }
+      return { eid, nome: e.nome, st, motivo, ped, falha, falta, prep, veio, erro: x && x.erro, semMarca };
     }).filter(Boolean);
   }
   // muda a configuração sempre sobre a versão mais recente do banco
@@ -555,16 +562,16 @@
   }
   // tela inteira comum aos dois relatórios: filtro em cada coluna, justificativa, marcação à mão e PDF
   const TH = 'text-align:left;padding:4px 6px;position:sticky;background:var(--white);';
-  function janelaRel(l, mes, resumo, grupos, cab, linhasRel) {
+  function janelaRel(l, mes, resumo, grupos, cab, linhasRel, semJust) {
     const s = situacao(l, mes), just = (AT.run[mes].linhas[l.id] || {}).just || {};
     const cont = {}; linhasRel.forEach(x => cont[x.g] = (cont[x.g] || 0) + 1);
-    const cols = cab.concat('Justificativa'), LARG = cols.length === 5 ? [20, 11, 43, 9, 17] : [24, 17, 41, 18];
+    const cols = semJust ? cab : cab.concat('Justificativa'), LARG = semJust ? [27, 18, 42, 13] : [24, 17, 41, 18];
     const filtro = (t, i) => i === 1
       ? '<select class="fi" data-f="' + i + '" style="width:100%;padding:3px;font-size:12px"><option value="">Todas (' + linhasRel.length + ')</option>' + Object.keys(grupos).filter(g => cont[g]).map(g => '<option value="' + g + '">' + grupos[g] + ' (' + cont[g] + ')</option>').join('') + '</select>'
       : '<input class="fi" data-f="' + i + '" placeholder="🔎 filtrar" style="width:100%;padding:3px 6px;font-size:12px">';
     const tabela = '<table style="width:100%;table-layout:fixed;border-collapse:collapse"><colgroup>' + LARG.map(x => '<col style="width:' + x + '%">').join('') + '</colgroup><thead><tr>'
       + cols.map(t => '<th style="' + TH + 'top:0">' + t + '</th>').join('') + '</tr><tr data-filtros>' + cols.map((t, i) => '<th style="' + TH + 'top:24px;border-bottom:1px solid var(--border)">' + filtro(t, i) + '</th>').join('') + '</tr></thead><tbody>'
-      + linhasRel.map(x => '<tr data-g="' + x.g + '" style="border-top:1px solid var(--border);vertical-align:top">' + x.cols.map(c => '<td style="padding:5px 6px;overflow-wrap:anywhere">' + c + '</td>').join('') + '<td style="padding:5px 6px">' + campoJust(just, x.eid) + '</td></tr>').join('') + '</tbody></table>';
+      + linhasRel.map(x => '<tr data-g="' + x.g + '" style="border-top:1px solid var(--border);vertical-align:top">' + x.cols.map(c => '<td style="padding:5px 6px;overflow-wrap:anywhere">' + c + '</td>').join('') + (semJust ? '' : '<td style="padding:5px 6px">' + campoJust(just, x.eid) + '</td>') + '</tr>').join('') + '</tbody></table>';
     const w = janela(l.nome + ' — ' + mmaa(mes), '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px;align-items:center"><span>' + resumo + ' · situação: <b>' + VIS[s.st === 'fora' ? '' : s.st][3] + '</b> · <span data-cont></span></span><span style="flex:1"></span>'
       + (empSel() ? 'Marcar à mão (só desta empresa): ' : 'Marcar a caixinha à mão: ') + b('manual', '🟩 Concluído', 'data-v="ok"') + b('manual', '🟥 Falhou', 'data-v="falha"') + b('manual', 'Automático', 'data-v=""') + b('pdfRel', 'PDF', '', 'bsm" style="background:#dc2626;color:#fff;border:0') + '</div>'
       + (linhasRel.length ? tabela : '<p>Nada para mostrar neste mês ainda.</p>'), true);
@@ -592,7 +599,18 @@
         c.querySelectorAll('tr[data-g]').forEach(tr => { if (tr.style.display === 'none') tr.remove(); });
         c.querySelectorAll('input[data-just]').forEach(i => i.replaceWith(w.querySelector('input[data-just="' + i.dataset.just + '"]').value));
         c.querySelectorAll('details').forEach(d => d.setAttribute('open', ''));
+        c.querySelectorAll('button').forEach(x => x.remove());
         imprimir(l.nome + ' — ' + mmaa(mes), c.outerHTML);
+      } else if (bt.dataset.a === 'forcar') { // concluir (ou desfazer) só esta empresa, pelo botão ao lado do nome
+        const eid = bt.dataset.e;
+        try {
+          await gravarRun(mes, r => {
+            const x = r.linhas[l.id] || (r.linhas[l.id] = { empresas: {} }); x.empresas = x.empresas || {};
+            if (bt.dataset.v) x.empresas[eid] = { st: 'ok', msg: 'marcado à mão', marcado: true, em: new Date().toISOString() };
+            else delete x.empresas[eid];
+          });
+          w.remove(); desenhar(); await relatorioNibo(mes);
+        } catch (e) { erro(e); }
       } else if (bt.dataset.a === 'manual') {
         const eid = empSel();
         try {
@@ -645,13 +663,18 @@
     janelaRel(l, mes, resumo, Object.fromEntries(Object.entries(NIBO_ST).map(([k, x]) => [k, x[0]])),
       ['Empresa', 'Situação', 'Pedidos da NIBO', 'Faltam marcar na Visão geral'],
       v.map(x => ({ eid: x.eid, g: x.st, cols: [
-        linkEmp(x.eid, x.nome), '<b style="color:' + NIBO_ST[x.st][1] + '">' + NIBO_ST[x.st][0] + '</b>',
+        (x.st === 'ok' ? '<span style="color:#16a34a;font-weight:800">✔</span> ' : '') + linkEmp(x.eid, x.nome) + '<div style="margin-top:4px">'
+          + (x.motivo === 'mao' ? '<button class="btn bo bsm" data-a="forcar" data-e="' + E(x.eid) + '" data-v="">↺ Desfazer</button>'
+            : x.st === 'ok' ? '' : '<button class="btn bsm" style="background:#16a34a;color:#fff;border:0" data-a="forcar" data-e="' + E(x.eid) + '" data-v="1" title="Dar como concluído este mês, mesmo sem os documentos">✓ Concluir</button>') + '</div>',
+        '<b style="color:' + NIBO_ST[x.st][1] + '">' + NIBO_ST[x.st][0] + '</b>'
+          + (x.motivo === 'mao' ? '<div style="font-size:11.5px;color:var(--slate)">concluído por você</div>'
+            : x.motivo === 'sempend' ? '<div style="font-size:11.5px;color:var(--slate)">' + (x.veio.length ? 'nem tudo chegou' : 'não chegou nada') + ' na NIBO, mas não há pendência na Visão geral</div>' : ''),
         (x.erro ? '<div style="color:#dc2626">' + E(x.erro) + '</div>' : '')
           + (x.falta.length ? '<div><b>Não chegou:</b> ' + nomes(x.falta) + '</div>' : '') + (x.falha.length ? '<div style="color:#dc2626"><b>Falhou:</b> ' + nomes(x.falha) + '</div>' : '')
           + (x.prep.length ? '<div><b>Vem por e-mail:</b> ' + nomes(x.prep) + '</div>' : '')
           + (x.ped.length ? '<details><summary style="cursor:pointer">todos os ' + x.ped.length + ' pedido(s) · ' + x.veio.length + ' recebido(s)</summary>' + x.ped.map(p => '<div style="font-size:12px">' + E(p.nome) + ' — <b>' + (PED_ST[p.st] || E(p.st)) + '</b>' + (p.pasta ? ' <span style="color:var(--slate)">→ ' + E(p.pasta) + '</span>' : '') + (p.msg ? ' (' + E(p.msg) + ')' : '') + '</div>').join('') + '</details>' : ''),
         x.semMarca ? x.semMarca + ' item(ns)' : '—'
-      ] })));
+      ] })), true);
   }
 
   function imprimir(titulo, html) {
@@ -756,7 +779,6 @@
 
   // ───────── Importar extratos: roda no próprio site (pedido do dono 10/12/2026) ─────────
   let rodandoExtratos = false;
-  const quieto = n => { if (typeof _autoQuieto === 'function') _autoQuieto(n); }; // sem janelas de alerta enquanto processa
   function extratosAqui() {
     const l = acharLinha('extratos'), f = fechAtual();
     const w = janela('▶ ' + l.nome, '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px"><label>De <input type="month" class="fi" data-de value="' + f + '"></label><label>até <input type="month" class="fi" data-ate value="' + f + '"></label>'
@@ -774,7 +796,6 @@
     if (rodandoExtratos) { toast('A importação de extratos já está em andamento.', 'err'); return; }
     if (!_podeImportarEmLote(currentUser)) { toast('Importação em lote é restrita à equipe da Automação Total.', 'err'); return; }
     rodandoExtratos = true;
-    quieto(1);
     try {
       const l = acharLinha('extratos');
       abrirLancctbImportarExtratosLoteModal();
@@ -796,7 +817,7 @@
       if (document.getElementById('atModal')) desenhar();
       avisarFim('extratos-' + Date.now(), true, 'Importação de extratos (' + de.split('-').reverse().join('/') + (ate !== de ? ' a ' + ate.split('-').reverse().join('/') : '') + '). Veja o resultado nas caixinhas da Automação Total.');
     } catch (e) { erro(e); avisarFim('extratos-' + Date.now(), false, 'Importação de extratos parou: ' + (e.message || e)); }
-    finally { rodandoExtratos = false; quieto(-1); }
+    finally { rodandoExtratos = false; }
   }
 
   // ───────── Robôs: o botão abre os programas neste computador (link jjrnibo://, instalado 1x pelo INSTALAR_BOTAO_NIBO_NO_SITE.bat) ─────────
@@ -1010,8 +1031,7 @@
       pedirPermissaoAviso();
       try { await _lancctbTemAcessoPastaTransfRede(true); } catch (e) { console.warn(e); } // a permissão da pasta do TXT precisa do clique
       w.remove();
-      quieto(1);
-      try { await rodarLancamentos(mes, eid, soTxt); } catch (e) { erro(e); } finally { quieto(-1); }
+      try { await rodarLancamentos(mes, eid, soTxt); } catch (e) { erro(e); }
     };
   }
   const BOTOES_LANC = [
@@ -1147,7 +1167,6 @@
       if (paradas.length) toast('Ainda não rodam sozinhas no site: ' + paradas.join('; ') + '. Use o “Comando para o Claude”.', 'err');
       if (!ids.length) { if (!paradas.length) toast('Marque ao menos uma tarefa “no site”.', 'err'); return; }
       pedirPermissaoAviso(); w.remove();
-      quieto(1);
       try {
         if (ids.includes('pastas') && window.VerificarPastas) await VerificarPastas.verificar(eid, { quieto: true }); // usa o Fechamento atual do topo
         if (ids.includes('imp_nf')) await nfDaEmpresa(m, eid);
@@ -1163,7 +1182,6 @@
         if (ids.includes('lanc')) await rodarLancamentos(m, eid, false);
         else if (ids.includes('txt')) await rodarLancamentos(m, eid, true);
       } catch (err) { erro(err); }
-      finally { quieto(-1); }
     };
   }
   // trocou a empresa no topo com o módulo aberto: redesenha
