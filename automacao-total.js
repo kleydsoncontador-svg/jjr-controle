@@ -477,8 +477,8 @@
       + '<label data-blnome style="display:none">Nome que a NIBO e o Mister vão procurar <input class="fi" data-nome maxlength="60"></label></div>'
       + ls.map(l => '<label style="display:flex;gap:6px"><input type="checkbox" data-id="' + E(l.id) + '" checked>' + E(l.nome) + '</label>').join('')
       + '<div style="margin-top:10px">' + b('rodar', '▶ Abrir no computador', '', 'bp') + '</div>'
-      + '<div data-aviso style="display:none;margin-top:8px;padding:8px 10px;border:2px solid #d97706;border-radius:8px;font-weight:700">Não apareceu a janela preta? Falta instalar neste computador (só 1 vez): dê dois cliques no atalho “Instalar botão NIBO no site”, na área de trabalho, e clique de novo aqui.</div>'
-      + '<div style="color:var(--slate);margin:8px 0 14px">Rodam numa janela preta, um depois do outro (pode minimizar). Tributos: o mês é o do pagamento das guias. Portal Nacional: baixa tudo o que houver de novo. Se o navegador perguntar, permita. Não abriu? Neste computador, rode uma vez o atalho “Instalar botão NIBO no site” da área de trabalho.</div>'
+      + '<div data-aviso style="display:none;margin-top:8px;padding:8px 10px;border:2px solid #d97706;border-radius:8px;font-weight:700">Pedido enviado. Em instantes o Windows avisa no canto da tela que começou. Sem aviso? Falta instalar neste computador (1 vez): atalho “Instalar botão NIBO no site”, na área de trabalho.</div>'
+      + '<div style="color:var(--slate);margin:8px 0 14px">Rodam escondidos, um depois do outro; o Windows avisa no canto quando começar e terminar (Mister e ONVIO ainda abrem o navegador deles). Tributos: o mês é o do pagamento das guias. Portal Nacional: baixa tudo o que houver de novo. Se o navegador perguntar, permita.</div>'
       + '<div style="border-top:1px solid var(--border);padding-top:10px;display:flex;gap:8px;flex-wrap:wrap">' + b('pronto', '✓ Terminaram: marcar concluído e verificar pastas') + b('conferir', 'Comando para o Claude conferir') + '</div>');
     const sel = w.querySelector('[data-emp]');
     sel.onchange = () => {
