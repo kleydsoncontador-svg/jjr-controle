@@ -202,7 +202,11 @@
     imp_une: soEmpresa(() => { window._impAutomacao = true; abrirLancctbUnecontModal(); }),
     imp_folha: () => importarDaPasta('imp_folha'),
     imp_trib: () => importarDaPasta('imp_trib'),
-    imp_livros: () => EscFis.importarLote(empSel())
+    imp_livros: () => EscFis.importarLote(empSel()),
+    comp_pag: () => importarDasPastas('comp_pag'),
+    comp_rec: () => importarDasPastas('comp_rec'),
+    fluxo: () => importarDasPastas('fluxo'),
+    aplic: () => importarDasPastas('aplic')
   };
   const NO_SITE = ['pastas', 'extratos'].concat(Object.keys(TELA));
   // pastas que o navegador precisa liberar (mesmas chaves que as importações já usam)
@@ -218,7 +222,7 @@
     folha: Object.assign({ nome: 'FOPAG do Mês' }, gen('raizFopagDoMes')),
     tributos: Object.assign({ nome: 'Tributos do Mês' }, gen('raizTributos'))
   };
-  const PASTAS_DA_LINHA = { nibo: ['clientes'], rmister: ['mister'], ronvio: ['tributos'], rnfse: ['nfse'], imp_folha: ['folha'], imp_trib: ['tributos'], imp_nf: ['sieg', 'nfse'], extratos: ['mister', 'semauto'], imp_une: ['unecont'], imp_livros: ['livros'] };
+  const PASTAS_DA_LINHA = { nibo: ['clientes'], rmister: ['mister'], ronvio: ['tributos'], rnfse: ['nfse'], imp_folha: ['folha'], imp_trib: ['tributos'], imp_nf: ['sieg', 'nfse'], extratos: ['mister', 'semauto'], imp_une: ['unecont'], imp_livros: ['livros'], comp_pag: ['clientes'], comp_rec: ['clientes'], fluxo: ['clientes'], aplic: ['clientes'] };
   const estadoPasta = async k => { const h = await PASTAS[k].ler(); if (!h) return 'sem'; return (await h.queryPermission({ mode: 'read' })) === 'granted' ? 'ok' : 'reautorizar'; };
   async function pintarPastas() {
     for (const el of document.querySelectorAll('#atModal [data-a="pasta"]')) {
@@ -942,6 +946,24 @@
     };
   }
 
+  // documentos pedidos na Visão geral que cada tarefa importa (N/A e S/M não têm o que importar)
+  const pedidosDe = (ids, eid, mes) => Object.fromEntries(ids.map(id => { const l = acharLinha(id); return [id, itensDoMes(S.chk(eid), 'documentos', eid, mes).filter(i => bate(i.nome, l.filtro) && !['na', 'sm'].includes((i.meses || {})[mes]) && !(id === 'comp_pag' && norm(i.nome).includes('salario')))]; })); // salário tem aba própria
+  // comprovantes, fluxo e aplicações: ▶ da linha pergunta o mês e importa da Pasta de Clientes, só a empresa do topo
+  function importarDasPastas(id) {
+    const eid = empSel();
+    if (!eid) { toast('Escolha a empresa no campo “Empresa” lá no topo e clique de novo.', 'err'); return; }
+    const w = janela('▶ ' + acharLinha(id).nome, '<label>Mês da pasta <input type="month" class="fi" data-mes value="' + fechAtual() + '"></label>'
+      + '<div style="margin:8px 0;color:var(--slate)">Só a empresa <b>' + E(eid + ' - ' + nomeEmp(eid)) + '</b>. Busca na Pasta de Clientes o que está pedido na Visão geral.</div>'
+      + b('pastas1', '▶ Importar', '', 'bp'));
+    w.querySelector('[data-corpo]').onclick = async ev => {
+      if (!ev.target.closest('[data-a="pastas1"]')) return;
+      const mes = w.querySelector('[data-mes]').value;
+      if (!mes) { toast('Escolha o mês.', 'err'); return; }
+      pedirPermissaoAviso(); w.remove();
+      try { await AutoImportar.rodar([id], eid, mes, pedidosDe([id], eid, mes)); } catch (e) { erro(e); }
+    };
+  }
+
   // ───────── Processar por empresa: a escolhida no topo ─────────
   // todos os processos aparecem, cada tarefa com a sua caixinha (pedido do dono 10/12/2026: "faltou os demais processos")
   const comoRoda = id => ROBOS[id] ? 'robo' : NO_SITE.includes(id) ? 'site' : 'claude';
@@ -1034,6 +1056,9 @@
         if (ids.includes('extratos')) await rodarExtratos(m, m, eid);
         if (ids.includes('imp_une')) await uneDaEmpresa(m, eid);
         if (ids.includes('imp_livros')) await EscFis.importarLote(eid); // pergunta os meses antes: janela por último
+        // depois do extrato: comprovantes (sozinhos), fluxo e aplicações (conferindo arquivo por arquivo)
+        const dasPastas = ids.filter(x => window.AutoImportar && AutoImportar.TIPOS[x]);
+        if (dasPastas.length) await AutoImportar.rodar(dasPastas, eid, m, pedidosDe(dasPastas, eid, m));
       } catch (err) { erro(err); }
     };
   }

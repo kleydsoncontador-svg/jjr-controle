@@ -1,0 +1,225 @@
+// Automação Total — importa das pastas escolhidas (pedido do dono 10/12/2026): comprovantes, fluxo de caixa e aplicações, uma empresa por vez.
+// Comprovantes: lê e grava sozinho (o site já barra repetidos). Fluxo e aplicações: abre a janela de sempre com o arquivo já lido,
+// para conferir antes de gravar (no fluxo, linha sem Nº de nota não é reconhecida como repetida).
+// Usa só os leitores determinísticos do site: nunca chama IA.
+(function (root) {
+  const E = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  const mmaa = m => m.slice(5) + '/' + m.slice(0, 4);
+  const TIPOS = {
+    comp_pag: { nome: 'Comprovantes de pagamento', ext: /\.pdf$/i },
+    comp_rec: { nome: 'Comprovantes de recebimento', ext: /\.(pdf|xlsx?|csv)$/i },
+    fluxo: { nome: 'Fluxo de caixa', ext: /\.(pdf|xlsx?|xlsb|csv)$/i },
+    aplic: { nome: 'Aplicações financeiras', ext: /\.(pdf|xlsx?)$/i }
+  };
+
+  // Origem: a PASTA DE CLIENTES (pedido do dono 10/12/2026), com a mesma busca do "Verificar pastas":
+  // para cada documento pedido na Visão geral, os arquivos daquele mês na pasta do cliente.
+  async function pastaDeClientes() {
+    const raiz = await _lancctbCarregarHandleGenerico('raizClientes');
+    if (!raiz) throw new Error('Libere a “Pasta de Clientes” (botão 🔑 na linha da tarefa).');
+    if ((await raiz.queryPermission({ mode: 'read' })) !== 'granted' && (await raiz.requestPermission({ mode: 'read' })) !== 'granted') throw new Error('Sem permissão na “Pasta de Clientes”. Clique no botão 🔑 e permita.');
+    return raiz;
+  }
+  // itens = documentos pedidos na Visão geral que pertencem à tarefa → { meus: [{name, item, getFile}], outros, semArquivo: [texto] }
+  async function arquivosDaEmpresa(tipo, mes, eid, itens) {
+    if (!itens || !itens.length) return { meus: [], outros: [], semArquivo: ['não há documento deste tipo pedido na Visão geral'] };
+    const raiz = await pastaDeClientes();
+    let dir = null;
+    for await (const e of raiz.values()) { const m = e.kind === 'directory' && e.name.match(/(\d+)\s*$/); if (m && Number(m[1]) === Number(eid)) { dir = e; break; } }
+    if (!dir) throw new Error('Não achei a pasta do cliente ' + eid + ' em “' + raiz.name + '”.');
+    const todos = await VerificarPastas._listar(dir, [], 1, []);
+    const emp = S.emps().find(e => String(e.eid) === eid), contas = await contasDaEmpresa(eid), pedidosTodos = (S.chk(eid).documentos || []);
+    const meus = new Map(), outros = new Map(), semArquivo = [];
+    for (const item of itens) {
+      const r = VerificarPastas._candidatos(item, emp, contas, pedidosTodos, todos, []);
+      if (r.motivo) { semArquivo.push(item.nome + ': ' + r.motivo); continue; }
+      // o extrato consolidado da conta serve para conferir que a aplicação chegou, mas não é o extrato da aplicação
+      const doMes = r.arquivos.filter(a => VerificarPastas._mesDoArquivo(a) === mes && !/^(~\$|\.)/.test(a.nome) && !(tipo === 'aplic' && a.pastas.some(x => norm(x) === 'extratos de contas correntes')));
+      if (!doMes.length) { semArquivo.push(item.nome + ': não há arquivo de ' + mmaa(mes) + ' na pasta'); continue; }
+      for (const a of doMes) {
+        const chave = a.pastas.concat(a.nome).join('/'), x = { name: a.nome, item: item.nome, getFile: () => a.h.getFile() };
+        const mapa = TIPOS[tipo].ext.test(a.nome) ? meus : outros;
+        if (!mapa.has(chave)) mapa.set(chave, x);
+      }
+    }
+    const ordem = (a, b) => a.name.localeCompare(b.name, 'pt-BR', { numeric: true });
+    return { meus: [...meus.values()].sort(ordem), outros: [...outros.values()].sort(ordem), semArquivo };
+  }
+  async function contasDaEmpresa(eid) {
+    const { data, error } = await _supaClient.from('agencias_bancarias').select('*').eq('empresa_eid', eid).order('banco_nome');
+    if (error) throw error;
+    return data || [];
+  }
+  const BANCOS = ['itau', 'bradesco', 'sicoob', 'mercado pago', 'santander', 'inter', 'caixa', 'banrisul', 'nubank', 'sicredi', 'safra', 'brasil'];
+  // conta pelo nome do arquivo: só quando o banco citado bate com UMA conta (ou a empresa só tem uma)
+  function contaDoArquivo(nome, contas) {
+    const ativas = contas.filter(c => c.ativo !== false);
+    if (ativas.length === 1) return String(ativas[0].id);
+    const n = norm(nome).replace(/banco do brasil|\bbb\b/g, 'brasil'), b = BANCOS.find(x => n.includes(x));
+    if (!b) return '';
+    const hits = ativas.filter(c => norm(c.banco_nome).includes(b));
+    return hits.length === 1 ? String(hits[0].id) : '';
+  }
+
+  function janela(titulo) {
+    const w = document.createElement('div');
+    w.dataset.atJanela = '1';
+    w.style.cssText = 'position:fixed;top:52px;left:0;right:0;bottom:0;background:rgba(0,0,0,.55);z-index:905;display:flex;align-items:center;justify-content:center';
+    w.innerHTML = '<div style="background:var(--white);color:var(--ink);border:1px solid var(--border);border-radius:10px;padding:16px;width:min(760px,94vw);max-height:calc(100vh - 90px);overflow:auto;font-size:13px">'
+      + '<div style="display:flex;gap:10px;align-items:center;margin-bottom:10px"><button class="btn bo bsm" data-x>‹ Voltar</button><b style="font-size:16px">' + E(titulo) + '</b></div><div data-corpo></div></div>';
+    w.querySelector('[data-x]').onclick = () => w.remove();
+    document.body.appendChild(w);
+    return { w, linha: html => { const d = document.createElement('div'); d.style.cssText = 'padding:3px 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere'; d.innerHTML = html; w.querySelector('[data-corpo]').appendChild(d); return d; } };
+  }
+
+  // ───────── comprovantes: lê cada PDF/planilha e salva pelo mesmo caminho do botão "Salvar" ─────────
+  async function comprovantes(tipo, eid, mes, rel, itens) {
+    const t = TIPOS[tipo], ehRec = tipo === 'comp_rec', tp = ehRec ? 'recebimento' : 'pagamento';
+    const { meus, outros, semArquivo } = await arquivosDaEmpresa(tipo, mes, eid, itens);
+    rel.linha('<b>' + t.nome + '</b> — ' + (meus.length ? meus.length + ' arquivo(s) para ler' : 'nenhum arquivo para ler em ' + mmaa(mes)));
+    semArquivo.forEach(x => rel.linha('⚠ ' + E(x)));
+    outros.forEach(h => rel.linha('⚠ ' + E(h.name) + ' — formato que o site não lê (importe à mão)'));
+    if (!meus.length) return { ok: false, msg: semArquivo.join('; ') || 'só há arquivo em formato que o site não lê', tipo: 'nao_achou' };
+    const antes = { eid: _lancctbEidAtual, tipo: _lancctbUploadComprovTipo, previa: _lancctbComprovPreview, pag: _lancctbComprovContaSel, rec: _lancctbComprovRecebContaSel, ags: _lancctbUltimasAgenciasComprov };
+    let salvos = 0, jaTinha = 0, problemas = 0;
+    try {
+      _lancctbEidAtual = eid; _lancctbUploadComprovTipo = tp; _lancctbComprovForcarIA = false; window._impAuto = true;
+      if (!(await _lancctbTemExtratoParaComprovante())) {
+        rel.linha('✗ Suba primeiro o <b>extrato bancário</b> desta empresa: o comprovante procura o pagamento dentro do extrato.');
+        return { ok: false, msg: 'falta o extrato bancário', tipo: 'cadastro' };
+      }
+      const contas = await contasDaEmpresa(eid);
+      _lancctbUltimasAgenciasComprov = contas;
+      let lista = meus;
+      if (ehRec && window.DetPers) { // relatórios personalizados (P.H.), como na tela de upload
+        const planilhas = []; for (const h of lista.filter(h => /\.xlsx?$/i.test(h.name))) planilhas.push(await h.getFile());
+        if (planilhas.length) {
+          const r = await DetPers.importarComprovantes(planilhas, rel.linha('lendo relatórios…'));
+          if (r && r.nomes && r.nomes.length) { lista = lista.filter(h => !r.nomes.includes(h.name)); r.nomes.forEach(n => rel.linha('✔ ' + E(n) + ' — relatório personalizado importado')); }
+        }
+      }
+      for (const h of lista) {
+        const status = rel.linha(E(h.name) + ' — lendo…');
+        try {
+          const lidos = await _lancctbProcessarUmArquivoComprovante(await h.getFile(), status, tp);
+          const bons = lidos.filter(c => Number(c.valor_pago) && c.data_pagamento), ruins = lidos.length - bons.length;
+          const conta = contaDoArquivo(h.name, contas);
+          let r = { salvos: 0, ignorados: 0 };
+          if (bons.length) {
+            _lancctbComprovPreview = bons.map(c => Object.assign(c, { _incluir: true }));
+            if (ehRec) _lancctbComprovRecebContaSel = conta; else _lancctbComprovContaSel = conta;
+            r = await confirmarLancctbImportComprovantes();
+            if (!r || r.erro) throw new Error((r && r.erro) || 'não gravou');
+          }
+          salvos += r.salvos; jaTinha += r.ignorados; problemas += ruins;
+          status.innerHTML = (ruins ? '⚠ ' : '✔ ') + E(h.name) + ' — ' + r.salvos + ' salvo(s)' + (r.ignorados ? ', ' + r.ignorados + ' já estavam no site' : '')
+            + (ruins ? ', <b>' + ruins + ' sem data ou valor (não salvos)</b>' : '') + (conta ? '' : ' · sem banco definido');
+        } catch (e) { problemas++; status.innerHTML = '✗ ' + E(h.name) + ' — ' + E(e.message || e); }
+      }
+    } finally {
+      window._impAuto = false;
+      _lancctbEidAtual = antes.eid; _lancctbUploadComprovTipo = antes.tipo; _lancctbComprovPreview = antes.previa; _lancctbComprovContaSel = antes.pag; _lancctbComprovRecebContaSel = antes.rec; _lancctbUltimasAgenciasComprov = antes.ags;
+    }
+    rel.linha('<b>' + t.nome + ': ' + salvos + ' salvo(s)' + (jaTinha ? ', ' + jaTinha + ' já estavam no site' : '') + (problemas ? ', ' + problemas + ' com problema' : '') + '</b>');
+    return { ok: !problemas && !outros.length && !semArquivo.length, msg: salvos + ' salvo(s), ' + jaTinha + ' já no site' + (problemas ? ', ' + problemas + ' com problema (ver relatório)' : '') + (semArquivo.length ? '; ' + semArquivo.join('; ') : '') };
+  }
+
+  // ───────── fluxo e aplicações: um arquivo por vez na janela de sempre ─────────
+  const aberta = id => { const m = document.getElementById(id); return !!m && m.classList.contains('open'); };
+  function porArquivo(input, file) {
+    const dt = new DataTransfer(); dt.items.add(file);
+    document.getElementById(input).files = dt.files;
+  }
+  // cartão no canto enquanto a pessoa confere; devolve 'fechou' (importou ou cancelou) ou 'parar'
+  function esperarFechar(modal, texto) {
+    return new Promise(resolve => {
+      const c = document.createElement('div');
+      c.style.cssText = 'position:fixed;left:14px;bottom:14px;z-index:99998;max-width:340px;background:var(--white);color:var(--ink);border:2px solid var(--teal);border-radius:10px;padding:10px 12px;font-size:12.5px;box-shadow:0 8px 24px rgba(0,0,0,.35)';
+      c.innerHTML = texto + '<div style="margin-top:8px"><button type="button" class="btn bo bsm">Parar por aqui</button></div>';
+      document.body.appendChild(c);
+      const fim = v => { clearInterval(t); c.remove(); resolve(v); };
+      const t = setInterval(() => { const m = document.getElementById(modal); if (!m || !m.classList.contains('open') && m.style.display !== 'block') fim('fechou'); }, 600);
+      c.querySelector('button').onclick = () => { closeModal(modal); fim('parar'); };
+    });
+  }
+  async function fluxo(eid, mes, itens) {
+    const { meus, semArquivo } = await arquivosDaEmpresa('fluxo', mes, eid, itens);
+    if (!meus.length) { toast('Fluxo de caixa: ' + (semArquivo.join('; ') || 'nenhum arquivo em ' + mmaa(mes)), 'err'); return; }
+    const [a, m] = mes.split('-').map(Number), prox = m === 12 ? (a + 1) + '-01-01' : a + '-' + String(m + 1).padStart(2, '0') + '-01';
+    const contas = await contasDaEmpresa(eid), antes = _lancctbEidAtual;
+    for (let i = 0; i < meus.length; i++) {
+      const h = meus[i];
+      const { count } = await _supaClient.from('fluxo_caixa_lancamentos').select('id', { count: 'exact', head: true }).eq('empresa_eid', eid).gte('data', mes + '-01').lt('data', prox);
+      _lancctbEidAtual = eid; _lancctbUltimasAgencias = contas; window._impSemBarra = true;
+      try { await abrirLancctbFluxoImportModal(); } finally { window._impSemBarra = false; }
+      porArquivo('lancctbFluxoImportArquivo', await h.getFile());
+      const soMes = document.getElementById('lancctbFluxoImportSoMesAtual'); if (soMes) soMes.checked = mes === String(S.fechAtual());
+      const sel = document.getElementById('lancctbFluxoImportConta'); if (sel) sel.value = contaDoArquivo(h.name, contas);
+      if (/receb/.test(norm(h.name)) || (/receb/.test(norm(h.item)) && !/pag/.test(norm(h.item)))) { const tp = document.getElementById('lancctbFluxoImportTipo'); if (tp) tp.value = 'entrada'; }
+      document.getElementById('lancctbFluxoImportStatus').insertAdjacentHTML('beforebegin', '<div style="margin-top:8px;padding:7px 10px;border:2px solid ' + (count ? '#d97706' : 'var(--border)') + ';border-radius:8px;font-size:12.5px"><b>' + E(h.name) + '</b><br>'
+        + (mes !== String(S.fechAtual()) ? '⚠ O Fechamento atual no topo está em ' + mmaa(String(S.fechAtual())) + ', então a opção “só o mês” fica desligada: confira as datas.<br>' : '')
+        + (count ? '⚠ Já há ' + count + ' lançamento(s) de fluxo desta empresa em ' + mmaa(mes) + '. Se este arquivo já foi importado, clique em Cancelar.' : 'Ainda não há fluxo desta empresa em ' + mmaa(mes) + '.') + '</div>');
+      await _lancctbFluxoLerArquivo();
+      const r = await esperarFechar('mLancctbUpload', '<b>Fluxo de caixa — arquivo ' + (i + 1) + ' de ' + meus.length + '</b><br>' + E(h.name) + '<br>Confira e clique em Importar (ou Cancelar para pular).');
+      if (r === 'parar') break;
+    }
+    if (antes && antes !== eid) setTimeout(() => { if (_lancctbEidAtual === eid) _lancctbEidAtual = antes; }, 30000);
+  }
+  // qual aplicação cadastrada é a do arquivo: pelas palavras do tipo e do banco; só vale se UMA ganhar
+  const PALAVRAS = ['aut mais', 'cdb-di', 'cdb di', 'cdb', 'plus', 'fidelidade', 'facil', 'rende facil', 'invest facil', 'fundo', 'caixinha', 'cofrinho', 'xp', 'agil', 'garantida', 'posicao', 'quadro', 'itau', 'bradesco', 'santander', 'banrisul', 'nubank', 'inter', 'brasil', 'sicoob', 'mercado pago', 'caixa'];
+  function aplicacaoDoArquivo(nome, apps) {
+    const base = n => norm(n).replace(/\bbb\b/g, 'brasil').replace(/rende facil/g, 'rende facil brasil').replace(/_?\d{4}[-.]\d{2}.*$/, '').replace(/\.\w+$/, '');
+    const f = base(nome.replace(/^.*?-\s*\d+\s+-\s/, ''));
+    const notas = apps.map(p => { const g = base(p.nome); return { p, n: PALAVRAS.filter(w => f.includes(w) && g.includes(w)).length - PALAVRAS.filter(w => f.includes(w) !== g.includes(w)).length * 0.4 }; })
+      .filter(x => x.n > 0).sort((x, y) => y.n - x.n);
+    return notas.length && (notas.length === 1 || notas[0].n > notas[1].n) ? notas[0].p : null;
+  }
+  async function aplic(eid, mes, itens) {
+    const { meus, semArquivo } = await arquivosDaEmpresa('aplic', mes, eid, itens);
+    if (!meus.length) { toast('Aplicações: ' + (semArquivo.join('; ') || 'nenhum arquivo em ' + mmaa(mes)), 'err'); return; }
+    const apps = Object.entries(getGanhos(eid) || {}).filter(([, g]) => g && g.nome).map(([pid, g]) => ({ pid, nome: g.nome }));
+    const semDono = [];
+    for (let i = 0; i < meus.length; i++) {
+      // a aplicação cadastrada com o mesmo nome do documento pedido; senão, pelas palavras do nome do arquivo
+      const h = meus[i], dona = apps.find(p => norm(p.nome) === norm(h.item)) || aplicacaoDoArquivo(h.name, apps);
+      if (!dona) { semDono.push(h.name); continue; }
+      abrirGanhoUploadIAModal(eid, dona.pid);
+      porArquivo('ganhoUploadIAArquivo', await h.getFile());
+      document.getElementById('ganhoUploadIAStatus').innerHTML = '<b>' + E(h.name) + '</b> → aplicação <b>' + E(dona.nome) + '</b>';
+      _ganhoUploadIAExtrair(false);
+      const r = await esperarFechar('mGanhoUploadIA', '<b>Aplicações — arquivo ' + (i + 1) + ' de ' + meus.length + '</b><br>' + E(h.name) + '<br>Aplicação: <b>' + E(dona.nome) + '</b>. Confira, salve e feche a janela.');
+      if (r === 'parar') return;
+    }
+    if (semDono.length) {
+      const rel = janela('Aplicações sem correspondência — importe à mão em Ganhos / Rendimentos');
+      semDono.forEach(n => rel.linha(E(n)));
+      rel.linha('<span style="color:var(--slate)">Não achei uma aplicação cadastrada que combine com o nome destes arquivos (ou há mais de uma parecida).</span>');
+    }
+  }
+
+  // tipos = ids das linhas da Automação Total; comprovantes primeiro (rodam sozinhos), depois os que pedem conferência
+  // pedidos = { id da linha: [documentos da Visão geral daquela tarefa] }
+  async function rodar(tipos, eid, mes, pedidos) {
+    if (!eid) { toast('Escolha a empresa no campo “Empresa” lá no topo.', 'err'); return; }
+    const auto = ['comp_pag', 'comp_rec'].filter(t => tipos.includes(t));
+    if (auto.length) {
+      const emp = S.emps().find(e => String(e.eid) === String(eid));
+      const rel = janela('Comprovantes — ' + eid + ' - ' + (emp ? emp.nome : '') + ' — ' + mmaa(mes));
+      for (const t of auto) {
+        let r;
+        try { r = await comprovantes(t, String(eid), mes, rel, pedidos[t]); }
+        catch (e) { console.error(e); rel.linha('✗ <b>' + TIPOS[t].nome + ':</b> ' + E(e.message || e)); r = { ok: false, msg: String(e.message || e), tipo: 'nao_achou' }; }
+        if (window.AutomacaoTotal) await AutomacaoTotal.anotar(t, { [mes]: { [eid]: { st: r.ok ? 'ok' : 'falha', msg: r.msg, tipo: r.tipo || '' } } });
+      }
+      rel.linha('<b>Terminou.</b>');
+    }
+    for (const [t, f] of [['fluxo', fluxo], ['aplic', aplic]]) {
+      if (!tipos.includes(t)) continue;
+      try { await f(String(eid), mes, pedidos[t]); } catch (e) { console.error(e); toast(TIPOS[t].nome + ': ' + (e.message || e), 'err'); }
+      if (window.AutomacaoTotal) AutomacaoTotal.atualizar();
+    }
+  }
+
+  root.AutoImportar = { rodar, TIPOS, _arquivos: arquivosDaEmpresa, _contaDoArquivo: contaDoArquivo, _aplicacaoDoArquivo: aplicacaoDoArquivo };
+})(window);

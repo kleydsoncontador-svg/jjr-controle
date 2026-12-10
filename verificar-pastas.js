@@ -29,7 +29,7 @@
   }
   async function listar(dir,caminho,nivel,saida){
     for await (const e of dir.values()){
-      if(e.kind==='file'){ if(!/^~\$|^thumbs\.db$|\.lnk$|\.ini$/i.test(e.name)) saida.push({nome:e.name,pastas:caminho}); }
+      if(e.kind==='file'){ if(!/^~\$|^thumbs\.db$|\.lnk$|\.ini$/i.test(e.name)) saida.push({nome:e.name,pastas:caminho,h:e}); }
       else if(nivel<4 && !IGNORAR.test(norm(e.name)||e.name)) await listar(e,caminho.concat(e.name),nivel+1,saida);
     }
     return saida;
@@ -156,5 +156,5 @@
       if(window.AutomacaoTotal) AutomacaoTotal.atualizar();
     };
   }
-  window.VerificarPastas={verificar,_pasta:pasta,_candidatos:candidatos,_mesDe:mesDe,_mesDoArquivo:mesDoArquivo};
+  window.VerificarPastas={verificar,_listar:listar,_pasta:pasta,_candidatos:candidatos,_mesDe:mesDe,_mesDoArquivo:mesDoArquivo};
 })();
