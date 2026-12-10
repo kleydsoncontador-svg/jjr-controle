@@ -68,9 +68,9 @@
   const info = (e, extra) => '<div style="font-size:10.5px;line-height:1.25;color:var(--slate)" title="' + E((e.usuario || '') + (e.motivo ? ' — ' + e.motivo : '')) + '">' + dhm(e.criado_em) + (extra ? '<br>' + E(nomeCurto(extra)) : '') + '</div>';
   const btn = (eid, fech, tipo, txt, tit) => '<button class="btn bo bsm" style="padding:1px 6px;font-size:11px" title="' + tit + '" onclick="event.stopPropagation();Timesheet.marcar(\'' + E(eid) + '\',\'' + E(fech) + '\',\'' + tipo + '\',this)">' + txt + '</button>';
   // motivos padrão (pedido do usuário 07/12/2026) — o motivo é opcional; registros antigos com texto livre continuam valendo
-  const MOT_PAUSA = ['Dúvidas Técnicas', 'Final de Expediente', 'Almoço', 'Certificado Digital', 'Atendimento ao Cliente', 'Serviços Externos', 'Apoio ao DP', 'Apoio ao Fiscal', 'Apoio à Legalização', 'Aguardando Documentos', 'Aguardando Escrita Fiscal', 'Aguardando Folha de Pagamento'];
-  const MOT_VOLTA = ['Dúvidas Técnicas Resolvidas', 'Início de Expediente', 'Escrita Fiscal Liberada', 'Folha Liberada'];
-  const SUGERE_VOLTA = { 'Dúvidas Técnicas': 'Dúvidas Técnicas Resolvidas', 'Final de Expediente': 'Início de Expediente', 'Aguardando Escrita Fiscal': 'Escrita Fiscal Liberada', 'Aguardando Folha de Pagamento': 'Folha Liberada' };
+  const MOT_PAUSA = ['Dúvidas Técnicas', 'Final de Expediente', 'Almoço', 'Certificado Digital', 'Atendimento ao Cliente', 'Serviços Externos', 'Apoio ao DP', 'Apoio ao Fiscal', 'Apoio à Legalização', 'Aguardando Documentos', 'Aguardando Escrita Fiscal', 'Aguardando Folha de Pagamento', 'Pendências de automação'];
+  const MOT_VOLTA = ['Dúvidas Técnicas Resolvidas', 'Início de Expediente', 'Escrita Fiscal Liberada', 'Folha Liberada', 'Retorno da automação'];
+  const SUGERE_VOLTA = { 'Dúvidas Técnicas': 'Dúvidas Técnicas Resolvidas', 'Final de Expediente': 'Início de Expediente', 'Aguardando Escrita Fiscal': 'Escrita Fiscal Liberada', 'Aguardando Folha de Pagamento': 'Folha Liberada', 'Pendências de automação': 'Retorno da automação' };
   // lista de escolha ao lado da empresa (na própria linha). Resolve: texto do motivo, '' = sem motivo, null = cancelado
   function escolherMotivo(anchor, tipo, nomeEmp, opcoes, sugestao) {
     return new Promise(resolve => {
