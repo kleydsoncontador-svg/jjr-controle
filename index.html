@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-10-7">
+<meta name="app-build" content="2026-12-10-8">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -10838,7 +10838,7 @@ function paAbrirAlertas(eid){
     +'<button class="btn bp bsm" onclick="paExec(paGerarLinkEEmail,\''+eid+'\')" title="Gera o link do formulário e já abre o e-mail no Outlook com o link no corpo, para os destinatários da empresa">📧 Enviar link por e-mail</button>'
     +'<button class="btn bo bsm" onclick="paExec(enviarEmailPontosAtencao,\''+eid+'\')" title="Cria o e-mail só com os lançamentos que têm pergunta e ainda não foram enviados">📧 Enviar por Outlook</button>'
     +'<button class="btn bo bsm" onclick="paExec(PaDocumentos.abrir,\''+eid+'\')" title="Pede ao cliente os extratos das contas que aparecem no histórico e ainda não são enviados. Marque antes as linhas que quer citar.">📂 Solicitar documentos não enviados</button>'
-    +'<button class="btn bp bsm" onclick="paExec(paGerarTxt,\''+eid+'\')" title="Gera o TXT de reclassificação das linhas já respondidas e com regra: débito/crédito na conta da regra e na conta em alerta, para zerá-la" '+(nProntos?'':'disabled')+'>📄 Gerar TXT'+(nProntos?' ('+nProntos+')':'')+'</button>'
+    +'<button class="btn bp bsm" onclick="paExec(paGerarTxt,\''+eid+'\')" title="Gera o TXT de reclassificação das linhas já respondidas e com regra: débito/crédito na conta da regra e na conta em alerta, para zerá-la" '+(nProntos||_paLinhasTxt(eid,alertas,true).linhas.length?'':'disabled')+'>📄 Gerar TXT'+(nProntos?' ('+nProntos+')':'')+'</button>'
     +'<button class="btn bo bsm" onclick="paBuscarRespostas(\''+eid+'\')" title="Traz para a tabela o que o cliente já respondeu no formulário">📥 Buscar respostas</button>'
     +'<button class="btn bo bsm" onclick="paToggleOcultarEnviados(\''+eid+'\')" id="paBtnOcultar">'+(oculta?'👁 Mostrar já enviados':'🙈 Ocultar já enviados')+(nEnv?' ('+nEnv+')':'')+'</button>'
     +'<button class="btn bo bsm" onclick="paApagarClassificados(\''+eid+'\')" title="Apaga do site os lançamentos marcados como já classificados (ficam só os que ainda não foram resolvidos)" '+(nCls?'':'disabled')+'>🧹 Apagar já classificados'+(nCls?' ('+nCls+')':'')+'</button>'
@@ -11186,20 +11186,61 @@ function _paHistTxt(a){
   return base+(extra.length?' - '+extra.join(' - '):'');
 }
 // Gera o TXT de reclassificação: pagamento = D conta da regra / C conta em alerta; recebimento = D conta em alerta / C conta da regra
-async function paGerarTxt(eid){
-  paFlushAlertasTela(eid);
-  var emp=S.emps().find(function(e){return String(e.eid)===String(eid);})||{};
-  var al=JSON.parse(S.g('alertas_'+eid)||'[]'), linhas=[], idxs=[], semRegra=0, semConta=0;
+// linhas prontas para o TXT; jaFeitas = as que já estão marcadas como "já classificado" (para gerar de novo)
+function _paLinhasTxt(eid,al,jaFeitas){
+  var o={linhas:[],idxs:[],semRegra:0,semConta:0};
   al.forEach(function(a,i){
-    if(a.classificado||!(a.resp||a.clas)||!_paEhLancctb(a)) return;
-    var rg=paContaDaLinha(eid,a); if(!rg){ semRegra++; return; }
-    var red=String(a.codigo_reduzido||'').trim(); if(!red){ semConta++; return; }
+    if(!!a.classificado!==jaFeitas||!(a.resp||a.clas)||!_paEhLancctb(a)) return;
+    var rg=paContaDaLinha(eid,a); if(!rg){ o.semRegra++; return; }
+    var red=String(a.codigo_reduzido||'').trim(); if(!red){ o.semConta++; return; }
     var p=_paParseAuto(a)||{}, rec=a.tipo==='recebimento';
-    linhas.push({data:a.data_br||p.data||'',debito:rec?red:String(rg.conta.numero),credito:rec?String(rg.conta.numero):red,valor:_paValorNum(a.valor_br||p.valor),historico:rg.direta?(rg.hist||_paHistTxt(a)):((rg.hist&&_paHistMontar(rg.hist,a.resp))||_paHistTxt(a))}); idxs.push(i);
+    o.linhas.push({data:a.data_br||p.data||'',debito:rec?red:String(rg.conta.numero),credito:rec?String(rg.conta.numero):red,valor:_paValorNum(a.valor_br||p.valor),historico:rg.direta?(rg.hist||_paHistTxt(a)):((rg.hist&&_paHistMontar(rg.hist,a.resp))||_paHistTxt(a))}); o.idxs.push(i);
   });
-  if(!linhas.length){ toast('Nada pronto para o TXT: classifique as linhas (ou crie uma regra).','err'); return; }
-  if(!confirm('Gerar o TXT com '+linhas.length+' lançamento(s) de reclassificação?'+(semRegra?'\n\n'+semRegra+' linha(s) ainda sem regra ficam de fora.':'')+(semConta?'\n'+semConta+' linha(s) sem o código reduzido da conta em alerta ficam de fora.':''))) return;
+  return o;
+}
+// 10/12/2026 (pedido do dono): lançamento ANTERIOR ao mês escolhido vai para o dia 1 dele; o que já é do mês (ou depois) mantém a data
+function _paDataNoMes(dataBr,ym){
+  var m=String(dataBr||'').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if(!ym||!m||m[3]+'-'+m[2]>=ym) return dataBr;
+  return '01/'+ym.slice(5)+'/'+ym.slice(0,4);
+}
+function paGerarTxt(eid){
+  paFlushAlertasTela(eid);
+  var al=JSON.parse(S.g('alertas_'+eid)||'[]');
+  var o=_paLinhasTxt(eid,al,false), deNovo=false;
+  if(!o.linhas.length){ var feitas=_paLinhasTxt(eid,al,true); if(feitas.linhas.length){ o=feitas; deNovo=true; } }
+  if(!o.linhas.length){ toast('Nada pronto para o TXT: classifique as linhas (ou crie uma regra).','err'); return; }
+  window.__paTxtCtx={eid:eid,o:o,deNovo:deNovo};
+  var f=''; try{ f=String(S.fechAtual()||''); }catch(e){}
+  if(!/^\d{4}-\d{2}$/.test(f)) f=new Date().toISOString().slice(0,7);
+  var el=document.getElementById('mPaTxt');
+  if(!el){ el=document.createElement('div'); el.className='mb'; el.id='mPaTxt'; el.innerHTML='<div class="modal" style="max-width:560px;width:96%"></div>'; document.body.appendChild(el); }
+  el.firstChild.innerHTML='<div class="mt" style="display:flex;justify-content:space-between;align-items:center"><span>📄 Gerar TXT: '+o.linhas.length+' lançamento(s)</span><button onclick="closeModal(\'mPaTxt\')" style="background:none;border:none;font-size:18px;cursor:pointer;color:var(--slate)">✕</button></div>'
+    +(deNovo?'<div style="margin:6px 0;padding:8px 10px;border:2px solid #d97706;border-radius:8px;font-size:12.5px">⚠ Estas linhas já estão marcadas como <b>já classificado</b>. Se o TXT anterior já foi importado no sistema, importar outro vai <b>duplicar</b> os lançamentos.</div>':'')
+    +(o.semRegra||o.semConta?'<div style="font-size:12px;color:var(--slate);margin-bottom:4px">'+(o.semRegra?o.semRegra+' linha(s) sem classificação ficam de fora. ':'')+(o.semConta?o.semConta+' linha(s) sem o código reduzido da conta em alerta ficam de fora.':'')+'</div>':'')
+    +'<div style="font-weight:600;font-size:13px;margin:8px 0 4px">Com que data os lançamentos vão no TXT?</div>'
+    +'<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:5px 0;cursor:pointer"><input type="radio" name="paTxtData" value="orig" checked onchange="paTxtPrevia()">Na data original de cada um</label>'
+    +'<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:5px 0;cursor:pointer;flex-wrap:wrap"><input type="radio" name="paTxtData" value="mes" onchange="paTxtPrevia()">No dia 1º do mês <input type="month" class="fi" id="paTxtMes" value="'+f+'" style="width:180px" onchange="document.querySelector(\'input[name=paTxtData][value=mes]\').checked=true;paTxtPrevia()"></label>'
+    +'<div id="paTxtPrevia" style="font-size:12px;color:var(--slate);margin:6px 0 4px"></div>'
+    +'<div class="ma"><button class="btn bp" onclick="paExec(paConfirmarTxt,\''+eid+'\')">Gerar TXT</button><button class="btn bo" onclick="closeModal(\'mPaTxt\')">Cancelar</button></div>';
+  openModal('mPaTxt'); paTxtPrevia();
+}
+function _paTxtMesEscolhido(){ var r=document.querySelector('input[name="paTxtData"]:checked'); return r&&r.value==='mes'?(document.getElementById('paTxtMes').value||''):''; }
+function paTxtPrevia(){
+  var c=window.__paTxtCtx, d=document.getElementById('paTxtPrevia'); if(!c||!d) return;
+  var ym=_paTxtMesEscolhido();
+  if(!ym){ d.textContent=document.querySelector('input[name="paTxtData"]:checked').value==='mes'?'Escolha o mês.':'Nenhuma data muda.'; return; }
+  var mudam=c.o.linhas.filter(function(l){ return _paDataNoMes(l.data,ym)!==l.data; }).length;
+  d.textContent=mudam+' lançamento(s) anterior(es) passam para 01/'+ym.slice(5)+'/'+ym.slice(0,4)+'; '+(c.o.linhas.length-mudam)+' mantêm a data (já são do mês ou posteriores).';
+}
+async function paConfirmarTxt(eid){
+  var c=window.__paTxtCtx; if(!c||c.eid!==eid) return;
+  if(document.querySelector('input[name="paTxtData"]:checked').value==='mes'&&!_paTxtMesEscolhido()){ toast('Escolha o mês.','err'); return; }
+  var emp=S.emps().find(function(e){return String(e.eid)===String(eid);})||{}, ym=_paTxtMesEscolhido(), idxs=c.o.idxs;
+  var linhas=c.o.linhas.map(function(l){ return Object.assign({},l,{data:_paDataNoMes(l.data,ym)}); });
+  closeModal('mPaTxt');
   await baixarTxtMisterContador(emp.cnpj,linhas,'Reclassificacao_PontosAtencao_'+eid+'.txt');
+  if(c.deNovo){ toast('TXT gerado de novo ✓','ok'); return; }
   setTimeout(function(){
     if(confirm('Marcar estes '+idxs.length+' lançamento(s) como "já classificados"?\n\n(Clique em OK só depois de importar o TXT no sistema. Depois você pode apagá-los do site no botão 🧹.)')){
       var a2=JSON.parse(S.g('alertas_'+eid)||'[]'), hoje=new Date().toISOString().slice(0,10);
