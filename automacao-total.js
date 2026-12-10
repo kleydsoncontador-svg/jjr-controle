@@ -15,8 +15,13 @@
   const PASTA_AUTO = 'X:\\03 - CONTABIL\\Documentação Suporte para Conciliação\\Automação\\';
   const L = (id, nome, filtro, cmd, extra) => Object.assign({ id, nome, meses: TODOS.slice(), filtro: filtro || [], cmd: cmd || '' }, extra || {});
   const PADRAO = () => ({ cadeias: [
+    { id: 'c0', nome: 'Processar robôs', desc: 'Os robôs rodam neste computador, um depois do outro, na ordem abaixo.', linhas: [
+      L('nibo', 'Robô Baixar NIBO — documentos', [], 'Rodar o robô de download da NIBO para a competência e depois CONFERIR no site da NIBO se ficou algo sem baixar ou sem marcar como Verificado.'),
+      L('rmister', 'Robô Open Finance — extratos do Mister Contador', [], 'Rodar C:\\Users\\kleyd\\mistercontador_automacao\\rodar_extratos_integracao.bat --periodo AAAA-MM.'),
+      L('ronvio', 'Robô Tributos ONVIO', [], 'Rodar o robô C:\\Users\\kleyd\\onvio_tributos (o mês é o do pagamento/vencimento das guias).'),
+      L('rnfse', 'Robô Notas Fiscais — Portal Nacional', [], 'Rodar C:\\Users\\kleyd\\nfse_robot (baixa tudo o que houver de novo no Portal Nacional).')
+    ] },
     { id: 'c1', nome: 'Documentos e lançamentos', linhas: [
-      L('nibo', 'Arquivar documentos da NIBO', [], 'Rodar o bot de download da NIBO (C:\\Users\\kleyd\\nibo_downloader\\download_nibo.py) para a competência e depois CONFERIR no site da NIBO se ficou algo sem baixar ou sem marcar como Verificado.'),
       L('pastas', 'Verificar pastas (✓ nos documentos recebidos)', [], 'Conferir nas pastas da rede os documentos recebidos e marcar o ✓ na Visão geral (mesma regra do botão "Verificar pastas": só caixinha vazia).', { onde: 'n-dash', modo: 'site' }),
       L('extratos', 'Importar extratos (Mister Contador e sem automação)', ['C/C*'], 'Importar no site os extratos de X:\\03 - CONTABIL\\Extratos Mister Contador e X:\\03 - CONTABIL\\Extratos sem Automação, em cada empresa e conta. Conferir saldo e período lidos.', { onde: 'n-lancctb' }),
       L('aplic', 'Importar aplicações financeiras', ['Aplic*'], 'Importar dentro de Ganhos/Rendimentos, em cada empresa, os extratos de aplicação de ' + PASTA_AUTO + 'Aplicações Financeiras\\{AAAA-MM}.', { onde: 'n-ganhos' }),
@@ -121,6 +126,8 @@
 
   // tarefas que o próprio site executa (as demais viram comando para o Claude)
   const NO_SITE = ['pastas', 'extratos'];
+  // linhas que abrem um robô neste computador: id da linha → nome do robô no link
+  const ROBOS = { nibo: 'nibo', rmister: 'mister', ronvio: 'onvio', rnfse: 'nfse' };
 
   // ───────── situação de cada caixinha ─────────
   function situacao(linha, mes) {
@@ -184,7 +191,7 @@
       h += '<div style="overflow-x:auto"><table style="width:100%;min-width:1060px;table-layout:fixed;border-collapse:collapse">' + COLS + '<thead><tr><th style="' + th + ';text-align:left;padding-left:4px">Tarefa</th>' + MES3.map(m => '<th style="' + th + '">' + m + '</th>').join('') + '<th style="' + th + '"></th></tr></thead><tbody>';
       c.linhas.forEach((l, i) => {
         h += '<tr><td style="padding:5px 4px;border-bottom:1px solid var(--border);font-size:13px"><span style="color:var(--slate);margin-right:6px">' + (i + 1) + '.</span>' + E(l.nome)
-          + '<div style="font-size:10.5px;color:var(--slate);margin-left:18px">' + E([MODOS[NO_SITE.includes(l.id) ? 'site' : l.id === 'nibo' ? 'robo' : (l.modo || 'claude')], nomeTela(l.onde) ? 'em ' + nomeTela(l.onde) : '', l.filtro.length ? 'vinculada a: ' + l.filtro.join(' · ') : ''].filter(Boolean).join(' · ')) + '</div></td>';
+          + '<div style="font-size:10.5px;color:var(--slate);margin-left:18px">' + E([MODOS[NO_SITE.includes(l.id) ? 'site' : ROBOS[l.id] ? 'robo' : (l.modo || 'claude')], nomeTela(l.onde) ? 'em ' + nomeTela(l.onde) : '', l.filtro.length ? 'vinculada a: ' + l.filtro.join(' · ') : ''].filter(Boolean).join(' · ')) + '</div></td>';
         TODOS.forEach(n => {
           const mes = AT.ano + '-' + String(n).padStart(2, '0'), s = situacao(l, mes);
           if (s.st === 'fora') { h += '<td style="padding:5px 0;text-align:center;border-bottom:1px solid var(--border);color:var(--slate)">—</td>'; return; }
@@ -339,13 +346,14 @@
       + '- No fim, resuma o que falhou por empresa.';
     return t;
   }
-  function processar(cid, lid) {
-    const cadeias = AT.cfg.cadeias.filter(c => lid ? c.linhas.some(l => l.id === lid) : (!cid || c.id === cid)), f = fechAtual();
+  function processar(cid, lid, lids) {
+    const so = lids || (lid ? [lid] : null);
+    const cadeias = AT.cfg.cadeias.filter(c => so ? c.linhas.some(l => so.includes(l.id)) : (!cid || c.id === cid)), f = fechAtual();
     const es = empresas(f);
-    const w = janela('▶ Processar ' + (lid ? acharLinha(lid).nome : cid ? titulo(cadeias[0]) : 'os ' + cadeias.length + ' processos'),
+    const w = janela('▶ Processar ' + (lid ? acharLinha(lid).nome : lids ? 'tarefas escolhidas' : cid ? titulo(cadeias[0]) : 'os ' + cadeias.length + ' processos'),
       '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px"><label>De <input type="month" class="fi" data-de value="' + f + '"></label><label>até <input type="month" class="fi" data-ate value="' + f + '"></label>'
       + '<label>Empresa <select class="fi" data-emp style="max-width:320px"><option value="">Todas</option>' + es.map(e => '<option value="' + E(e.eid) + '">' + E(e.eid + ' - ' + e.nome) + '</option>').join('') + '</select></label></div>'
-      + cadeias.map(c => '<div style="margin-bottom:6px"><b>' + E(titulo(c)) + '</b>' + c.linhas.filter(l => !lid || l.id === lid).map(l => '<label style="display:flex;gap:6px"><input type="checkbox" data-id="' + E(l.id) + '" checked>' + E(l.nome) + '</label>').join('') + '</div>').join('')
+      + cadeias.map(c => '<div style="margin-bottom:6px"><b>' + E(titulo(c)) + '</b>' + c.linhas.filter(l => !so || so.includes(l.id)).map(l => '<label style="display:flex;gap:6px"><input type="checkbox" data-id="' + E(l.id) + '" checked>' + E(l.nome) + '</label>').join('') + '</div>').join('')
       + '<div style="margin:10px 0">' + b('gerar', 'Gerar comando', '', 'bp') + '</div><div data-saida></div>');
     w.querySelector('[data-corpo]').onclick = async ev => {
       const bt = ev.target.closest('[data-a]'); if (!bt) return;
@@ -406,37 +414,55 @@
     finally { rodandoExtratos = false; }
   }
 
-  // ───────── NIBO: o botão abre o robô neste computador (link jjrnibo://, instalado 1x pelo INSTALAR_BOTAO_NIBO_NO_SITE.bat) ─────────
-  function linkNibo(de, ate, nome) {
-    return 'jjrnibo://rodar?mes=' + mesesEntre(de, ate).join(',') + (nome ? '&nome=' + encodeURIComponent(nome) : '');
+  // ───────── Robôs: o botão abre os programas neste computador (link jjrnibo://, instalado 1x pelo INSTALAR_BOTAO_NIBO_NO_SITE.bat) ─────────
+  function linkRobos(de, ate, robos, emp) {
+    let u = 'jjrnibo://rodar?mes=' + mesesEntre(de, ate).join(',') + '&robos=' + robos.join(',');
+    ['nome', 'eid', 'cnpj'].forEach(k => { if (emp && emp[k]) u += '&' + k + '=' + encodeURIComponent(emp[k]); });
+    return u;
   }
-  function niboAqui() {
-    const l = acharLinha('nibo'), f = fechAtual();
-    const w = janela('▶ ' + l.nome, '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px"><label>De <input type="month" class="fi" data-de value="' + f + '"></label><label>até <input type="month" class="fi" data-ate value="' + f + '"></label>'
-      + '<label>Só um cliente (trecho do nome na NIBO; vazio = todos) <input class="fi" data-nome maxlength="60"></label></div>'
-      + '<div>' + b('rodar', '▶ Abrir o robô neste computador', '', 'bp') + '</div>'
-      + '<div style="color:var(--slate);margin:8px 0 14px">O robô abre numa janela preta (pode minimizar). Se o navegador perguntar, permita. Não abriu? Neste computador, rode uma vez o atalho “Instalar botão NIBO no site” da área de trabalho.</div>'
-      + '<div style="border-top:1px solid var(--border);padding-top:10px;display:flex;gap:8px;flex-wrap:wrap">' + b('pronto', '✓ O robô terminou: marcar concluído e verificar pastas') + b('conferir', 'Comando para o Claude conferir na NIBO') + '</div>');
-    const campos = () => {
-      const de = w.querySelector('[data-de]').value, ate = w.querySelector('[data-ate]').value || de;
-      if (!de || ate < de) { toast('Confira o período.', 'err'); return null; }
-      return { de, ate, nome: w.querySelector('[data-nome]').value.trim() };
+  function robosAqui(ids) {
+    const ls = ids.map(acharLinha).filter(l => l && ROBOS[l.id]), f = fechAtual(), es = empresas(f);
+    const w = janela(ls.length > 1 ? '▶ Processar robôs' : '▶ ' + ls[0].nome, '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px"><label>De <input type="month" class="fi" data-de value="' + f + '"></label><label>até <input type="month" class="fi" data-ate value="' + f + '"></label>'
+      + '<label>Empresa <select class="fi" data-emp style="max-width:300px"><option value="">Todas</option>' + es.map(e => '<option value="' + E(e.eid) + '">' + E(e.eid + ' - ' + e.nome) + '</option>').join('') + '</select></label>'
+      + '<label data-blnome style="display:none">Nome que a NIBO e o Mister vão procurar <input class="fi" data-nome maxlength="60"></label></div>'
+      + ls.map(l => '<label style="display:flex;gap:6px"><input type="checkbox" data-id="' + E(l.id) + '" checked>' + E(l.nome) + '</label>').join('')
+      + '<div style="margin-top:10px">' + b('rodar', '▶ Abrir no computador', '', 'bp') + '</div>'
+      + '<div style="color:var(--slate);margin:8px 0 14px">Rodam numa janela preta, um depois do outro (pode minimizar). Tributos: o mês é o do pagamento das guias. Portal Nacional: baixa tudo o que houver de novo. Se o navegador perguntar, permita. Não abriu? Neste computador, rode uma vez o atalho “Instalar botão NIBO no site” da área de trabalho.</div>'
+      + '<div style="border-top:1px solid var(--border);padding-top:10px;display:flex;gap:8px;flex-wrap:wrap">' + b('pronto', '✓ Terminaram: marcar concluído e verificar pastas') + b('conferir', 'Comando para o Claude conferir') + '</div>');
+    const sel = w.querySelector('[data-emp]');
+    sel.onchange = () => {
+      const e = es.find(x => String(x.eid) === sel.value);
+      w.querySelector('[data-blnome]').style.display = e ? '' : 'none';
+      w.querySelector('[data-nome]').value = e ? String(e.nome || '').replace(/[^\p{L}\p{N} &'\-.]/gu, ' ').trim().split(/\s+/).slice(0, 2).join(' ') : '';
     };
     w.querySelector('[data-corpo]').onclick = async ev => {
       const bt = ev.target.closest('[data-a]'); if (!bt) return;
       const a = bt.dataset.a;
-      if (a === 'conferir') { w.remove(); processar('', 'nibo'); return; }
-      const c = campos(); if (!c) return;
+      const marcados = [...w.querySelectorAll('[data-id]:checked')].map(c => c.dataset.id);
+      if (!marcados.length) { toast('Marque ao menos um robô.', 'err'); return; }
+      const de = w.querySelector('[data-de]').value, ate = w.querySelector('[data-ate]').value || de;
+      if (!de || ate < de) { toast('Confira o período.', 'err'); return; }
+      const e = es.find(x => String(x.eid) === sel.value);
+      if (a === 'conferir') { w.remove(); processar('', '', marcados); return; }
       if (a === 'rodar') {
-        if (c.nome && !/^[\p{L}\p{N}_ .&'\-]{2,60}$/u.test(c.nome)) { toast('Use só letras e números no nome.', 'err'); return; }
-        window.location.href = linkNibo(c.de, c.ate, c.nome);
+        let emp = null;
+        if (e) {
+          const nome = w.querySelector('[data-nome]').value.trim(), cnpj = String(e.cnpjNum || e.cnpj || '').replace(/\D/g, '');
+          if (!/^[\p{L}\p{N}_ .&'\-]{2,60}$/u.test(nome)) { toast('Confira o nome que os robôs vão procurar.', 'err'); return; }
+          emp = { nome, eid: String(e.eid), cnpj: cnpj.length === 14 ? cnpj : '' };
+        }
+        window.location.href = linkRobos(de, ate, marcados.map(id => ROBOS[id]), emp);
         return;
       }
-      // com filtro de um cliente só, não dá para dizer que o mês inteiro foi concluído
-      if (c.nome) { toast('Rodou só um cliente: o mês não foi marcado.', 'ok'); }
+      // com uma empresa só, não dá para dizer que o mês inteiro foi concluído
+      if (e) toast('Rodou uma empresa só: o mês não foi marcado.', 'ok');
       else {
-        try { for (const mes of mesesEntre(c.de, c.ate)) await gravarRun(mes, r => { const x = r.linhas.nibo || (r.linhas.nibo = { empresas: {} }); x.manual = 'ok'; }); }
-        catch (e) { erro(e); return; }
+        try {
+          for (const mes of mesesEntre(de, ate)) await gravarRun(mes, r => marcados.forEach(id => {
+            if (!acharLinha(id).meses.includes(+mes.slice(5))) return;
+            const x = r.linhas[id] || (r.linhas[id] = { empresas: {} }); x.manual = 'ok';
+          }));
+        } catch (err) { erro(err); return; }
       }
       w.remove(); desenhar();
       if (window.VerificarPastas) VerificarPastas.verificar();
@@ -452,14 +478,17 @@
       else if (a === 'ano') { AT.ano += +n; await carregar(); desenhar(); }
       else if (a === 'atualizar') { await carregar(); desenhar(); await marcarTarefas(); desenhar(); toast('Atualizado ✓', 'ok'); }
       else if (a === 'pdf') pdfPainel();
-      else if (a === 'processar') processar(c);
+      else if (a === 'processar') {
+        const cad = c && AT.cfg.cadeias.find(x => x.id === c);
+        if (cad && cad.linhas.length && cad.linhas.every(x => ROBOS[x.id])) robosAqui(cad.linhas.map(x => x.id)); else processar(c);
+      }
       else if (a === 'rel') relatorio(l, m);
       else if (a === 'gear') gear(l);
       else if (a === 'pastasAqui') { if (window.VerificarPastas) VerificarPastas.verificar(); }
       else if (a === 'rec') { const f = fechados(); setFechados(f.includes(c) ? f.filter(x => x !== c) : f.concat(c)); desenhar(); }
       else if (a === 'todos') { setFechados(el.dataset.v ? [] : AT.cfg.cadeias.map(x => x.id)); desenhar(); }
       else if (a === 'gearProc') gearProc(c);
-      else if (a === 'um') { if (l === 'extratos') extratosAqui(); else if (l === 'nibo') niboAqui(); else processar('', l); }
+      else if (a === 'um') { if (l === 'extratos') extratosAqui(); else if (ROBOS[l]) robosAqui([l]); else processar('', l); }
       else if (a === 'abrirTela') { const el2 = document.getElementById(acharLinha(l).onde); if (el2) { fechar(); el2.click(); } }
       else if (a === 'novoProc') {
         const nome = (prompt('Nome do novo processo:') || '').trim(); if (!nome) return;
@@ -475,5 +504,5 @@
     } catch (e) { erro(e); }
   }
 
-  root.AutomacaoTotal = { abrir, fechar, _montarComando: montarComando, _padrao: PADRAO, _linkNibo: linkNibo };
+  root.AutomacaoTotal = { abrir, fechar, _montarComando: montarComando, _padrao: PADRAO, _linkRobos: linkRobos };
 })(window);
