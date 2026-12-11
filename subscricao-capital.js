@@ -1,4 +1,4 @@
-/* SUBSCRIÇÃO DE CAPITAL (pedido do usuário 02/12/2026) — botão na ficha da empresa que gera o TXT (layout Mister/Domínio, igual aos demais TXT do site) com a subscrição do capital social:
+/* SUBSCRIÇÃO DE CAPITAL (pedido do usuário 02/12/2026) — botão na ficha da empresa que gera o TXT (layout Otimiza/Domínio, igual aos demais TXT do site) com a subscrição do capital social:
    para cada sócio, DÉBITO na conta de PL negativa (capital a integralizar) e CRÉDITO na conta de PL (capital social), pelo capital subscrito do sócio.
    Os dados vêm do cadastro da empresa (sociosRfb: capital, valorCota, contaPl, contaPlNeg). Sociedade Anônima usa "ações" no histórico; as demais usam "quotas".
    Depois de gerar, o site pergunta se mantém o botão; "remover" grava "subscricao_<eid>" = { oculto:true } e ele some. */

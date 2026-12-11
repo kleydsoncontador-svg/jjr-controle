@@ -40,9 +40,9 @@
 
   // pedido que é de conta corrente (extrato): aí vale oferecer a automação
   const ehConta = t => /extrato|conta corrente|\bc\/c\b/i.test(String(t || ''));
-  // 10/12/2026 (pedido do dono): o cliente pode informar agência e conta para habilitarmos a captação automática (Mister Contador)
+  // 10/12/2026 (pedido do dono): o cliente pode informar agência e conta para habilitarmos a captação automática (Otimiza)
   function textoAutomacao(bancos) {
-    return 'Opção de automação: para não precisar enviar os extratos manualmente todo mês, informe a agência e a conta corrente com dígito. Com esses dados, habilitamos a captação automática pelo Mister Contador (https://mistercontador.com.br/), via Open Finance, com autorização do Banco Central do Brasil. É uma cortesia da JJR, sem custo adicional, e o sistema apenas consulta as entradas e saídas, sem movimentar valores. Na sequência, enviamos um link personalizado para a sua autorização.\n\n'
+    return 'Opção de automação: para não precisar enviar os extratos manualmente todo mês, informe a agência e a conta corrente com dígito. Com esses dados, habilitamos a captação automática pelo Otimiza (https://mistercontador.com.br/), via Open Finance, com autorização do Banco Central do Brasil. É uma cortesia da JJR, sem custo adicional, e o sistema apenas consulta as entradas e saídas, sem movimentar valores. Na sequência, enviamos um link personalizado para a sua autorização.\n\n'
       + (bancos.length ? bancos.map(b => '» ' + b + ': agência ______  conta corrente com dígito ______________').join('\n') : '» Banco: ______  agência ______  conta corrente com dígito ______________') + '\n\n';
   }
 

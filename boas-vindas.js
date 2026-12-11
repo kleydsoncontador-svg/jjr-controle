@@ -1,7 +1,7 @@
 /* BOAS-VINDAS (pedido do usuário 02/12/2026) — botão na ficha da empresa NOVA no escritório (entrada recente) ou ABERTA PELA JJR (abertura e entrada no mesmo mês).
    Dispara UMA vez: gera o e-mail de boas-vindas (com o guia NIBO em PDF anexado, ou aberto direto no Outlook sem anexo) com: apresentação de quem envia e da equipe,
    pedido de contas bancárias + pagamentos de terceiros/sócios (só empresa aberta pela JJR), documentos marcados (os que têm "anterior" no nome já vêm marcados),
-   apresentação da NIBO (o Mister Contador não entra aqui). Depois de enviado — ou dispensado pela opção do próprio botão — ele some.
+   apresentação da NIBO (o Otimiza não entra aqui). Depois de enviado — ou dispensado pela opção do próprio botão — ele some.
    Estado guardado em dados_app: "boasvindas_<eid>" = { acao:'enviado'|'dispensado', em, por }. */
 (function (root) {
   const E = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

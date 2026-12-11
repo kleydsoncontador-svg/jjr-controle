@@ -54,7 +54,7 @@
       if(cs.length>1||(mesmos>1&&!porInfo.length)) return {motivo:'mais de uma conta deste banco (informe a conta no ⓘ do item)'};
       const serve=f=>{ const nf=norm(f.nome); if(bancoDe(nf)!==banco&&!(!cs.length&&nf.includes(banco))) return false; const cf=contaDoArquivo(f.nome); return cs.length&&cf?mesmaConta(cf,cs[0]):mesmos===1; };
       const nomeEmp=norm(emp.nome);
-      const mister=doMister.filter(f=>norm(f.nome).startsWith(nomeEmp+' ')&&serve(f)).map(f=>Object.assign({onde:'Mister'},f));
+      const mister=doMister.filter(f=>norm(f.nome).startsWith(nomeEmp+' ')&&serve(f)).map(f=>Object.assign({onde:'Otimiza'},f));
       const cli=doCliente.filter(f=>f.pastas.some(ehPastaExtrato)&&serve(f));
       return {arquivos:mister.concat(cli)};
     }
@@ -129,7 +129,7 @@
         pend.forEach(it=>{
           const r=candidatos(it,emp,(contas||[]).filter(c=>String(c.empresa_eid)===String(emp.eid)),itens,doCliente,doMister);
           if(r.motivo) return; // não dá para conferir com segurança: fica para marcar à mão
-          meses.forEach(m=>{ if((it.meses||{})[m]) return; const f=r.arquivos.find(a=>mesDoArquivo(a)===m); if(f) achados.push({emp,item:it.nome,info:it.info||'',mes:m,arq:(f.onde?'[Mister] ':f.pastas.join(' / ')+' / ')+f.nome}); });
+          meses.forEach(m=>{ if((it.meses||{})[m]) return; const f=r.arquivos.find(a=>mesDoArquivo(a)===m); if(f) achados.push({emp,item:it.nome,info:it.info||'',mes:m,arq:(f.onde?'[Otimiza] ':f.pastas.join(' / ')+' / ')+f.nome}); });
         });
       }
       if(window.AutomacaoTotal) AutomacaoTotal.verificou(fech,conferidas); // a Automação Total passa a mostrar "processada"
