@@ -3,7 +3,8 @@
 // Chamada pela automação ({quieto:true}): sem cartão nem aviso. Pelo botão: cartão de andamento que some no fim, com um aviso curto.
 (function(){
   const PASTAS={raizClientes:'X:\\03 - CONTABIL\\CLIENTES', raizMister:'X:\\03 - CONTABIL\\Extratos Mister Contador'};
-  const IGNORAR=/exercicios anteriores|nao utilizaveis|^@|zips|copias/;
+  // “Outros Modelos” não vale como documento recebido (usuario, 11/12/2026: estoque da MD 2 é só o de Visão Financeira)
+  const IGNORAR=/exercicios anteriores|nao utilizaveis|outros modelos|^@|zips|copias/;
   const norm=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9@]+/g,' ').trim();
   const BANCOS=['itau','bradesco','brasil','c6','nubank','inter','sicoob','mercado pago','santander','cora','caixa','sicredi','safra','btg','stone','pagbank','asaas','infinitepay','banrisul','pagseguro','efi','unicred','cresol','banestes','banco do nordeste','original','neon','xp','sofisa','daycoval','pan','bmg','shopee pay'];
   const bancoDe=n=>{ const t=' '+String(n).replace(/infinite pay/g,'infinitepay').replace(/mercadopago/g,'mercado pago').replace(/shopeepay/g,'shopee pay')+' '; return BANCOS.find(b=>t.includes(' '+b+' '))||''; };
