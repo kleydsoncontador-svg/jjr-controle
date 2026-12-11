@@ -10,7 +10,10 @@
   const mesDe=nome=>{ const m=[...nome.matchAll(/(20\d\d)-(0[1-9]|1[0-2])(?!\d)/g)]; return m.length?m[0][1]+'-'+m[0][2]:''; };
   // sem mês no nome (ex.: weekly_report_20261102.pdf): vale a pasta do mês (…66-11)
   const mesDoArquivo=a=>mesDe(a.nome)||mesDe([...(a.pastas||[])].reverse().find(p=>mesDe(p))||''); // pasta do mês: "2026-11" ou "Docs. Suporte para Pagamentos_2026-11"
-  const contaDoArquivo=nome=>{ const m=nome.match(/C-C\s*([\d.\-]+)/i); return m?m[1].replace(/\D/g,'').replace(/^0+/,''):''; };
+  // a pasta aparece como “Extratos de Contas Correntes” ou “Extratos de Conta Corrente” (MD 2, 11/12/2026)
+  const ehPastaExtrato=p=>/^extratos? (de |das )?contas? correntes?$/.test(norm(p));
+  // “C-C 123” ou “C-C MercadoPago 123” / “C-C ShopeePay 123”
+  const contaDoArquivo=nome=>{ const m=nome.match(/C-C\s*(?:(?:MercadoPago|ShopeePay)\s*)?(\d[\d.\-]*)/i); return m?m[1].replace(/\D/g,'').replace(/^0+/,''):''; };
   const mesmaConta=(f,a)=>!!f&&!!a&&(f===a||f.slice(0,-1)===a||a.slice(0,-1)===f);
 
   async function pasta(chave){
@@ -51,7 +54,7 @@
       const serve=f=>{ const nf=norm(f.nome); if(bancoDe(nf)!==banco&&!(!cs.length&&nf.includes(banco))) return false; const cf=contaDoArquivo(f.nome); return cs.length&&cf?mesmaConta(cf,cs[0]):mesmos===1; };
       const nomeEmp=norm(emp.nome);
       const mister=doMister.filter(f=>norm(f.nome).startsWith(nomeEmp+' ')&&serve(f)).map(f=>Object.assign({onde:'Mister'},f));
-      const cli=doCliente.filter(f=>f.pastas.some(p=>norm(p)==='extratos de contas correntes')&&serve(f));
+      const cli=doCliente.filter(f=>f.pastas.some(ehPastaExtrato)&&serve(f));
       return {arquivos:mister.concat(cli)};
     }
     // "Arquivo em TXT de Contas a Pagar (GSC)" × pasta "Lançamentos em txt\…_2026-10\Contas a Pagar.txt" (grupo GSC/LMA, 10/12/2026)
@@ -75,7 +78,7 @@
       const prod=n.replace(/^aplic /,'').split(' ').filter(t=>t&&t!==banco&&!['banco','de','do'].includes(t));
       const proprios=doCliente.filter(f=>{ const nf=norm(f.nome); return f.pastas.some(p=>norm(p).includes('aplicac'))&&prod.length&&prod.every(t=>(' '+nf+' ').includes(' '+t+' '))&&(!banco||!bancoDe(nf)||bancoDe(nf)===banco); });
       // Itaú: o extrato CONSOLIDADO da conta corrente já traz as aplicações (Fundos/Aut Mais etc.) — vale também para o item da aplicação (pedido do dono 09/12/2026)
-      const consol=banco==='itau'?doCliente.filter(f=>f.pastas.some(p=>norm(p)==='extratos de contas correntes')&&bancoDe(norm(f.nome))===banco&&/ consolidado/.test(' '+norm(f.nome))):[];
+      const consol=banco==='itau'?doCliente.filter(f=>f.pastas.some(ehPastaExtrato)&&bancoDe(norm(f.nome))===banco&&/ consolidado/.test(' '+norm(f.nome))):[];
       return {arquivos:proprios.concat(consol.filter(c=>!proprios.includes(c)))};
     }
     // pasta cujo nome está dentro do nome do item (ex.: "Comprovante Bancário Detalhado de Pagamento - Banco Itaú")
@@ -147,5 +150,5 @@
     if(n){ refreshCurrentPage(); if(window.AutomacaoTotal) AutomacaoTotal.atualizar(); }
     return n;
   }
-  window.VerificarPastas={verificar,_listar:listar,_pasta:pasta,_candidatos:candidatos,_mesDe:mesDe,_mesDoArquivo:mesDoArquivo};
+  window.VerificarPastas={verificar,_listar:listar,_pasta:pasta,_candidatos:candidatos,_mesDe:mesDe,_mesDoArquivo:mesDoArquivo,_ehPastaExtrato:ehPastaExtrato};
 })();

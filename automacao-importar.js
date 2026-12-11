@@ -37,7 +37,7 @@
       const r = VerificarPastas._candidatos(item, emp, contas, pedidosTodos, todos, []);
       if (r.motivo) { semArquivo.push(item.nome + ': ' + r.motivo); continue; }
       // o extrato consolidado da conta serve para conferir que a aplicação chegou, mas não é o extrato da aplicação
-      const doMes = r.arquivos.filter(a => VerificarPastas._mesDoArquivo(a) === mes && !/^(~\$|\.)/.test(a.nome) && !(tipo === 'aplic' && a.pastas.some(x => norm(x) === 'extratos de contas correntes')));
+      const doMes = r.arquivos.filter(a => VerificarPastas._mesDoArquivo(a) === mes && !/^(~\$|\.)/.test(a.nome) && !(tipo === 'aplic' && a.pastas.some(x => VerificarPastas._ehPastaExtrato(x))));
       if (!doMes.length) { semArquivo.push(item.nome + ': não há arquivo de ' + mmaa(mes) + ' na pasta'); continue; }
       for (const a of doMes) {
         const chave = a.pastas.concat(a.nome).join('/'), x = { name: a.nome, item: item.nome, getFile: () => a.h.getFile() };
