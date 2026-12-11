@@ -17,13 +17,13 @@
   const PADRAO = () => ({ cadeias: [
     { id: 'c0', nome: 'Processar robôs', desc: 'Os robôs rodam neste computador, um depois do outro, na ordem abaixo.', linhas: [
       L('nibo', 'Robô Baixar NIBO — documentos', [], 'Rodar o robô de download da NIBO para a competência e depois CONFERIR no site da NIBO se ficou algo sem baixar ou sem marcar como Verificado.'),
-      L('rmister', 'Robô Open Finance — extratos (Otimiza)', [], 'Rodar C:\\Users\\kleyd\\mistercontador_automacao\\rodar_extratos_integracao.bat --periodo AAAA-MM.'),
+      L('rmister', 'Robô Open Finance — extratos (Ottimizza)', [], 'Rodar C:\\Users\\kleyd\\mistercontador_automacao\\rodar_extratos_integracao.bat --periodo AAAA-MM.'),
       L('ronvio', 'Robô Tributos ONVIO', [], 'Rodar o robô C:\\Users\\kleyd\\onvio_tributos (o mês é o do pagamento/vencimento das guias).'),
       L('rnfse', 'Robô Notas Fiscais — Portal Nacional', [], 'Rodar C:\\Users\\kleyd\\nfse_robot (baixa tudo o que houver de novo no Portal Nacional).')
     ] },
     { id: 'c7', nome: 'Importações em lote', desc: 'Cada ▶ abre a importação de todas as empresas aqui mesmo no site. O botão 🔑 ao lado libera a pasta que ela lê.', linhas: [
       L('imp_nf', 'Importar NF de todas as empresas (SIEG + Portal NFS-e)'),
-      L('extratos', 'Importar extratos (Otimiza e sem automação)', ['C/C*'], 'Importar no site os extratos de X:\\03 - CONTABIL\\Extratos Mister Contador e X:\\03 - CONTABIL\\Extratos sem Automação, em cada empresa e conta. Conferir saldo e período lidos.', { onde: 'n-lancctb' }),
+      L('extratos', 'Importar extratos (Ottimizza e sem automação)', ['C/C*'], 'Importar no site os extratos de X:\\03 - CONTABIL\\Extratos Mister Contador e X:\\03 - CONTABIL\\Extratos sem Automação, em cada empresa e conta. Conferir saldo e período lidos.', { onde: 'n-lancctb' }),
       L('imp_une', 'Importar UneCont (NFS-e tomadas)'),
       L('imp_folha', 'Importar folha do mês (PDF da pasta FOPAG do Mês)'),
       L('imp_trib', 'Importar tributos do mês (PDF da pasta Tributos do Mês)'),
@@ -262,7 +262,7 @@
   }
   // linhas que abrem um robô neste computador: id da linha → nome do robô no link
   const ROBOS = { nibo: 'nibo', rmister: 'mister', ronvio: 'onvio', rnfse: 'nfse' };
-  // Otimiza, ONVIO e Portal Nacional: só o Kleydson roda, da máquina dele (pedido de 10/12/2026). A NIBO a equipe também roda.
+  // Ottimizza, ONVIO e Portal Nacional: só o Kleydson roda, da máquina dele (pedido de 10/12/2026). A NIBO a equipe também roda.
   const ROBOS_SO_DO_DONO = ['rmister', 'ronvio', 'rnfse'];
   // tarefa de conversor (roda no site) e tarefa criada pelo dono: a situação vem do ✓ da Visão geral
   const ehConv = l => !!l && (['cartao', 'conv_shopee', 'conv_ml'].includes(l.id) || (l.filtro || []).some(f => /conversor/i.test(f)));
@@ -823,7 +823,7 @@
     const l = acharLinha('extratos'), f = fechAtual();
     const w = janela('▶ ' + l.nome, '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px"><label>De <input type="month" class="fi" data-de value="' + f + '"></label><label>até <input type="month" class="fi" data-ate value="' + f + '"></label>'
       + '<label>Empresa <select class="fi" data-emp style="max-width:320px"><option value="">Todas as sem balancete no mês (com conta na Visão geral)</option>' + empresas(f).map(e => '<option value="' + E(e.eid) + '"' + (String(e.eid) === empSel() ? ' selected' : '') + '>' + E(e.eid + ' - ' + e.nome) + '</option>').join('') + '</select></label></div>'
-      + '<div style="color:var(--slate);margin-bottom:10px">Lê as pastas de extrato de cada conta (e Otimiza / sem automação), importa só o que ainda não existe e anota o resultado nas caixinhas. Dá para minimizar e continuar usando o site.</div>'
+      + '<div style="color:var(--slate);margin-bottom:10px">Lê as pastas de extrato de cada conta (e Ottimizza / sem automação), importa só o que ainda não existe e anota o resultado nas caixinhas. Dá para minimizar e continuar usando o site.</div>'
       + b('rodar', '▶ Importar agora', '', 'bp'));
     w.querySelector('[data-corpo]').onclick = ev => {
       const bt = ev.target.closest('[data-a="rodar"]'); if (!bt) return;
@@ -867,18 +867,18 @@
     ['nome', 'eid', 'cnpj'].forEach(k => { if (emp && emp[k]) u += '&' + k + '=' + encodeURIComponent(emp[k]); });
     return u;
   }
-  // trecho do nome que a NIBO e o Otimiza procuram
+  // trecho do nome que a NIBO e o Ottimizza procuram
   const nomeRobo = e => String(e.nome || '').replace(/[^\p{L}\p{N} &'\-.]/gu, ' ').trim().split(/\s+/).slice(0, 2).join(' ');
   function robosAqui(ids) {
     const ls = ids.map(acharLinha).filter(l => l && ROBOS[l.id] && podeRodar(l.id)), f = fechAtual(), es = empresas(f);
     if (!ls.length) { toast('Este robô é só do Kleydson.', 'err'); return; }
     const w = janela(ls.length > 1 ? '▶ Processar robôs' : '▶ ' + ls[0].nome, '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px"><label>De <input type="month" class="fi" data-de value="' + f + '"></label><label>até <input type="month" class="fi" data-ate value="' + f + '"></label>'
       + '<label>Empresa <select class="fi" data-emp style="max-width:300px"><option value="">Todas</option>' + es.map(e => '<option value="' + E(e.eid) + '"' + (String(e.eid) === empSel() ? ' selected' : '') + '>' + E(e.eid + ' - ' + e.nome) + '</option>').join('') + '</select></label>'
-      + '<label data-blnome style="display:none">Nome que a NIBO e o Otimiza vão procurar <input class="fi" data-nome maxlength="60"></label></div>'
+      + '<label data-blnome style="display:none">Nome que a NIBO e o Ottimizza vão procurar <input class="fi" data-nome maxlength="60"></label></div>'
       + ls.map(l => '<label style="display:flex;gap:6px"><input type="checkbox" data-id="' + E(l.id) + '" checked>' + E(l.nome) + '</label>').join('')
       + '<div style="margin-top:10px">' + b('rodar', '▶ Abrir no computador', '', 'bp') + '</div>'
       + '<div data-aviso style="display:none;margin-top:8px;padding:8px 10px;border:2px solid #d97706;border-radius:8px;font-weight:700">Pedido enviado. Em instantes o Windows avisa no canto da tela que começou. Sem aviso? Falta instalar neste computador (1 vez): atalho “Instalar botão NIBO no site”, na área de trabalho.</div>'
-      + '<div style="color:var(--slate);margin:8px 0 14px">Rodam escondidos, um depois do outro; o Windows avisa no canto quando começar e terminar (Otimiza e ONVIO ainda abrem o navegador deles). Tributos: o mês é o do pagamento das guias. Portal Nacional: baixa tudo o que houver de novo. Se o navegador perguntar, permita.</div>'
+      + '<div style="color:var(--slate);margin:8px 0 14px">Rodam escondidos, um depois do outro; o Windows avisa no canto quando começar e terminar (Ottimizza e ONVIO ainda abrem o navegador deles). Tributos: o mês é o do pagamento das guias. Portal Nacional: baixa tudo o que houver de novo. Se o navegador perguntar, permita.</div>'
       + '<div style="border-top:1px solid var(--border);padding-top:10px;display:flex;gap:8px;flex-wrap:wrap">' + b('pronto', '✓ Terminaram: marcar concluído e verificar pastas') + b('conferir', 'Comando para o Claude conferir') + '</div>');
     const sel = w.querySelector('[data-emp]');
     sel.onchange = () => {

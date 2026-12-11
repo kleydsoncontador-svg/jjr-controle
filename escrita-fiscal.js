@@ -5,7 +5,7 @@
      • coluna Operação (Venda, Compra, Devolução de venda, Devolução de compra, Remessa, Serviço) pelo CFOP do livro
        (nota que só existe no site: pela natureza da operação/tipo da nota);
      • faixa de meses (‹ Jan … Dez ›); o selo de cada mês abre a janela com as 2 abas de diferenças;
-     • "No site, não no fiscal" gera o TXT padrão de lançamentos (Otimiza) com as contas da ⚙️ engrenagem.
+     • "No site, não no fiscal" gera o TXT padrão de lançamentos (Ottimizza) com as contas da ⚙️ engrenagem.
    Leitura do livro: SPED EFD (C100/D100/A100 + 0150), planilha Excel/CSV (cabeçalho reconhecido sozinho) e PDF (leitura genérica —
    ajustar ao modelo do sistema fiscal quando o usuário mandar os modelos).
    Armazenamento (dados_app): escfis_cfg_<eid> (contas por operação), escfis_<eid>_<AAAA-MM>_<E|S> (linhas do livro),
@@ -337,7 +337,7 @@
     ST.ok = false; await render(); await diferencas();
   }
 
-  // ── TXT padrão (Otimiza) das notas do site que não estão no fiscal ──
+  // ── TXT padrão (Ottimizza) das notas do site que não estão no fiscal ──
   async function txt() {
     const cf = cfg(), V = filtrar(modalLinhas('site'), ST.mf.site || {}).filter(l => ST.mSel[l.ref.id] && ST.mDet[l.ref.id]);
     if (!V.length) { toast('Marque ao menos uma nota com a operação escolhida.', 'err'); return; }
