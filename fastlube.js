@@ -879,14 +879,14 @@
       rel.composicoesAplicadas = nOk;
     }
     rel.ajustesIcms = ajustesIcms;
-    if (!simular && ajustesIcms.length) {
+    if (!simular && ajustesIcms.length && !root.__flAuto) { // no automático nunca ajusta valor: fica pendente para o dono
       const logI = [];
       for (const a of ajustesIcms) { const r = await _supaClient.from('lancamentos_extrato').update({ valor_saida: a.para / 100 }).eq('id', a.id).eq('fonte', 'fluxo').eq('status_conciliacao', 'pendente'); if (!r.error) logI.push({ id: a.id, em: new Date().toISOString(), por: quemFez(), dia: a.dia, nome: a.nome, de: a.de / 100, para: a.para / 100, via: 'ICMS Partilhado: valor confirmado na aba ICMS (NF ' + a.nf + (a.linhas > 1 ? ', ' + a.linhas + ' linhas na aba: ' + a.tipo : '') + ')' }); }
       gravarLogValor(logI);
     }
     rel.gnreEstados = gnreEstados;
     rel.ajustesCent = ajustesCent;
-    if (!simular && ajustesCent.length) {
+    if (!simular && ajustesCent.length && !root.__flAuto) { // idem
       const log = []; let ok = 0;
       for (const a of ajustesCent) {
         const r = await _supaClient.from('lancamentos_extrato').update({ valor_saida: a.para / 100 }).eq('id', a.id).eq('fonte', 'fluxo').in('status_conciliacao', ['pendente']);
@@ -910,6 +910,17 @@
     out.mov = new Set(Object.keys(mr)); // dias que têm movimento no extrato
     return out;
   }
+  // dias do período em que o saldo do Registro NÃO bate com o extrato oficial (empresa aberta). null = não há extrato oficial no período para conferir.
+  root._flDiasSemBater = async function (conta, de, ate) {
+    if (desde() && ate < desde()) return [];
+    const { data: ag } = await agSaldo(conta, 'saldo_inicial');
+    const ref = await carregarRef(conta, { de: '', ate }), reg = await carregarRegistro(conta, '', ate);
+    const mv = l => { const m = {}; l.forEach(x => { m[x.data_pagamento] = (m[x.data_pagamento] || 0) + cents(x.valor_entrada) - cents(x.valor_saida); }); return m; };
+    const mr = mv(ref), mg = mv(reg); let sr = cents((ag && ag.saldo_inicial) || 0), sg = sr; const fora = [];
+    if (!ref.some(x => x.data_pagamento >= de)) return reg.some(x => x.data_pagamento >= de) ? null : [];
+    [...new Set([...Object.keys(mr), ...Object.keys(mg)])].sort().forEach(d => { sr += mr[d] || 0; sg += mg[d] || 0; if (d >= de && sr !== sg) fora.push(d); });
+    return fora;
+  };
   async function diasJaConciliados(conta, p) {
     const todos = await todosDiasConciliados(conta);
     return [...todos].filter(d => (!p.de || d >= p.de) && (!p.ate || d <= p.ate)).sort();
@@ -917,6 +928,8 @@
   // calendário do mês: clica em 2 dias (início e fim); dias já conciliados ficam travados
   const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
   function escolherPeriodo(rotulo, conta) {
+    // processamento automático (10/12/2026): sem calendário — o período pedido inteiro; os dias já conciliados são pulados logo adiante
+    if (root.__flAuto) { const a = root.__flAuto, dias = []; for (let d = new Date(a.de + 'T12:00:00'); d.toISOString().slice(0, 10) <= a.ate; d.setDate(d.getDate() + 1)) dias.push(d.toISOString().slice(0, 10)); return Promise.resolve({ de: a.de, ate: a.ate, dias }); }
     return new Promise(resolve => {
       let el = document.getElementById('mFlCal');
       if (!el) { el = document.createElement('div'); el.className = 'mb'; el.id = 'mFlCal'; el.innerHTML = '<div class="modal" style="max-width:440px;width:96%"></div>'; document.body.appendChild(el); }
@@ -1073,7 +1086,7 @@
     if (bloq.length) {
       // antes: UM dia conciliado cancelava tudo. Agora só esse(s) dia(s) são pulados e o resto é processado
       bloq.forEach(d => diasSel.delete(d));
-      if (!diasSel.size) { janela('🔒 Dia(s) já conciliado(s)', '<div style="font-size:13px">O saldo do Registro destes dias já bate com o extrato bancário, então não reprocesso:</div><div style="margin:8px 0;font-weight:700">' + bloq.slice(0, 40).map(brData).join(' · ') + '</div>', 640); return; }
+      if (!diasSel.size) { if (root.__flAuto) return; janela('🔒 Dia(s) já conciliado(s)', '<div style="font-size:13px">O saldo do Registro destes dias já bate com o extrato bancário, então não reprocesso:</div><div style="margin:8px 0;font-weight:700">' + bloq.slice(0, 40).map(brData).join(' · ') + '</div>', 640); return; }
       toast('Pulei ' + bloq.length + ' dia(s) já conciliado(s) (' + bloq.slice(0, 6).map(brData).join(', ') + (bloq.length > 6 ? '…' : '') + ') e sigo com os outros ' + diasSel.size + ' dia(s).', 'info');
     }
     root.__flEtapa = 'lendo o extrato bancário';

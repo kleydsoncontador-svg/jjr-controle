@@ -1024,9 +1024,9 @@
   // Roda os mesmos botões do Registro Contábil, na ordem, conta por conta. TXT só quando não falta nenhum lançamento.
   function pedirLancamentos(soTxt) {
     const eid = empSel(), id = soTxt ? 'txt' : 'lanc';
-    if (!eid) { toast('Escolha a empresa no campo “Empresa” lá no topo e clique de novo.', 'err'); return; }
     const w = janela('▶ ' + acharLinha(id).nome, '<label>Mês <input type="month" class="fi" data-mes value="' + fechAtual() + '"></label>'
-      + '<div style="margin:8px 0;color:var(--slate)">Só a empresa <b>' + E(eid + ' - ' + nomeEmp(eid)) + '</b>. ' + (soTxt ? 'Gera o TXT das contas se não faltar nenhum lançamento.' : 'Roda os botões de Processar do Registro Contábil e, se não faltar nada, gera o TXT.') + '</div>'
+      + '<div style="margin:8px 0;color:var(--slate)">' + (eid ? 'Só a empresa <b>' + E(eid + ' - ' + nomeEmp(eid)) + '</b>. ' : '<b>Todas as empresas sem balancete marcado</b> no mês. ')
+      + (soTxt ? 'Gera o TXT das contas só se não faltar lançamento e o banco estiver batendo.' : 'Processa por trás, sem trocar a sua tela, e avisa quando cada empresa terminar. Não faz ajuste; o TXT só sai com o banco batendo.') + '</div>'
       + b('lanc1', '▶ ' + (soTxt ? 'Gerar TXT' : 'Processar'), '', 'bp'));
     w.querySelector('[data-corpo]').onclick = async ev => {
       if (!ev.target.closest('[data-a="lanc1"]')) return;
@@ -1035,7 +1035,12 @@
       pedirPermissaoAviso();
       try { await _lancctbTemAcessoPastaTransfRede(true); } catch (e) { console.warn(e); } // a permissão da pasta do TXT precisa do clique
       w.remove();
-      try { await rodarLancamentos(mes, eid, soTxt); } catch (e) { erro(e); }
+      const lista = eid ? [eid] : empresas(mes).filter(e => semBal(e.eid, mes)).map(e => String(e.eid));
+      let n = 0;
+      for (const x of lista) {
+        try { if (await rodarLancamentos(mes, x, soTxt, !eid)) n++; } catch (e) { erro(e); }
+      }
+      if (!eid) toast(n ? 'Terminou: ' + n + ' empresa(s) processada(s) de ' + mmaa(mes) + '.' : 'Nenhuma empresa com extrato para processar em ' + mmaa(mes) + '.', n ? 'ok' : 'err');
     };
   }
   const BOTOES_LANC = [
@@ -1052,39 +1057,74 @@
     if (r.error) throw r.error;
     return r.data || [];
   }
-  async function rodarLancamentos(mes, eid, soTxt) {
+  // 10/12/2026 (dono): roda por trás — não troca a tela dele nem anuncia cada passo; avisa só quando a empresa termina.
+  // Nunca faz ajuste (fica pendente para ele) e o TXT só sai sem pendência e com o banco batendo.
+  let rodandoLanc = '';
+  async function rodarLancamentos(mes, eid, soTxt, emLote) {
     const [a, n] = mes.split('-').map(Number), de = mes + '-01', ate = mes + '-' + String(new Date(a, n, 0).getDate()).padStart(2, '0');
+    if (rodandoLanc) { toast('Já estou processando a empresa ' + rodandoLanc + '. Aguarde terminar.', 'err'); return null; }
     const antes = await extratoDoMes(eid, de, ate), contas = [...new Set(antes.map(x => String(x.conta_bancaria_id)))];
-    if (!contas.length) { toast('Não há extrato de ' + mmaa(mes) + ' importado nesta empresa.', 'err'); return; }
+    if (!contas.length) { if (!emLote) toast('Não há extrato de ' + mmaa(mes) + ' importado nesta empresa.', 'err'); return null; }
     fechar();
-    goPage('lancctb'); abrirLancctbEmpresa(eid);
-    _lancctbAbaAtiva = 'registro'; _lancctbRegistroMes = mes; _lancctbRegistroDataDe = de; _lancctbRegistroDataAte = ate;
-    const abrirConta = async c => { _lancctbRegistroTodas = false; _lancctbExtratoContaSel = c; await renderLancctbRegistroContabil(); };
-    await abrirConta(contas[0]);
+    const aviso = window.toast, ir = window.goPage, abrirEmp = window.abrirLancctbEmpresa, perguntar = window.confirm, alertar = window.alert;
+    const comFluxo = c => typeof _flContaRef === 'function' && _flContaRef(eid, c);
+    let gerados = 0, falta = 0, total = 0, semBater = 0;
     const emp = S.emps().find(e => String(e.eid) === eid) || {}, semFolha = ((emp.fechMes || {})[mes] || {}).fopag === 'na';
-    if (!soTxt) {
-      for (const [botao, rodar] of BOTOES_LANC) {
-        if (botao === 'lancctbProcessarFopagBtn' && semFolha) continue;
-        for (const c of contas) {
-          if (String(_lancctbEidAtual) !== eid) { toast('Parei: a empresa aberta foi trocada.', 'err'); return; }
+    const ocupado = () => aviso('Aguarde: Lançamentos Contábeis está processando a empresa ' + eid + ' por trás.', 'err');
+    rodandoLanc = eid;
+    try {
+      abrirEmp(eid);
+      // sem janelas no meio: só a transferência entre contas é confirmada sozinha; qualquer outra pergunta fica como "não" (sobra pendente)
+      window.alert = m => console.warn(eid, m);
+      window.confirm = m => { const sim = /transfer[êe]ncia\(s\) entre contas correntes/i.test(String(m)); console.warn(eid, sim ? 'confirmado:' : 'não confirmado:', m); return sim; };
+      // o módulo fica reservado até terminar: trocar de empresa no meio misturaria os dados
+      window.goPage = id => (id === 'lancctb' ? ocupado() : ir(id));
+      window.abrirLancctbEmpresa = ocupado;
+      window.toast = (msg, tipo) => {
+        const tx = String(msg);
+        if (/^TXT gerado/.test(tx)) gerados++;
+        if (tipo === 'err') { if (/pend[êe]ncia|n[ãa]o bate|TXT n[ãa]o gerado/i.test(tx)) console.warn(eid, tx); else aviso(msg, tipo); }
+      };
+      _lancctbAbaAtiva = 'registro'; _lancctbRegistroMes = mes; _lancctbRegistroDataDe = de; _lancctbRegistroDataAte = ate;
+      const abrirConta = async c => {
+        if (String(_lancctbEidAtual) !== eid) throw new Error('parei: a empresa aberta foi trocada');
+        _lancctbRegistroTodas = false; _lancctbExtratoContaSel = c; await renderLancctbRegistroContabil();
+      };
+      await abrirConta(contas[0]);
+      if (!soTxt) {
+        // empresas com o Fluxo como base: traz do extrato os recebimentos e depois os pagamentos (sem ajustar valor nenhum)
+        for (const c of contas.filter(comFluxo)) {
           await abrirConta(c);
-          if (!document.getElementById(botao)) continue;       // botão que não existe nesta conta (ex.: sem Fluxo)
-          await rodar();
-          if (botao === 'lancctbTransfBtn') break;             // a transferência já olha todas as contas
+          window.__flAuto = { de, ate };
+          try { await _flTrazerExtrato('receb'); await abrirConta(c); await _flTrazerExtrato('pag'); }
+          finally { window.__flAuto = null; }
+        }
+        for (const [botao, rodar] of BOTOES_LANC) {
+          if (botao === 'lancctbProcessarFopagBtn' && semFolha) continue;
+          for (const c of contas) {
+            await abrirConta(c);
+            if (!document.getElementById(botao)) continue;       // botão que não existe nesta conta (ex.: sem Fluxo)
+            await rodar();
+            if (botao === 'lancctbTransfBtn') break;             // a transferência já olha todas as contas
+          }
         }
       }
+      const depois = await extratoDoMes(eid, de, ate);
+      falta = depois.filter(x => x.status_conciliacao === 'pendente').length;
+      total = depois.filter(x => ['pendente', 'conciliado'].includes(x.status_conciliacao)).length;
+      for (const c of contas.filter(comFluxo)) { await abrirConta(c); const d = await _flDiasSemBater(c, de, ate); if (d === null || d.length) semBater++; }
+      if (!soTxt) await anotar('lanc', { [mes]: { [eid]: { st: falta || semBater ? 'parcial' : 'ok', msg: [falta ? 'Faltam ' + falta + ' de ' + total + ' lançamentos' : '', semBater ? 'banco não bate em ' + semBater + ' conta(s)' : ''].filter(Boolean).join('; ') || 'Todos os ' + total + ' classificados' } } });
+      if (!falta && !semBater) {
+        for (const c of contas) { await abrirConta(c); await exportarLancctbRegistroContabilTxt(); }
+        if (gerados) await anotar('txt', { [mes]: { [eid]: { st: gerados === contas.length ? 'ok' : 'falha', msg: gerados + ' de ' + contas.length + ' TXT gerado(s)' } } });
+      }
+      if (String(_lancctbEidAtual) === eid) await abrirConta(contas[0]);
+    } finally {
+      window.toast = aviso; window.goPage = ir; window.abrirLancctbEmpresa = abrirEmp; window.confirm = perguntar; window.alert = alertar; window.__flAuto = null; rodandoLanc = '';
     }
-    const depois = await extratoDoMes(eid, de, ate), falta = depois.filter(x => x.status_conciliacao === 'pendente').length;
-    const total = depois.filter(x => ['pendente', 'conciliado'].includes(x.status_conciliacao)).length;
-    if (!soTxt) await anotar('lanc', { [mes]: { [eid]: { st: falta ? 'parcial' : 'ok', msg: falta ? 'Faltam ' + falta + ' de ' + total + ' lançamentos' : 'Todos os ' + total + ' classificados' } } });
-    await abrirConta(contas[0]);
-    if (falta) { toast('Faltam ' + falta + ' lançamento(s) para classificar em ' + mmaa(mes) + '. Crie a Regra; o TXT não foi gerado.', 'err'); return; }
-    let gerados = 0;
-    const original = window.toast;
-    window.toast = (msg, tipo) => { if (/^TXT gerado/.test(String(msg))) gerados++; return original(msg, tipo); };
-    try { for (const c of contas) { await abrirConta(c); await exportarLancctbRegistroContabilTxt(); } }
-    finally { window.toast = original; }
-    if (gerados) await anotar('txt', { [mes]: { [eid]: { st: gerados === contas.length ? 'ok' : 'falha', msg: gerados + ' de ' + contas.length + ' TXT gerado(s)' } } });
+    const sobra = [falta ? 'faltam ' + falta + ' lançamento(s)' : '', semBater ? 'o banco não está batendo' : ''].filter(Boolean).join(' e ');
+    aviso(eid + ' - ' + (emp.nome || '') + (soTxt ? (gerados ? ': TXT gerado ✓' : ': sem TXT' + (sobra ? ' — ' + sobra : '')) : ' foi processada' + (sobra ? ' — ' + sobra + ' (ficou para você fechar)' : ' ✓')), sobra ? 'sub' : 'ok');
+    return { falta, semBater, gerados };
   }
 
   // ───────── Processar por empresa: a escolhida no topo ─────────
