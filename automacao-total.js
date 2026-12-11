@@ -1059,7 +1059,7 @@
 
   // ───────── andamento em % no topo (pedido do dono 11/12/2026) ─────────
   const STATUS_IMP = ['lancctbImportMesStatus', 'lancctbImportExtratosLoteStatus', 'lancctbUnecontStatus'];
-  let andando = false, tiraProg = 0;
+  let andando = false, tiraProg = 0, falhasRodada = 0;   // falhasRodada: empresas que pararam com erro nesta rodada (aparece na caixa de %, nunca em janela)
   function progPintar(pct, rotulo, cor) {
     let el = document.getElementById('atProg');
     if (!el) {
@@ -1075,7 +1075,7 @@
   async function comAndamento(passos) {
     if (!passos.length) return;
     if (andando) { for (const p of passos) await p(() => {}); return; }
-    andando = true; clearTimeout(tiraProg);
+    andando = true; clearTimeout(tiraProg); falhasRodada = 0;
     let i = 0, frac = 0, maior = 0, falhou = false;
     const antes = STATUS_IMP.map(id => (document.getElementById(id) || {}).textContent || '');
     const pintar = () => { maior = Math.max(maior, Math.min(99, Math.floor((i + frac) / passos.length * 100))); progPintar(maior, 'Processando', '#2dd4bf'); };
@@ -1089,7 +1089,8 @@
     catch (e) { falhou = true; throw e; }
     finally {
       clearInterval(olho); andando = false;
-      progPintar(falhou ? maior : 100, falhou ? 'Parou em' : 'Finalizado', falhou ? '#f87171' : '#22c55e');
+      progPintar(falhou ? maior : 100, falhou ? 'Parou em' : 'Finalizado', falhou ? '#f87171' : falhasRodada ? '#f59e0b' : '#22c55e');
+      if (!falhou && falhasRodada) { const el = document.getElementById('atProg'); if (el) el.title = falhasRodada + ' empresa(s) pararam com erro (ex.: banco demorou a responder). Veja na Automação Total e processe de novo.'; }
       tiraProg = setTimeout(() => { const el = document.getElementById('atProg'); if (el) el.remove(); }, 10000);
     }
   }
@@ -1100,7 +1101,7 @@
     const eid = empSel(), id = soTxt ? 'txt' : 'lanc';
     const w = janela('▶ ' + acharLinha(id).nome, '<label>Mês <input type="month" class="fi" data-mes value="' + fechAtual() + '"></label>'
       + '<div style="margin:8px 0;color:var(--slate)">' + (eid ? 'Só a empresa <b>' + E(eid + ' - ' + nomeEmp(eid)) + '</b>. ' : '<b>Todas as empresas sem balancete marcado</b> no mês. ')
-      + (soTxt ? 'Gera o TXT das contas só se não faltar lançamento e o banco estiver batendo.' : 'Processa por trás, sem trocar a sua tela, e avisa quando cada empresa terminar. Não faz ajuste; o TXT só sai com o banco batendo.') + '</div>'
+      + (soTxt ? 'Gera o TXT das contas só se não faltar lançamento e o banco estiver batendo.' : 'Processa por trás, sem trocar a sua tela e sem janelas de aviso. Se uma empresa parar por erro, ela fica anotada na linha e a caixa de % no topo fica laranja. Não faz ajuste; o TXT só sai com o banco batendo.') + '</div>'
       + b('lanc1', '▶ ' + (soTxt ? 'Gerar TXT' : 'Processar'), '', 'bp'));
     w.querySelector('[data-corpo]').onclick = async ev => {
       if (!ev.target.closest('[data-a="lanc1"]')) return;
@@ -1111,9 +1112,23 @@
       w.remove();
       const lista = eid ? [eid] : empresas(mes).filter(e => semBal(e.eid, mes)).map(e => String(e.eid));
       let n = 0;
-      await comAndamento(lista.map(x => async parte => { try { if (await rodarLancamentos(mes, x, soTxt, !eid, parte)) n++; } catch (e) { erro(e); } }));
-      if (!eid) toast(n ? 'Terminou: ' + n + ' empresa(s) processada(s) de ' + mmaa(mes) + '.' : 'Nenhuma empresa com extrato para processar em ' + mmaa(mes) + '.', n ? 'ok' : 'err');
+      await comAndamento(lista.map(x => async parte => { try { if (await rodarLancSilencioso(mes, x, soTxt, !eid, parte)) n++; } catch (e) { console.warn(e); } }));   // em lote: sem aviso no fim; a caixa de % mostra “Finalizado”
     };
+  }
+  // roda uma empresa sem avisar na tela: se o banco demorar a responder, espera e tenta de novo (o Processar pode repetir sem risco);
+  // se mesmo assim não der, anota “parou” na linha da empresa e segue para a próxima — nunca abre janela nem pede OK
+  async function rodarLancSilencioso(mes, eid, soTxt, emLote, parte) {
+    let ult;
+    for (let t = 0; t < 3; t++) {
+      try { return await rodarLancamentos(mes, eid, soTxt, emLote, parte); }
+      catch (e) { ult = e; console.warn('Lançamentos', eid, 'tentativa', t + 1, e); if (t < 2) await new Promise(r => setTimeout(r, 8000 * (t + 1))); }
+    }
+    falhasRodada++;
+    const m = String((ult && ult.message) || ult || '');
+    const msg = /respondeu a tempo|timeout|tempo|fetch|network|57014/i.test(m) ? 'parou: o banco demorou a responder — processe de novo' : 'parou: ' + m.slice(0, 140) + ' — processe de novo';
+    try { await anotar(soTxt ? 'txt' : 'lanc', { [mes]: { [eid]: { st: 'falha', msg } } }); } catch (e) { console.warn(e); }
+    if (!emLote) toast(eid + ': ' + msg, 'err');
+    return null;
   }
   const BOTOES_LANC = [
     ['lancctbTransfBtn', async () => { await _lancctbProcessarTransferencias(); _lancctbEtapaMarcar('transf'); }],
@@ -1159,7 +1174,7 @@
       window.toast = (msg, tipo) => {
         const tx = String(msg);
         if (/^TXT gerado/.test(tx)) gerados++;
-        if (tipo === 'err') { if (/pend[êe]ncia|n[ãa]o bate|TXT n[ãa]o gerado/i.test(tx)) console.warn(eid, tx); else aviso(msg, tipo); }
+        if (tipo === 'err') { if (emLote || /pend[êe]ncia|n[ãa]o bate|TXT n[ãa]o gerado/i.test(tx)) console.warn(eid, tx); else aviso(msg, tipo); }   // em lote: nenhum aviso na tela (dono, 11/12/2026)
       };
       _lancctbAbaAtiva = 'registro'; _lancctbRegistroMes = mes; _lancctbRegistroDataDe = de; _lancctbRegistroDataAte = ate;
       const abrirConta = async c => {
@@ -1200,7 +1215,7 @@
       window.toast = aviso; window.goPage = ir; window.abrirLancctbEmpresa = abrirEmp; window.confirm = perguntar; window.alert = alertar; window.__flAuto = null; rodandoLanc = ''; document.body.classList.remove('at-rodando');
     }
     const sobra = [falta ? 'faltam ' + falta + ' lançamento(s)' : '', semBater ? 'o banco não está batendo' : ''].filter(Boolean).join(' e ');
-    aviso(eid + ' - ' + (emp.nome || '') + (soTxt ? (gerados ? ': TXT gerado ✓' : ': sem TXT' + (sobra ? ' — ' + sobra : '')) : ' foi processada' + (sobra ? ' — ' + sobra + ' (ficou para você fechar)' : ' ✓')), sobra ? 'sub' : 'ok');
+    if (!emLote) aviso(eid + ' - ' + (emp.nome || '') + (soTxt ? (gerados ? ': TXT gerado ✓' : ': sem TXT' + (sobra ? ' — ' + sobra : '')) : ' foi processada' + (sobra ? ' — ' + sobra + ' (ficou para você fechar)' : ' ✓')), sobra ? 'sub' : 'ok');
     return { falta, semBater, gerados };
   }
 
@@ -1295,7 +1310,7 @@
     if (tem('lanc') || tem('txt')) {
       // todas as empresas: só quem tem a tarefa, está sem balancete e ainda não tem o TXT do mês
       const txt = acharLinha('txt'), lista = eid ? [eid] : aplicaveis(txt, m).filter(x => semBal(x.eid, m) && (situacaoReal(txt, x.eid, m, AT.run[m] && AT.run[m].linhas.txt) || {}).st !== 'ok').map(x => String(x.eid));
-      lista.forEach(x => p.push(parte => rodarLancamentos(m, x, !tem('lanc'), !eid, parte).catch(erro)));
+      lista.forEach(x => p.push(parte => rodarLancSilencioso(m, x, !tem('lanc'), !eid, parte)));
     }
     return p;
   }
