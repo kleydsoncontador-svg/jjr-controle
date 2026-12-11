@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-10-38">
+<meta name="app-build" content="2026-12-10-39">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -27266,6 +27266,32 @@ function _lancctbParsearNFSeSpXml(xml){
     parcelas:[{numero_parcela:1,data_vencimento:dataEmissao,valor_parcela:valorTotal}],
   };
 }
+// 10/12/2026: padrão ABRASF das prefeituras (CompNfse / ConsultarNfseResposta), que vem pelo SIEG e era recusado como "não reconhecido"
+function _lancctbParsearNFSeAbrasfXml(xml){
+  const els=[...new DOMParser().parseFromString(xml,'text/xml').getElementsByTagName('*')]; // por localName: algumas prefeituras usam prefixo (ns2:, ns3:)
+  const um=(r,...nomes)=>{ if(!r) return null; const l=[...r.getElementsByTagName('*')]; for(const n of nomes){ const e=l.find(x=>x.localName===n); if(e) return e; } return null; };
+  const filho=(r,n)=>r?[...r.children].find(e=>e.localName===n):null, txt=e=>e?e.textContent.trim():'';
+  const inf=els.find(e=>e.localName==='InfNfse')||els.find(e=>e.localName==='Nfse'&&um(e,'PrestadorServico'));
+  if(!inf||els.some(e=>e.localName==='NfseCancelamento'||e.localName==='NfseSubstituicao')) return null; // cancelada/substituída na prefeitura: não importa
+  const numero=txt(filho(inf,'Numero')||filho(filho(inf,'IdentificacaoNfse'),'Numero'));
+  const prest=um(inf,'PrestadorServico','Prestador'), toma=um(inf,'TomadorServico','Tomador'), valores=um(um(inf,'Servico'),'Valores');
+  const doc=e=>txt(um(e,'Cnpj','Cpf')).replace(/\D/g,''), cnpjEmit=doc(prest);
+  const data=txt(filho(inf,'DataEmissao')).slice(0,10), valorTotal=parseFloat(txt(um(valores,'ValorServicos')))||0;
+  if(!numero||!cnpjEmit||!data||!valorTotal) return null;
+  const n=tag=>{ const v=parseFloat(txt(um(valores,tag))); return v>0?v:null; }, r2=v=>Math.round(v*100)/100;
+  const temRetFederal=n('ValorCsll')!==null; // mesma regra do layout nacional: com retenção, aplica 0,65% / 3% / 1%
+  return {
+    chave_acesso:'NFSAB'+cnpjEmit+'-'+numero+'-'+data,
+    numero, serie:null, modelo:'NFSe',
+    cnpj_emitente:cnpjEmit, nome_emitente:txt(um(prest,'RazaoSocial'))||null,
+    cnpj_destinatario:doc(toma)||null, nome_destinatario:txt(um(toma,'RazaoSocial'))||null,
+    data_emissao:data, valor_total:valorTotal,
+    iss_valor:n('ValorIssRetido')||(txt(um(valores,'IssRetido'))==='1'?n('ValorIss'):null), // só o ISS retido (o próprio da empresa não abate o líquido)
+    pis_valor:temRetFederal?r2(valorTotal*0.0065):null, cofins_valor:temRetFederal?r2(valorTotal*0.03):null, csll_valor:temRetFederal?r2(valorTotal*0.01):null,
+    irrf_valor:n('ValorIr'), inss_valor:n('ValorInss'), cod_servico:null, desc_servico:null,
+    parcelas:[{numero_parcela:1,data_vencimento:data,valor_parcela:valorTotal}],
+  };
+}
 // ── Cache de arquivos já importados (pedido do usuário 12/11/2026) ──
 // "Importar mês" lia e abria TODOS os XMLs de novo (milhares de NFS-e/Portal) só pra descobrir que já estavam salvos. Agora cada arquivo importado (ou já existente) guarda a "impressão digital" (pasta+nome+tamanho+data do arquivo) + a chave da nota
 // neste navegador (IndexedDB, por empresa). Na próxima rodada, se a impressão bate E a chave ainda existe no banco, o arquivo nem é aberto. Se a nota foi apagada do banco, a chave some e o arquivo é lido e importado de novo (nada se perde).
@@ -27330,12 +27356,13 @@ async function _lancctbSalvarNotaFiscalArquivo(file,eid,{direcaoConhecida,dataCo
     const ehNFSe=/xmlns="http:\/\/www\.sped\.fazenda\.gov\.br\/nfse"|<NFSe[ >]/.test(xml);
     const ehCTe=/<CTe[ >]|<cteProc[ >]/.test(xml);
     const ehNFSeSp=!ehNFSe&&!ehCTe&&/<RetornoConsulta[ >]/.test(xml)&&/<NumeroNFe>/.test(xml); // layout da Prefeitura de São Paulo (SIEG)
-    const nf=ehCTe?_lancctbParsearCTeXml(xml,_lancctbCnpjsDaEmpresa(eid)):(ehNFSeSp?_lancctbParsearNFSeSpXml(xml):(ehNFSe?_lancctbParsearNFSeXml(xml):_lancctbParsearNFeXml(xml)));
+    const ehAbrasf=!ehNFSe&&!ehCTe&&!ehNFSeSp&&/<(?:\w+:)?(?:CompNfse|InfNfse|NFSE)[\s>]/.test(xml);
+    const nf=ehCTe?_lancctbParsearCTeXml(xml,_lancctbCnpjsDaEmpresa(eid)):(ehNFSeSp?_lancctbParsearNFSeSpXml(xml):(ehNFSe?_lancctbParsearNFSeXml(xml):(ehAbrasf?_lancctbParsearNFSeAbrasfXml(xml):_lancctbParsearNFeXml(xml))));
     if(!nf||!nf.cnpj_emitente||!direcao) return 'naoReconhecido';
     // NFC-e usa o MESMO schema XML da NF-e (infNFe), só muda o modelo (mod
     // 65 em vez de 55) — acrescentado 11/09/2026, sem parser novo nenhum,
     // só reclassifica pelo campo já extraído por _lancctbParsearNFeXml.
-    const tipo=ehCTe?'cte':((ehNFSe||ehNFSeSp)?'nfse':(nf.modelo==='65'?'nfce':'nfe'));
+    const tipo=ehCTe?'cte':((ehNFSe||ehNFSeSp||ehAbrasf)?'nfse':(nf.modelo==='65'?'nfce':'nfe'));
     if(dataCorte&&nf.data_emissao&&nf.data_emissao<dataCorte) return 'ignoradaData';
     // 01/12/2026 (pedido do usuário): na FAST LUBE (#163) só entram COMPRAS e VENDAS — remessa, retorno, depósito, transferência, bonificação etc. não são gravadas.
     if(_EMPS_SEM_CTE.has(String(eid))&&tipo==='cte') return 'ignoradaRemessa';
@@ -27348,7 +27375,7 @@ async function _lancctbSalvarNotaFiscalArquivo(file,eid,{direcaoConhecida,dataCo
     // reprocessando um mês com ~40 mil arquivos, quase tudo já importado
     // de uma rodada anterior — sem esse atalho, reimporta tudo de novo do
     // zero toda vez, bem mais lento do que precisa ser.
-    const ehServ=ehNFSe||ehNFSeSp;
+    const ehServ=ehNFSe||ehNFSeSp||ehAbrasf;
     const bateu=!chavesConhecidas?null:(ehServ?_lancctbNfseAchar(chavesConhecidas,nf):(nf.chave_acesso&&chavesConhecidas.has(nf.chave_acesso)?nf.chave_acesso:null));
     if(bateu){
       // NFS-e que já estava na base sem o código do serviço: completa (só preenche o que está vazio)
