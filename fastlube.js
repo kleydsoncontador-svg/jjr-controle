@@ -424,14 +424,18 @@
       if (p.de) q = q.gte('data_pagamento', p.de); if (p.ate) q = q.lte('data_pagamento', p.ate);
       return q;
     });
+    if (r.error) falhouLeitura(r.error);
     return (r.data || []).sort(porDataId);
   }
+  // leitura incompleta nunca pode passar por "não há lançamentos" (viraria banco batendo ou linha trazida em dobro): para e avisa
+  function falhouLeitura(e) { toast('O banco de dados não respondeu a tempo — parei sem processar. Tente de novo em instantes.', 'err'); throw (e instanceof Error ? e : new Error((e && e.message) || 'leitura incompleta')); }
   async function agSaldo(conta, cols) {
     const r = await _supaClient.from('agencias_bancarias').select(cols).eq('id', conta).maybeSingle();
     const d = desde(); if (!d || !r.data) return r;
     // soma no servidor (saldo_extrato_conta): tudo antes do mês de 'desde' (Rufato Bradesco: ~58 mil linhas antigas)
     if (/^\d{4}-\d{2}-01$/.test(d)) { try { const rp = await _supaClient.rpc('saldo_extrato_conta', { p_eid: String(EID()), p_conta: Number(conta), p_mes: d.slice(0, 7) }); const x = rp && !rp.error && rp.data && rp.data[0]; if (x) return { data: Object.assign({}, r.data, { saldo_inicial: (cents(r.data.saldo_inicial || 0) + cents(x.ant)) / 100 }), error: null }; } catch (e) {} }
     const l = await todosPorId(() => _supaClient.from('lancamentos_extrato').select('id,valor_entrada,valor_saida').eq('empresa_eid', EID()).eq('conta_bancaria_id', conta).lt('data_pagamento', d).not('status_conciliacao', 'in', '(ignorado,reabsorvido,referencia)'));
+    if (l.error) falhouLeitura(l.error);
     const sal = cents(r.data.saldo_inicial || 0) + (l.data || []).reduce((a, x) => a + cents(x.valor_entrada) - cents(x.valor_saida), 0);
     return { data: Object.assign({}, r.data, { saldo_inicial: sal / 100 }), error: null };
   }
@@ -443,6 +447,7 @@
       if (extra) q = extra(q);
       return q;
     });
+    if (r.error) falhouLeitura(r.error);
     return (r.data || []).sort(porDataId);
   }
   // subconjunto cuja soma (em centavos) é exatamente o alvo
@@ -913,7 +918,8 @@
   // dias do período em que o saldo do Registro NÃO bate com o extrato oficial (empresa aberta). null = não há extrato oficial no período para conferir.
   root._flDiasSemBater = async function (conta, de, ate) {
     if (desde() && ate < desde()) return [];
-    const { data: ag } = await agSaldo(conta, 'saldo_inicial');
+    const { data: ag, error: eAg } = await agSaldo(conta, 'saldo_inicial');
+    if (eAg) falhouLeitura(eAg);
     const ref = await carregarRef(conta, { de: '', ate }), reg = await carregarRegistro(conta, '', ate);
     const mv = l => { const m = {}; l.forEach(x => { m[x.data_pagamento] = (m[x.data_pagamento] || 0) + cents(x.valor_entrada) - cents(x.valor_saida); }); return m; };
     const mr = mv(ref), mg = mv(reg); let sr = cents((ag && ag.saldo_inicial) || 0), sg = sr; const fora = [];

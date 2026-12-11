@@ -1112,7 +1112,7 @@
       const depois = await extratoDoMes(eid, de, ate);
       falta = depois.filter(x => x.status_conciliacao === 'pendente').length;
       total = depois.filter(x => ['pendente', 'conciliado'].includes(x.status_conciliacao)).length;
-      for (const c of contas.filter(comFluxo)) { await abrirConta(c); const d = await _flDiasSemBater(c, de, ate); if (d === null || d.length) semBater++; }
+      for (const c of contas.filter(comFluxo)) { await abrirConta(c); const d = await _flDiasSemBater(c, de, ate).catch(() => null); if (d === null || d.length) semBater++; }
       if (!soTxt) await anotar('lanc', { [mes]: { [eid]: { st: falta || semBater ? 'parcial' : 'ok', msg: [falta ? 'Faltam ' + falta + ' de ' + total + ' lançamentos' : '', semBater ? 'banco não bate em ' + semBater + ' conta(s)' : ''].filter(Boolean).join('; ') || 'Todos os ' + total + ' classificados' } } });
       if (!falta && !semBater) {
         for (const c of contas) { await abrirConta(c); await exportarLancctbRegistroContabilTxt(); }
