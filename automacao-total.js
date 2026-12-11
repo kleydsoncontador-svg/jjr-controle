@@ -51,8 +51,10 @@
       L('compsaldo', 'Processar a composição de saldos', ['Composição de Saldos'], 'Precisa do Livro Razão do mês já importado (se faltar, registrar como falha). Em cada empresa, acionar o botão de processamento de cada conta da composição.', { onde: 'n-compsaldos' }),
       L('revcomp', 'Revisar a composição com IA', ['Composição de Saldos'], 'Depois de processada, revisar conta a conta: o que dava para ter sido baixado e não foi, e o que foi baixado errado (ex.: pagamento baixado com uma nota que não faz sentido). Não alterar sozinho: listar no relatório e propor a correção para aprovação.', { onde: 'n-compsaldos' })
     ] },
-    { id: 'c5', nome: 'Selic, empréstimos e parcelamentos', linhas: [
-      L('selic', 'Informar a taxa Selic do período', [], 'Preencher a taxa Selic do período no módulo Taxa Selic.', { onde: 'n-taxaselic', modo: 'pesquisa' }),
+    { id: 'c6', nome: 'Taxa Selic do período', desc: 'Feito uma vez só: a mesma taxa vale para todas as empresas. Fica fora do processamento por empresa.', geral: true, linhas: [
+      L('selic', 'Informar a taxa Selic do período', [], 'Preencher a taxa Selic do período no módulo Taxa Selic.', { onde: 'n-taxaselic', modo: 'pesquisa' })
+    ] },
+    { id: 'c5', nome: 'Empréstimos e parcelamentos', linhas: [
       L('parcel', 'Parcelamentos — juros e TXT', ['Gerar Juros de Parcelamentos em TXT'], 'Depois da Selic do período: atualizar os juros dos parcelamentos e gerar o TXT.', { onde: 'n-parcelamentos' }),
       L('emprest', 'Empréstimos — juros e TXT', ['Gerar Juros de Empréstimos em TXT'], 'Depois da Selic do período: lançar os juros dos empréstimos e gerar o TXT.', { onde: 'n-emprestimos' })
     ] }
@@ -392,6 +394,7 @@
   function situacaoDaEmpresa(linha, mes, x, eid) {
     const real = situacaoReal(linha, eid, mes, x);
     if (real) return { st: real.st, manual: real.manual, conta: real.conta };
+    if (x && x.manual === 'ok' && !(x.empresas && x.empresas[eid])) return { st: 'ok', manual: true };
     if (linha.id === 'nibo' && AT.nibo[mes]) {
       const y = niboEmpresas(mes).find(r => r.eid === eid), mapa = { falha: 'falha', ok: 'ok', nada: 'parcial', parte: 'parcial' };
       if (y && mapa[y.st]) return { st: mapa[y.st] };
@@ -452,7 +455,7 @@
       h += '<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:16px">'
         + '<div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap">' + b('rec', fechado ? '▸' : '▾', 'data-c="' + c.id + '" title="' + (fechado ? 'Expandir' : 'Recolher') + '"') + '<b data-a="rec" data-c="' + c.id + '" style="font-size:15px;cursor:pointer">' + E(titulo(c)) + '</b>'
         + (fechado ? '<span style="font-size:12px;color:var(--slate)">' + c.linhas.length + ' tarefa(s)</span>' + (temFalha(c) ? '<span style="font-size:11px;font-weight:700;background:#dc2626;color:#fff;border-radius:6px;padding:2px 8px">com falha</span>' : '') : '') + (ehAdmin() ? b('gearProc', '⚙️', 'data-c="' + c.id + '" title="Nome, descrição e ordem do processo"') : '') + '<span style="flex:1"></span>'
-        + (ehAdmin() ? b('novaLinha', '＋ Tarefa', 'data-c="' + c.id + '"') : '') + (c.linhas.length && c.linhas.every(x => TELA[x.id] || x.id === 'extratos') ? '' : b('processar', '▶ Processar', 'data-c="' + c.id + '"', 'bp bsm')) + '</div>'
+        + (ehAdmin() ? b('novaLinha', '＋ Tarefa', 'data-c="' + c.id + '"') : '') + (c.linhas.length ? b('processar', '▶ Processar', 'data-c="' + c.id + '"', 'bp bsm') : '') + '</div>'
         + (c.desc ? '<div style="font-size:12px;color:var(--slate);margin-bottom:6px;white-space:pre-wrap">' + E(c.desc) + '</div>' : '')
 ;
       if (fechado) { h += '</div>'; return; }
@@ -723,13 +726,16 @@
     return t;
   }
   function processar(cid, lid, lids) {
-    const so = lids || (lid ? [lid] : null);
-    const cadeias = AT.cfg.cadeias.filter(c => (so ? c.linhas.some(l => so.includes(l.id)) : (!cid || c.id === cid)) && c.linhas.some(l => !TELA[l.id] && podeRodar(l.id))), f = fechAtual();
+    const so = lids || (lid ? [lid] : null), f = fechAtual();
+    // pelos botões de processar entra só o que falta; o ▶ de uma tarefa roda mesmo já feita
+    const falta = l => so || !AT.run[f] || !['ok', 'fora'].includes(situacao(l, f).st);
+    const cadeias = AT.cfg.cadeias.filter(c => (so ? c.linhas.some(l => so.includes(l.id)) : (cid ? c.id === cid : !c.geral)) && c.linhas.some(l => !TELA[l.id] && podeRodar(l.id) && falta(l)));
+    if (!cadeias.length) { toast('Tudo já foi processado em ' + mmaa(f) + '.', 'ok'); return; }
     const es = empresas(f);
     const w = janela('▶ Processar ' + (lid ? acharLinha(lid).nome : lids ? 'tarefas escolhidas' : cid ? titulo(cadeias[0]) : 'os ' + cadeias.length + ' processos'),
       '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px"><label>De <input type="month" class="fi" data-de value="' + f + '"></label><label>até <input type="month" class="fi" data-ate value="' + f + '"></label>'
       + '<label>Empresa <select class="fi" data-emp style="max-width:320px"><option value="">Todas</option>' + es.map(e => '<option value="' + E(e.eid) + '"' + (String(e.eid) === empSel() ? ' selected' : '') + '>' + E(e.eid + ' - ' + e.nome) + '</option>').join('') + '</select></label></div>'
-      + cadeias.map(c => '<div style="margin-bottom:6px"><b>' + E(titulo(c)) + '</b>' + c.linhas.filter(l => !TELA[l.id] && podeRodar(l.id) && (!so || so.includes(l.id))).map(l => '<label style="display:flex;gap:6px"><input type="checkbox" data-id="' + E(l.id) + '" checked>' + E(l.nome) + '</label>').join('') + '</div>').join('')
+      + cadeias.map(c => '<div style="margin-bottom:6px"><b>' + E(titulo(c)) + '</b>' + c.linhas.filter(l => !TELA[l.id] && podeRodar(l.id) && (!so || so.includes(l.id)) && falta(l)).map(l => '<label style="display:flex;gap:6px"><input type="checkbox" data-id="' + E(l.id) + '" checked>' + E(l.nome) + '</label>').join('') + '</div>').join('')
       + '<div style="margin:10px 0">' + b('gerar', 'Gerar comando', '', 'bp') + '</div><div data-saida></div>');
     w.querySelector('[data-corpo]').onclick = async ev => {
       const bt = ev.target.closest('[data-a]'); if (!bt) return;
@@ -792,7 +798,7 @@
       const bt = ev.target.closest('[data-a="rodar"]'); if (!bt) return;
       const de = w.querySelector('[data-de]').value, ate = w.querySelector('[data-ate]').value || de, eid = w.querySelector('[data-emp]').value;
       if (!de || ate < de) { toast('Confira o período.', 'err'); return; }
-      pedirPermissaoAviso(); w.remove(); rodarExtratos(de, ate, eid);
+      pedirPermissaoAviso(); w.remove(); comAndamento([() => rodarExtratos(de, ate, eid)]);
     };
   }
   async function rodarExtratos(de, ate, eid) {
@@ -819,7 +825,7 @@
       }
       await marcarTarefas();
       if (document.getElementById('atModal')) desenhar();
-      avisarFim('extratos-' + Date.now(), true, 'Importação de extratos (' + de.split('-').reverse().join('/') + (ate !== de ? ' a ' + ate.split('-').reverse().join('/') : '') + '). Veja o resultado nas caixinhas da Automação Total.');
+      if (!andando) avisarFim('extratos-' + Date.now(), true, 'Importação de extratos (' + de.split('-').reverse().join('/') + (ate !== de ? ' a ' + ate.split('-').reverse().join('/') : '') + '). Veja o resultado nas caixinhas da Automação Total.');
     } catch (e) { erro(e); avisarFim('extratos-' + Date.now(), false, 'Importação de extratos parou: ' + (e.message || e)); }
     finally { rodandoExtratos = false; }
   }
@@ -916,7 +922,7 @@
     AT.run[mes] = m[kRun(mes)] || { linhas: {} }; AT.nibo[mes] = m[kNibo(mes)] || null;
     const [a, n] = mes.split('-').map(Number);
     await carregarImportados(mes + '-01', n === 12 ? (a + 1) + '-01-01' : a + '-' + String(n + 1).padStart(2, '0') + '-01');
-    const ls = linhas().filter(l => l.meses.includes(+mes.slice(5)));
+    const ls = AT.cfg.cadeias.filter(c => !c.geral).flatMap(c => c.linhas).filter(l => l.meses.includes(+mes.slice(5)));
     const vale = new Map(ls.map(l => [l.id, new Set(aplicaveis(l, mes).map(e => String(e.eid)))]));
     const nibo = AT.nibo[mes] ? new Map(niboEmpresas(mes).map(r => [r.eid, r.st])) : null;
     const res = {};
@@ -1020,6 +1026,43 @@
     };
   }
 
+  // ───────── andamento em % no topo (pedido do dono 11/12/2026) ─────────
+  const STATUS_IMP = ['lancctbImportMesStatus', 'lancctbImportExtratosLoteStatus', 'lancctbUnecontStatus'];
+  let andando = false, tiraProg = 0;
+  function progPintar(pct, rotulo, cor) {
+    let el = document.getElementById('atProg');
+    if (!el) {
+      el = document.createElement('div'); el.id = 'atProg';
+      el.style.cssText = 'flex-shrink:0;min-width:104px;height:34px;box-sizing:border-box;margin-right:8px;padding:2px 8px;border:1px solid rgba(255,255,255,.25);border-radius:8px;background:rgba(255,255,255,.08);color:#fff;font-size:11px;font-weight:700;display:flex;flex-direction:column;justify-content:center;align-items:center;line-height:1.2;white-space:nowrap';
+      const casa = document.querySelector('header button[onclick="_irTelaInicial()"]'); if (!casa) return;
+      casa.parentNode.insertBefore(el, casa);
+    }
+    el.title = 'Automação Total';
+    el.innerHTML = '<span>' + rotulo + ' ' + pct + '%</span><div style="width:100%;height:4px;margin-top:3px;border-radius:3px;background:rgba(255,255,255,.2)"><div style="width:' + pct + '%;height:100%;border-radius:3px;background:' + cor + '"></div></div>';
+  }
+  // passos = [async parte => …]; parte(0..1) diz quanto do passo atual já foi
+  async function comAndamento(passos) {
+    if (!passos.length) return;
+    if (andando) { for (const p of passos) await p(() => {}); return; }
+    andando = true; clearTimeout(tiraProg);
+    let i = 0, frac = 0, maior = 0, falhou = false;
+    const antes = STATUS_IMP.map(id => (document.getElementById(id) || {}).textContent || '');
+    const pintar = () => { maior = Math.max(maior, Math.min(99, Math.floor((i + frac) / passos.length * 100))); progPintar(maior, 'Processando', '#2dd4bf'); };
+    // as importações escrevem “N/M” no próprio andamento: usa para a porcentagem andar dentro do passo
+    const olho = setInterval(() => STATUS_IMP.forEach((id, k) => {
+      const tx = (document.getElementById(id) || {}).textContent || ''; if (tx === antes[k]) return; antes[k] = tx;
+      const m = tx.match(/(?<![\/\d])(\d+)\s*(?:\/|\bde\b)\s*(\d+)(?![\/\d])/);
+      if (m && +m[2] > 1 && +m[1] <= +m[2]) { frac = Math.max(frac, +m[1] / +m[2] * 0.95); pintar(); }
+    }), 700);
+    try { for (i = 0; i < passos.length; i++) { frac = 0; pintar(); await passos[i](f => { frac = Math.max(0, Math.min(1, f)); pintar(); }); } }
+    catch (e) { falhou = true; throw e; }
+    finally {
+      clearInterval(olho); andando = false;
+      progPintar(falhou ? maior : 100, falhou ? 'Parou em' : 'Finalizado', falhou ? '#f87171' : '#22c55e');
+      tiraProg = setTimeout(() => { const el = document.getElementById('atProg'); if (el) el.remove(); }, 10000);
+    }
+  }
+
   // ───────── Lançamentos e TXT pelo próprio site (pedido do dono 10/12/2026: "processar sozinho") ─────────
   // Roda os mesmos botões do Registro Contábil, na ordem, conta por conta. TXT só quando não falta nenhum lançamento.
   function pedirLancamentos(soTxt) {
@@ -1037,9 +1080,7 @@
       w.remove();
       const lista = eid ? [eid] : empresas(mes).filter(e => semBal(e.eid, mes)).map(e => String(e.eid));
       let n = 0;
-      for (const x of lista) {
-        try { if (await rodarLancamentos(mes, x, soTxt, !eid)) n++; } catch (e) { erro(e); }
-      }
+      await comAndamento(lista.map(x => async parte => { try { if (await rodarLancamentos(mes, x, soTxt, !eid, parte)) n++; } catch (e) { erro(e); } }));
       if (!eid) toast(n ? 'Terminou: ' + n + ' empresa(s) processada(s) de ' + mmaa(mes) + '.' : 'Nenhuma empresa com extrato para processar em ' + mmaa(mes) + '.', n ? 'ok' : 'err');
     };
   }
@@ -1060,7 +1101,7 @@
   // 10/12/2026 (dono): roda por trás — não troca a tela dele nem anuncia cada passo; avisa só quando a empresa termina.
   // Nunca faz ajuste (fica pendente para ele) e o TXT só sai sem pendência e com o banco batendo.
   let rodandoLanc = '';
-  async function rodarLancamentos(mes, eid, soTxt, emLote) {
+  async function rodarLancamentos(mes, eid, soTxt, emLote, parte) {
     const [a, n] = mes.split('-').map(Number), de = mes + '-01', ate = mes + '-' + String(new Date(a, n, 0).getDate()).padStart(2, '0');
     if (rodandoLanc) { toast('Já estou processando a empresa ' + rodandoLanc + '. Aguarde terminar.', 'err'); return null; }
     const antes = await extratoDoMes(eid, de, ate), contas = [...new Set(antes.map(x => String(x.conta_bancaria_id)))];
@@ -1072,6 +1113,10 @@
     const emp = S.emps().find(e => String(e.eid) === eid) || {}, semFolha = ((emp.fechMes || {})[mes] || {}).fopag === 'na';
     const ocupado = () => aviso('Aguarde: Lançamentos Contábeis está processando a empresa ' + eid + ' por trás.', 'err');
     rodandoLanc = eid;
+    const etapas = 1 + (soTxt ? 0 : contas.filter(comFluxo).length + BOTOES_LANC.length * contas.length) + 1;
+    let k = 0; const andou = n => { k += n || 1; if (parte) parte(k / etapas); };
+    if (!document.getElementById('atSemFaixa')) { const st = document.createElement('style'); st.id = 'atSemFaixa'; st.textContent = 'body.at-rodando #lancctbRegistroProcessarStatus{display:none!important}'; document.head.appendChild(st); }
+    document.body.classList.add('at-rodando');
     try {
       abrirEmp(eid);
       // sem janelas no meio: só a transferência entre contas é confirmada sozinha; qualquer outra pergunta fica como "não" (sobra pendente)
@@ -1098,14 +1143,15 @@
           window.__flAuto = { de, ate };
           try { await _flTrazerExtrato('receb'); await abrirConta(c); await _flTrazerExtrato('pag'); }
           finally { window.__flAuto = null; }
+          andou();
         }
         for (const [botao, rodar] of BOTOES_LANC) {
-          if (botao === 'lancctbProcessarFopagBtn' && semFolha) continue;
+          if (botao === 'lancctbProcessarFopagBtn' && semFolha) { andou(contas.length); continue; }
           for (const c of contas) {
             await abrirConta(c);
-            if (!document.getElementById(botao)) continue;       // botão que não existe nesta conta (ex.: sem Fluxo)
-            await rodar();
-            if (botao === 'lancctbTransfBtn') break;             // a transferência já olha todas as contas
+            if (!document.getElementById(botao)) { andou(); continue; }   // botão que não existe nesta conta (ex.: sem Fluxo)
+            await rodar(); andou();
+            if (botao === 'lancctbTransfBtn') { andou(contas.length - 1); break; }   // a transferência já olha todas as contas
           }
         }
       }
@@ -1120,7 +1166,7 @@
       }
       if (String(_lancctbEidAtual) === eid) await abrirConta(contas[0]);
     } finally {
-      window.toast = aviso; window.goPage = ir; window.abrirLancctbEmpresa = abrirEmp; window.confirm = perguntar; window.alert = alertar; window.__flAuto = null; rodandoLanc = '';
+      window.toast = aviso; window.goPage = ir; window.abrirLancctbEmpresa = abrirEmp; window.confirm = perguntar; window.alert = alertar; window.__flAuto = null; rodandoLanc = ''; document.body.classList.remove('at-rodando');
     }
     const sobra = [falta ? 'faltam ' + falta + ' lançamento(s)' : '', semBater ? 'o banco não está batendo' : ''].filter(Boolean).join(' e ');
     aviso(eid + ' - ' + (emp.nome || '') + (soTxt ? (gerados ? ': TXT gerado ✓' : ': sem TXT' + (sobra ? ' — ' + sobra : '')) : ' foi processada' + (sobra ? ' — ' + sobra + ' (ficou para você fechar)' : ' ✓')), sobra ? 'sub' : 'ok');
@@ -1149,29 +1195,54 @@
     document.getElementById('lancctbImportMesInput').value = mes;
     await confirmarLancctbImportarMesTodas();
   }
-  function porEmpresa() {
-    const eid = empSel();
-    if (!eid) { toast('Escolha a empresa no campo “Empresa” lá no topo e clique de novo.', 'err'); return; }
-    const e = S.emps().find(x => String(x.eid) === eid); if (!e) { toast('Empresa não encontrada.', 'err'); return; }
-    const item = (l, i, mes) => {
-      const s = situacao(l, mes), v = VIS[s.st === 'fora' ? '' : s.st];
-      return '<label style="display:flex;gap:6px;align-items:center;padding:2px 0 2px 20px"><input type="checkbox" data-id="' + E(l.id) + '"' + (s.st === 'ok' || s.st === 'fora' || ROBOS[l.id] ? '' : ' checked') + '><span style="color:var(--slate)">' + (i + 1) + '.</span> ' + E(l.nome)
-        + ' <span style="font-size:11px;color:var(--slate)">(' + (s.st === 'fora' ? 'não se aplica' : v[3].toLowerCase()) + ' · ' + comoTexto(l) + ')</span></label>';
-    };
-    const lista = mes => AT.cfg.cadeias.filter(c => c.linhas.length).map(c => '<div style="margin:10px 0 4px"><label style="display:flex;gap:6px;align-items:center" title="Marca ou desmarca o processo inteiro"><input type="checkbox" data-proc><b>' + E(titulo(c)) + '</b></label>'
-      + c.linhas.filter(l => podeRodar(l.id)).map((l, i) => item(l, i, mes)).join('') + '</div>').join('');
-    const w = janela('▶ Processar ' + eid + ' - ' + e.nome, '<label>Mês <input type="month" class="fi" data-mes value="' + fechAtual() + '"></label>'
-      + '<div style="color:var(--slate);margin-top:6px">Marque o que quer processar. Já concluído vem desmarcado, e os robôs também: marque só se quiser baixar.</div><div data-lista></div><div data-saida></div>'
+  // passos que o próprio site executa, na ordem certa (eid vazio = todas as empresas)
+  function passosNoSite(ids, m, eid) {
+    const p = [], tem = id => ids.includes(id);
+    if (tem('pastas') && window.VerificarPastas) p.push(() => VerificarPastas.verificar(eid || undefined, { quieto: true })); // usa o Fechamento atual do topo
+    if (tem('imp_nf')) p.push(() => nfDaEmpresa(m, eid));
+    if (tem('imp_folha')) p.push(() => rodarDaPasta('imp_folha', m, eid));
+    if (tem('imp_trib')) p.push(() => rodarDaPasta('imp_trib', m, eid));
+    if (tem('extratos')) p.push(() => rodarExtratos(m, m, eid));
+    if (tem('imp_une')) p.push(() => uneDaEmpresa(m, eid));
+    if (tem('imp_livros')) p.push(() => EscFis.importarLote(eid || undefined)); // pergunta os meses antes: janela por último
+    // depois do extrato: comprovantes (sozinhos), fluxo e aplicações (conferindo arquivo por arquivo) — só com empresa escolhida
+    const dasPastas = ids.filter(x => window.AutoImportar && AutoImportar.TIPOS[x]);
+    if (dasPastas.length && eid) p.push(() => AutoImportar.rodar(dasPastas, eid, m, pedidosDe(dasPastas, eid, m)));
+    else if (dasPastas.length) toast('Fluxo, comprovantes e aplicações importam uma empresa por vez: escolha a empresa no topo.', 'err');
+    // por último, com tudo importado: classificar e, se zerar, gerar o TXT
+    if ((tem('lanc') || tem('txt')) && eid) p.push(parte => rodarLancamentos(m, eid, !tem('lanc'), false, parte));
+    return p;
+  }
+  // “▶ Processar por empresa” (sem cid) ou o “▶ Processar” de um processo (cid). Só aparece o que ainda falta (pedido de 11/12/2026).
+  function porEmpresa(cid) {
+    const eid = empSel(), proc = cid && AT.cfg.cadeias.find(c => c.id === cid);
+    if (!eid && !proc) { toast('Escolha a empresa no campo “Empresa” lá no topo e clique de novo.', 'err'); return; }
+    const e = eid ? S.emps().find(x => String(x.eid) === eid) : null;
+    if (eid && !e) { toast('Empresa não encontrada.', 'err'); return; }
+    const falta = (l, mes) => !['ok', 'fora'].includes(situacao(l, mes).st);
+    const item = (l, i, mes) => '<label style="display:flex;gap:6px;align-items:center;padding:2px 0 2px 20px"><input type="checkbox" data-id="' + E(l.id) + '"' + (ROBOS[l.id] ? '' : ' checked') + '><span style="color:var(--slate)">' + (i + 1) + '.</span> ' + E(l.nome)
+      + ' <span style="font-size:11px;color:var(--slate)">(' + VIS[situacao(l, mes).st][3].toLowerCase() + ' · ' + comoTexto(l) + ')</span></label>';
+    // processo “geral” (taxa Selic) é feito uma vez só: fica fora
+    const lista = mes => (proc ? [proc] : AT.cfg.cadeias.filter(c => !c.geral)).map(c => {
+      const ls = c.linhas.filter(l => podeRodar(l.id) && falta(l, mes));
+      return ls.length ? '<div style="margin:10px 0 4px"><label style="display:flex;gap:6px;align-items:center" title="Marca ou desmarca o processo inteiro"><input type="checkbox" data-proc><b>' + E(titulo(c)) + '</b></label>' + ls.map((l, i) => item(l, i, mes)).join('') + '</div>' : '';
+    }).join('') || '<p style="font-weight:700;color:var(--teal)">✓ Tudo já foi processado em ' + mmaa(mes) + '.</p>';
+    const w = janela('▶ ' + (proc ? titulo(proc) + ' — ' : 'Processar ') + (e ? eid + ' - ' + e.nome : 'todas as empresas'), '<label>Mês <input type="month" class="fi" data-mes value="' + fechAtual() + '"></label>'
+      + '<div style="color:var(--slate);margin-top:6px">Aparece só o que ainda falta. Os robôs vêm desmarcados: marque só se quiser baixar.</div><div data-lista></div><div data-saida></div>'
       + '<div style="position:sticky;bottom:-16px;background:var(--white);border-top:1px solid var(--border);margin-top:10px;padding:10px 0;display:flex;gap:8px;flex-wrap:wrap">'
-      + b('robos', '▶ Rodar os robôs marcados', '', 'bp') + b('site', '▶ Importar no site os marcados', '', 'bp') + b('comando', 'Comando para o Claude (os demais marcados)') + '</div>');
+      + b('robos', '▶ Rodar os robôs marcados', '', 'bp') + b('site', proc ? '▶ Processar os marcados' : '▶ Importar no site os marcados', '', 'bp') + b('comando', 'Comando para o Claude (os demais marcados)') + '</div>');
     const elMes = w.querySelector('[data-mes]');
-    const pintarProcessos = () => w.querySelectorAll('[data-proc]').forEach(p => {
-      const f = [...p.closest('div').querySelectorAll('[data-id]')], n = f.filter(c => c.checked).length;
-      p.checked = n === f.length; p.indeterminate = n > 0 && n < f.length;
-    });
+    const pintarProcessos = () => {
+      w.querySelectorAll('[data-proc]').forEach(p => {
+        const f = [...p.closest('div').querySelectorAll('[data-id]')], n = f.filter(c => c.checked).length;
+        p.checked = n === f.length; p.indeterminate = n > 0 && n < f.length;
+      });
+      const ha = [...w.querySelectorAll('[data-id]')].map(c => comoRoda(c.dataset.id));
+      [['robos', 'robo'], ['site', 'site'], ['comando', 'claude']].forEach(([a, como]) => { const bt = w.querySelector('[data-a="' + a + '"]'); if (bt) bt.style.display = ha.includes(como) && (como !== 'robo' || e) ? '' : 'none'; });
+    };
     const mostrar = async () => {
       const m = elMes.value; if (!m) return;
-      try { if (!AT.run[m]) { AT.ano = +m.slice(0, 4); await carregar(); desenhar(); } } catch (err) { erro(err); return; }
+      try { if (!AT.run[m]) { AT.ano = +m.slice(0, 4); await carregar(); desenhar(); } await AT.importando; } catch (err) { erro(err); return; }
       if (elMes.value !== m) return;
       w.querySelector('[data-lista]').innerHTML = lista(m); w.querySelector('[data-saida]').innerHTML = ''; pintarProcessos();
     };
@@ -1211,21 +1282,7 @@
       if (paradas.length) toast('Ainda não rodam sozinhas no site: ' + paradas.join('; ') + '. Use o “Comando para o Claude”.', 'err');
       if (!ids.length) { if (!paradas.length) toast('Marque ao menos uma tarefa “no site”.', 'err'); return; }
       pedirPermissaoAviso(); w.remove();
-      try {
-        if (ids.includes('pastas') && window.VerificarPastas) await VerificarPastas.verificar(eid, { quieto: true }); // usa o Fechamento atual do topo
-        if (ids.includes('imp_nf')) await nfDaEmpresa(m, eid);
-        if (ids.includes('imp_folha')) await rodarDaPasta('imp_folha', m, eid);
-        if (ids.includes('imp_trib')) await rodarDaPasta('imp_trib', m, eid);
-        if (ids.includes('extratos')) await rodarExtratos(m, m, eid);
-        if (ids.includes('imp_une')) await uneDaEmpresa(m, eid);
-        if (ids.includes('imp_livros')) await EscFis.importarLote(eid); // pergunta os meses antes: janela por último
-        // depois do extrato: comprovantes (sozinhos), fluxo e aplicações (conferindo arquivo por arquivo)
-        const dasPastas = ids.filter(x => window.AutoImportar && AutoImportar.TIPOS[x]);
-        if (dasPastas.length) await AutoImportar.rodar(dasPastas, eid, m, pedidosDe(dasPastas, eid, m));
-        // por último, com tudo importado: classificar e, se zerar, gerar o TXT
-        if (ids.includes('lanc')) await rodarLancamentos(m, eid, false);
-        else if (ids.includes('txt')) await rodarLancamentos(m, eid, true);
-      } catch (err) { erro(err); }
+      try { await comAndamento(passosNoSite(ids, m, eid)); } catch (err) { erro(err); }
     };
   }
   // trocou a empresa no topo com o módulo aberto: redesenha
@@ -1247,10 +1304,14 @@
       else if (a === 'ano') { AT.ano += +n; await carregar(); desenhar(); }
       else if (a === 'atualizar') { IMP.anos = {}; await carregar(); desenhar(); await AT.importando; await marcarTarefas(); if (document.getElementById('atModal')) desenhar(); toast('Atualizado ✓', 'ok'); }
       else if (a === 'pdf') pdfPainel();
-      else if (a === 'porEmpresa') porEmpresa();
+      else if (a === 'porEmpresa') porEmpresa('');
       else if (a === 'processar') {
         const cad = c && AT.cfg.cadeias.find(x => x.id === c);
-        if (cad && cad.linhas.length && cad.linhas.every(x => ROBOS[x.id])) robosAqui(cad.linhas.map(x => x.id)); else processar(c);
+        if (cad && cad.linhas.length && cad.linhas.every(x => TELA[x.id] || x.id === 'extratos')) porEmpresa(c);
+        else if (cad && cad.linhas.length && cad.linhas.every(x => ROBOS[x.id])) {
+          const f = fechAtual(), ids = cad.linhas.filter(x => !AT.run[f] || !['ok', 'fora'].includes(situacao(x, f).st)).map(x => x.id);
+          if (ids.length) robosAqui(ids); else toast('Os robôs de ' + mmaa(f) + ' já constam como processados. Para rodar de novo, use o ▶ da linha.', 'ok');
+        } else processar(c);
       }
       else if (a === 'rel') { if (l === 'nibo') await relatorioNibo(m); else relatorio(l, m); }
       else if (a === 'gear') gear(l);
