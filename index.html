@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-10-39">
+<meta name="app-build" content="2026-12-11-01">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -25872,6 +25872,7 @@ function _lancctbTransfLinhaPropria(hist,emp){
   const bruto=String(hist||''); const h=_convNfNorm(bruto); if(!h) return false;
   const dig=bruto.replace(/\D/g,'');
   if(_lancctbHistNomeProprio(hist,emp)) return true;
+  if(/\bMESMA TIT(ULARIDADE)?\b/.test(h)) return true; // 11/12/2026 (Nasa Truck/Sicoob "…| PIX RECEBIDO - OUTRA IF - MESMA TIT."): o próprio banco diz que é da empresa — o texto depois da barra não é nome de terceiro
   // a partir daqui: qualquer sinal de TERCEIRO (fornecedor/cliente/pessoa) tira a linha do pareamento
   if(/\b(BOLETO|PGTO|PAGTO|PAGO|TITULO|COBRANCA|TARIFA|FATURA|DARF|GPS|NF|NOTA|LTDA|EIRELI|EPP|MEI|S\/A)\b/.test(h)) return false;
   if(dig.length>=11) return false; // CNPJ/CPF de terceiro (inteiro ou mascarado)
@@ -25943,22 +25944,24 @@ async function _lancctbProcessarTransferencias(){
     // Sem este passo a conta de passagem ficava com saldo (um lado lançado e o outro não). Só lança quando há UMA contraparte (mesmo dia, mesmo valor, outra conta, já com a conta de passagem).
     try{
       const jaPar=new Set(); pares.forEach(p=>{ jaPar.add(p.e.id); jaPar.add(p.s.id); });
-      const cand=L.filter(x=>!jaPar.has(x.id));
+      // entra também a pendente cujo OUTRO lado, já lançado na passagem, é que traz o nome da empresa / "mesma titularidade"
+      const cand=(pend||[]).filter(x=>!jaPar.has(x.id)&&contas.has(x.conta_bancaria_id)&&!_ehFolhaTransf(x.historico_bancario));
+      const naL=new Set(L.map(x=>x.id));
       if(cand.length){
         const datas=[...new Set(cand.map(x=>x.data_pagamento))];
-        const { data: ja } = await _lancctbFetchTudo(()=>_supaClient.from('lancamentos_extrato').select('id,conta_bancaria_id,data_pagamento,valor_entrada,valor_saida').eq('empresa_eid',eid).eq('status_conciliacao','conciliado').in('conta_bancaria_id',[...contas.keys()]).in('data_pagamento',datas));
+        const { data: ja } = await _lancctbFetchTudo(()=>_supaClient.from('lancamentos_extrato').select('id,conta_bancaria_id,data_pagamento,valor_entrada,valor_saida,historico_bancario').eq('empresa_eid',eid).eq('status_conciliacao','conciliado').in('conta_bancaria_id',[...contas.keys()]).in('data_pagamento',datas));
         const idsJa=(ja||[]).map(x=>x.id), comPass=new Set();
         for(let i=0;i<idsJa.length;i+=200){ const { data: lcp } = await _supaClient.from('lancamentos_contabeis').select('lancamento_extrato_id').eq('estornado',false).eq('conta_contabil_id',cPad.id).in('lancamento_extrato_id',idsJa.slice(i,i+200)); (lcp||[]).forEach(r=>comPass.add(r.lancamento_extrato_id)); }
         const usoOutro=new Map(), achados=[];
         cand.forEach(x=>{ const ehE=Number(x.valor_entrada)>0, v=cent(ehE?x.valor_entrada:x.valor_saida);
           const outros=(ja||[]).filter(j=>comPass.has(j.id)&&j.conta_bancaria_id!==x.conta_bancaria_id&&j.data_pagamento===x.data_pagamento&&cent(ehE?j.valor_saida:j.valor_entrada)===v);
-          if(outros.length===1){ achados.push({x,j:outros[0]}); usoOutro.set(outros[0].id,(usoOutro.get(outros[0].id)||0)+1); } });
+          if(outros.length===1&&(naL.has(x.id)||_lancctbTransfLinhaPropria(outros[0].historico_bancario,_empTransf))){ achados.push({x,j:outros[0]}); usoOutro.set(outros[0].id,(usoOutro.get(outros[0].id)||0)+1); } });
         achados.forEach(a=>{ if(usoOutro.get(a.j.id)===1){ a.x._jaLancada=true; soltas.push(a.x); } });
       }
     }catch(eC){ console.warn('Transferências: contraparte já lançada não verificada:',eC); }
     if(!pares.length&&!soltas.length){ _lancctbEtapaMarcar('transf'); toast('Nenhuma transferência entre contas encontrada neste período'+(ambiguos?` (${ambiguos} lançamento(s) ambíguo(s) ficaram de fora)`:'')+'.','ok'); fim(); return; }
     const total=pares.reduce((s,p)=>s+Number(p.e.valor_entrada),0);
-    if(!confirm(`Encontrei ${pares.length} transferência(s) entre contas correntes da empresa (R$ ${_fmt(total)} no total)${soltas.length?` e ${soltas.length} transferência(s) com o nome da própria empresa cujo outro lado ainda não está carregado (R$ ${_fmt(soltas.reduce((a,x)=>a+Number(x.valor_entrada>0?x.valor_entrada:x.valor_saida),0))}) — só este lado será classificado`:''}.\n\nCada lado será classificado com a conta ${cPad.numero_conta} - ${cPad.descricao}.\n${ambiguos?`\nFicam de fora ${ambiguos} lançamento(s) ambíguo(s): a quantidade de entradas e saídas do mesmo valor no mesmo dia não bate.\n`:''}\nConfirmar?`)){ fim(); return; }
+    if(!confirm(`Encontrei ${pares.length} transferência(s) entre contas correntes da empresa (R$ ${_fmt(total)} no total)${soltas.length?` e ${soltas.length} transferência(s) da própria empresa cujo outro lado já está lançado (R$ ${_fmt(soltas.reduce((a,x)=>a+Number(x.valor_entrada>0?x.valor_entrada:x.valor_saida),0))}) — só este lado será classificado`:''}.\n\nCada lado será classificado com a conta ${cPad.numero_conta} - ${cPad.descricao}.\n${ambiguos?`\nFicam de fora ${ambiguos} lançamento(s) ambíguo(s): a quantidade de entradas e saídas do mesmo valor no mesmo dia não bate.\n`:''}\nConfirmar?`)){ fim(); return; }
     let ok=0; const erros=[];
     for(const {e,s} of pares){
       const bE=contas.get(e.conta_bancaria_id), bS=contas.get(s.conta_bancaria_id), v=Number(e.valor_entrada);
