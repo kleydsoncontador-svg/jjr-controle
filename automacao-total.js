@@ -488,7 +488,7 @@
         + (c.desc ? '<div style="font-size:12px;color:var(--slate);margin-bottom:6px;white-space:pre-wrap">' + E(c.desc) + '</div>' : '')
 ;
       if (fechado) { h += '</div>'; return; }
-      h += '<div style="overflow-x:auto"><table style="width:100%;min-width:1060px;table-layout:fixed;border-collapse:collapse">' + COLS + '<thead><tr><th style="' + th + ';text-align:left;padding-left:4px">Tarefa</th>' + MES3.map(m => '<th style="' + th + '">' + m + '</th>').join('') + '<th style="' + th + '"></th></tr></thead><tbody>';
+      h += '<div style="overflow-x:auto"><table style="width:100%;min-width:1060px;table-layout:fixed;border-collapse:collapse">' + COLS + '<thead><tr><th style="' + th + ';text-align:left;padding-left:4px">Tarefa</th>' + MES3.map((m, k) => '<th style="' + th + '">' + m + pctMesHtml(AT.ano + '-' + String(k + 1).padStart(2, '0')) + '</th>').join('') + '<th style="' + th + '"></th></tr></thead><tbody>';
       c.linhas.forEach((l, i) => {
         h += '<tr><td style="padding:5px 4px;border-bottom:1px solid var(--border);font-size:13px"><span style="color:var(--slate);margin-right:6px">' + (i + 1) + '.</span>' + E(l.nome)
           + '<div style="font-size:10.5px;color:var(--slate);margin-left:18px">' + E([NO_SITE.includes(l.id) || ehConv(l) ? MODOS.site : !podeRodar(l.id) ? 'Só o Kleydson roda este robô' : ROBOS[l.id] ? MODOS.robo : l.modo === 'site' ? 'No site (ainda não roda sozinha: o ▶ gera o comando)' : MODOS[l.modo || 'claude'], nomeTela(l.onde) ? 'em ' + nomeTela(l.onde) : '', l.filtro.length ? 'vinculada a: ' + l.filtro.join(' · ') : ''].filter(Boolean).join(' · ')) + '</div>'
@@ -507,6 +507,7 @@
     ov.innerHTML = h + (ehAdmin() ? b('novoProc', '＋ Novo processo', '', 'bp') : '') + '</div>';
     ov.scrollTop = y;
     pintarPastas();
+    preencherPctMeses();
   }
 
   // ───────── janelas ─────────
@@ -938,7 +939,7 @@
           Object.entries(emps).forEach(([e, v]) => { x.empresas[e] = Object.assign({ marcado: true, em }, v); });
         });
       }
-      IMP.anos = {}; IMP.ganhos.clear();
+      IMP.anos = {}; IMP.ganhos.clear(); AT.pctMes = {};
       if (typeof document !== 'undefined' && document.getElementById('atModal') && AT.cfg) desenhar();
       if (typeof _atotRecarregar === 'function') _atotRecarregar();
     } catch (e) { console.warn('anotar ' + id, e); toast('A importação rodou, mas não consegui anotar na Automação Total: ' + (e.message || e), 'err'); }
@@ -986,6 +987,32 @@
       res[eid] = { feitas, total, faltam };
     });
     return res;
+  }
+
+  // Percentual geral do módulo por mês (pedido de 11/12/2026): embaixo de JAN…DEZ, soma das empresas (feitas ÷ total).
+  // Calcula em segundo plano, um mês por vez, e guarda; não calcula enquanto há processamento rodando (não mexe nos dados em uso).
+  AT.pctMes = {};
+  const pctCor = v => v == null ? 'var(--slate)' : v >= 100 ? '#16a34a' : v >= 60 ? '#d97706' : '#dc2626';
+  function pctMesHtml(mes) {
+    const v = AT.pctMes[mes];
+    return '<div data-pctmes="' + mes + '" title="Percentual geral cumprido em ' + mmaa(mes) + ' (todas as empresas, todos os processos)" style="font-size:11px;font-weight:700;margin-top:2px;color:' + pctCor(v) + '">' + (v === undefined ? '…' : v == null ? '—' : v + '%') + '</div>';
+  }
+  let pctRodando = false;
+  async function preencherPctMeses() {
+    if (pctRodando || andando || !AT.cfg) return;
+    pctRodando = true;
+    const ano = AT.ano;
+    try {
+      for (let n = 1; n <= 12; n++) {
+        if (andando || AT.ano !== ano || typeof document === 'undefined' || !document.getElementById('atModal')) return;
+        const mes = ano + '-' + String(n).padStart(2, '0');
+        if (AT.pctMes[mes] === undefined) {
+          try { const r = await percentuais(mes); let f = 0, tt = 0; Object.values(r).forEach(x => { f += x.feitas; tt += x.total; }); AT.pctMes[mes] = tt ? Math.round(f * 100 / tt) : null; }
+          catch (e) { console.warn('% do mês ' + mes, e); AT.pctMes[mes] = null; }
+        }
+        document.querySelectorAll('[data-pctmes="' + mes + '"]').forEach(el => { const v = AT.pctMes[mes]; el.textContent = v == null ? '—' : v + '%'; el.style.color = pctCor(v); });
+      }
+    } finally { pctRodando = false; }
   }
 
   // ───────── Folha e tributos: lê os PDFs da pasta do mês (o que já está no site é ignorado) ─────────
