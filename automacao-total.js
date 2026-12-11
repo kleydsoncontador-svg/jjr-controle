@@ -7,9 +7,7 @@
   const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
   const MES3 = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
   const TODOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-  // A Automação Total começou em outubro/2026: antes disso as colunas nem aparecem (11/12/2026). Nos anos seguintes valem todos os meses.
-  const INICIO_AT = '2026-10';
-  const mesVisivel = n => (AT.ano + '-' + String(n).padStart(2, '0')) >= INICIO_AT;
+  const INICIO_AT = '2026-10';   // a Automação Total começou em outubro/2026: antes disso o percentual do topo fica "—"
   const mmaa = m => m.slice(5) + '/' + m.slice(0, 4);
   const KCFG = 'autot_cfg', kRun = m => 'autot_run_' + m, kNibo = m => 'autot_nibo_' + m;
   const LANC = 'Lançamentos Contábeis Extratos de Contas Correntes';
@@ -463,9 +461,9 @@
   const KFECH = 'autot_recolhidos';
   const fechados = () => { try { return JSON.parse(localStorage.getItem(KFECH)) || []; } catch (e) { return []; } };
   const setFechados = ids => { try { localStorage.setItem(KFECH, JSON.stringify(ids)); } catch (e) { console.warn(e); } };
-  const temFalha = c => c.linhas.some(l => TODOS.filter(mesVisivel).some(n => situacao(l, AT.ano + '-' + String(n).padStart(2, '0')).st === 'falha'));
+  const temFalha = c => c.linhas.some(l => TODOS.some(n => situacao(l, AT.ano + '-' + String(n).padStart(2, '0')).st === 'falha'));
   // larguras iguais em todos os processos: os meses ficam alinhados uns embaixo dos outros
-  const colsDo = () => '<colgroup><col>' + TODOS.filter(mesVisivel).map(() => '<col style="width:48px">').join('') + '<col style="width:170px"></colgroup>';
+  const colsDo = () => '<colgroup><col>' + TODOS.map(() => '<col style="width:48px">').join('') + '<col style="width:170px"></colgroup>';
   function contaDaEmpresa(l) {
     const eid = empSel(), mes = S.fechAtual();
     if (!eid || !AT.run[mes]) return '';
@@ -478,7 +476,7 @@
     const th = 'padding:6px 0;border-bottom:1px solid var(--border);font-size:11px;color:var(--slate);text-align:center';
     let h = '<div style="padding:20px 28px"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px">' + b('fechar', '‹ Voltar')
       + '<b style="font-size:20px">⚡ Automação Total</b>'
-      + '<div style="display:flex;gap:2px;margin-left:18px">' + MES3.map((m, k) => !mesVisivel(k + 1) ? '' : '<div style="min-width:38px;text-align:center;font-size:10.5px;color:var(--slate);letter-spacing:.04em;text-transform:uppercase">' + m + pctMesHtml(AT.ano + '-' + String(k + 1).padStart(2, '0')) + '</div>').join('') + '</div><span style="flex:1"></span>'
+      + '<div style="display:flex;gap:2px;margin-left:18px">' + MES3.map((m, k) => '<div style="min-width:38px;text-align:center;font-size:10.5px;color:var(--slate);letter-spacing:.04em;text-transform:uppercase">' + m + pctMesHtml(AT.ano + '-' + String(k + 1).padStart(2, '0')) + '</div>').join('') + '</div><span style="flex:1"></span>'
       + b('ano', '‹', 'data-n="-1"') + '<b>' + AT.ano + '</b>' + b('ano', '›', 'data-n="1"')
       + b('todos', 'Expandir tudo', 'data-v="1"') + b('todos', 'Recolher tudo', 'data-v=""') + b('atualizar', '🔄 Atualizar') + b('pdf', 'PDF', '', 'bsm" style="background:#dc2626;color:#fff;border:0') + b('porEmpresa', '▶ Processar por empresa', '', 'bp') + (empSel() ? '' : b('processar', '▶ Processar tudo', 'data-c=""', 'bo bsm')) + '</div>'
       + (empSel() ? '<div style="margin:0 0 8px;padding:7px 12px;border:2px solid var(--teal);border-radius:8px;font-size:13px">🏢 Mostrando só <b>' + E(empSel() + ' - ' + nomeEmp(empSel())) + '</b> · para ver todas as empresas, limpe o campo “Empresa” lá no topo.</div>' : '')
@@ -492,13 +490,13 @@
         + (c.desc ? '<div style="font-size:12px;color:var(--slate);margin-bottom:6px;white-space:pre-wrap">' + E(c.desc) + '</div>' : '')
 ;
       if (fechado) { h += '</div>'; return; }
-      h += '<div style="overflow-x:auto"><table style="width:100%;min-width:1060px;table-layout:fixed;border-collapse:collapse">' + colsDo() + '<thead><tr><th style="' + th + ';text-align:left;padding-left:4px">Tarefa</th>' + MES3.map((m, k) => !mesVisivel(k + 1) ? '' : '<th style="' + th + '">' + m + '</th>').join('') + '<th style="' + th + '"></th></tr></thead><tbody>';
+      h += '<div style="overflow-x:auto"><table style="width:100%;min-width:1060px;table-layout:fixed;border-collapse:collapse">' + colsDo() + '<thead><tr><th style="' + th + ';text-align:left;padding-left:4px">Tarefa</th>' + MES3.map((m, k) => '<th style="' + th + '">' + m + '</th>').join('') + '<th style="' + th + '"></th></tr></thead><tbody>';
       c.linhas.forEach((l, i) => {
         h += '<tr><td style="padding:5px 4px;border-bottom:1px solid var(--border);font-size:13px"><span style="color:var(--slate);margin-right:6px">' + (i + 1) + '.</span>' + E(l.nome)
           + '<div style="font-size:10.5px;color:var(--slate);margin-left:18px">' + E([NO_SITE.includes(l.id) || ehConv(l) ? MODOS.site : !podeRodar(l.id) ? 'Só o Kleydson roda este robô' : ROBOS[l.id] ? MODOS.robo : l.modo === 'site' ? 'No site (ainda não roda sozinha: o ▶ gera o comando)' : MODOS[l.modo || 'claude'], nomeTela(l.onde) ? 'em ' + nomeTela(l.onde) : '', l.filtro.length ? 'vinculada a: ' + l.filtro.join(' · ') : ''].filter(Boolean).join(' · ')) + '</div>'
           + contaDaEmpresa(l)
           + (pastasDe(l) ? '<div style="margin:3px 0 0 18px;display:flex;gap:6px;flex-wrap:wrap">' + pastasDe(l).map(k => b('pasta', '🔑 ' + PASTAS[k].nome, 'data-p="' + k + '" style="font-size:11px;padding:2px 8px"')).join('') + '</div>' : '') + '</td>';
-        TODOS.filter(mesVisivel).forEach(n => {
+        TODOS.forEach(n => {
           const mes = AT.ano + '-' + String(n).padStart(2, '0'), s = situacao(l, mes);
           if (s.st === 'fora') { h += '<td style="padding:5px 0;text-align:center;border-bottom:1px solid var(--border);color:var(--slate)">—</td>'; return; }
           const v = VIS[s.st];
@@ -725,8 +723,8 @@
   }
   function pdfPainel() {
     const COR = { ok: ['#16a34a', '✓'], falha: ['#dc2626', '✗'], parcial: ['#f59e0b', '…'], fora: ['#eee', '—'], '': ['#fff', ''] };
-    imprimir('Automação Total ' + AT.ano, AT.cfg.cadeias.map(c => '<h3>' + E(titulo(c)) + '</h3><table><tr><th>Tarefa</th>' + MES3.map((m, k) => mesVisivel(k + 1) ? '<th>' + m + '</th>' : '').join('') + '</tr>'
-      + c.linhas.map(l => '<tr><td>' + E(l.nome) + '</td>' + TODOS.filter(mesVisivel).map(n => { const v = COR[situacao(l, AT.ano + '-' + String(n).padStart(2, '0')).st]; return '<td style="text-align:center;background:' + v[0] + '">' + v[1] + '</td>'; }).join('') + '</tr>').join('') + '</table>').join(''));
+    imprimir('Automação Total ' + AT.ano, AT.cfg.cadeias.map(c => '<h3>' + E(titulo(c)) + '</h3><table><tr><th>Tarefa</th>' + MES3.map(m => '<th>' + m + '</th>').join('') + '</tr>'
+      + c.linhas.map(l => '<tr><td>' + E(l.nome) + '</td>' + TODOS.map(n => { const v = COR[situacao(l, AT.ano + '-' + String(n).padStart(2, '0')).st]; return '<td style="text-align:center;background:' + v[0] + '">' + v[1] + '</td>'; }).join('') + '</tr>').join('') + '</table>').join(''));
   }
 
   // ───────── Processar: gera o comando para o Claude Code ─────────
