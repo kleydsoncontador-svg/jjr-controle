@@ -46,6 +46,10 @@
       }
     }
     const ordem = (a, b) => a.name.localeCompare(b.name, 'pt-BR', { numeric: true });
+    // planilha do banco guardada ao lado do PDF de mesmo nome (11/12/2026): vale só o PDF, para não lançar em dobro
+    const semExt = k => norm(k.replace(/\.\w+$/, ''));
+    const comPdf = new Set([...meus.keys()].filter(k => /\.pdf$/i.test(k)).map(semExt));
+    [meus, outros].forEach(mapa => [...mapa.keys()].forEach(k => { if (/\.(xls|html)$/i.test(k) && comPdf.has(semExt(k))) mapa.delete(k); }));
     return { meus: [...meus.values()].sort(ordem), outros: [...outros.values()].sort(ordem), semArquivo };
   }
   async function contasDaEmpresa(eid) {
