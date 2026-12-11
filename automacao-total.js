@@ -327,9 +327,18 @@
     const conta = 'Faltam ' + falta + ' de ' + tot + ' lançamentos', r = x && x.empresas && x.empresas[eid];
     return { st: falta < tot || r ? 'parcial' : '', conta, msg: conta };
   }
+  // o mês só é concluído com o TXT gerado (pedido do dono 11/12/2026) — vale o feito por aqui ou à mão no Registro Contábil
+  function situacaoTxt(eid, mes, x) {
+    const l = situacaoLanc(eid, mes, AT.run[mes] && AT.run[mes].linhas.lanc), r = x && x.empresas && x.empresas[eid];
+    if (l && l.st !== 'ok') return { st: '', conta: 'TXT ainda não gerado', msg: 'TXT ainda não gerado: ' + l.msg };
+    if ((r && r.st === 'ok') || (typeof getMenuFinalizado === 'function' && (getMenuFinalizado('lancctb', eid) || '') >= mes)) return { st: 'ok', conta: 'TXT gerado', msg: (r && r.msg) || 'TXT gerado' };
+    if (!l && !r) return null;                              // sem extrato no site: segue a marcação à mão
+    return { st: r ? 'parcial' : '', conta: 'TXT ainda não gerado', msg: (r && r.msg) || 'TXT ainda não gerado' };
+  }
   // devolve null quando a linha não é conferida assim (segue a anotação dos robôs / marcação à mão)
   function situacaoReal(linha, eid, mes, x) {
     if (linha.id === 'lanc') return situacaoLanc(String(eid), mes, x);
+    if (linha.id === 'txt') return situacaoTxt(String(eid), mes, x);
     const tipo = IMPORTADAS[linha.id], pastas = linha.id === 'pastas';
     if (!pastas && !tipo) return null;
     eid = String(eid);
@@ -369,7 +378,7 @@
     const x = AT.run[mes].linhas[linha.id];
     if (empSel()) return situacaoDaEmpresa(linha, mes, x, empSel());
     if (x && x.manual) return { st: x.manual, manual: true };
-    if (linha.id === 'pastas' || linha.id === 'lanc' || IMPORTADAS[linha.id]) {
+    if (linha.id === 'pastas' || linha.id === 'lanc' || linha.id === 'txt' || IMPORTADAS[linha.id]) {
       const v = aplicaveis(linha, mes).map(e => { const p = situacaoReal(linha, e.eid, mes, x); if (p) return p.st; const r = x && x.empresas && x.empresas[String(e.eid)]; return (r && r.st) || (semBal(e.eid, mes) ? '' : 'fora'); }).filter(st => st !== 'fora');
       if (!v.length) return { st: '' };
       const falhas = v.filter(st => st === 'falha').length;
@@ -1210,18 +1219,23 @@
     if (dasPastas.length && eid) p.push(() => AutoImportar.rodar(dasPastas, eid, m, pedidosDe(dasPastas, eid, m)));
     else if (dasPastas.length) toast('Fluxo, comprovantes e aplicações importam uma empresa por vez: escolha a empresa no topo.', 'err');
     // por último, com tudo importado: classificar e, se zerar, gerar o TXT
-    if ((tem('lanc') || tem('txt')) && eid) p.push(parte => rodarLancamentos(m, eid, !tem('lanc'), false, parte));
+    if (tem('lanc') || tem('txt')) {
+      // todas as empresas: só quem tem a tarefa, está sem balancete e ainda não tem o TXT do mês
+      const txt = acharLinha('txt'), lista = eid ? [eid] : aplicaveis(txt, m).filter(x => semBal(x.eid, m) && (situacaoReal(txt, x.eid, m, AT.run[m] && AT.run[m].linhas.txt) || {}).st !== 'ok').map(x => String(x.eid));
+      lista.forEach(x => p.push(parte => rodarLancamentos(m, x, !tem('lanc'), !eid, parte).catch(erro)));
+    }
     return p;
   }
   // “▶ Processar por empresa” (sem cid) ou o “▶ Processar” de um processo (cid). Só aparece o que ainda falta (pedido de 11/12/2026).
   function porEmpresa(cid) {
     const eid = empSel(), proc = cid && AT.cfg.cadeias.find(c => c.id === cid);
-    if (!eid && !proc) { toast('Escolha a empresa no campo “Empresa” lá no topo e clique de novo.', 'err'); return; }
+    if (!eid && !proc && cid !== '*') { toast('Escolha a empresa no campo “Empresa” lá no topo e clique de novo.', 'err'); return; }
     const e = eid ? S.emps().find(x => String(x.eid) === eid) : null;
     if (eid && !e) { toast('Empresa não encontrada.', 'err'); return; }
-    const falta = (l, mes) => !['ok', 'fora'].includes(situacao(l, mes).st);
+    const aberta = (l, mes) => !['ok', 'fora'].includes(situacao(l, mes).st);
+    const falta = (l, mes) => aberta(l, mes) || (l.id === 'lanc' && !!acharLinha('txt') && aberta(acharLinha('txt'), mes));
     const item = (l, i, mes) => '<label style="display:flex;gap:6px;align-items:center;padding:2px 0 2px 20px"><input type="checkbox" data-id="' + E(l.id) + '"' + (ROBOS[l.id] ? '' : ' checked') + '><span style="color:var(--slate)">' + (i + 1) + '.</span> ' + E(l.nome)
-      + ' <span style="font-size:11px;color:var(--slate)">(' + VIS[situacao(l, mes).st][3].toLowerCase() + ' · ' + comoTexto(l) + ')</span></label>';
+      + ' <span style="font-size:11px;color:var(--slate)">(' + (aberta(l, mes) ? VIS[situacao(l, mes).st][3].toLowerCase() : 'falta o TXT') + ' · ' + comoTexto(l) + ')</span></label>';
     // processo “geral” (taxa Selic) é feito uma vez só: fica fora
     const lista = mes => (proc ? [proc] : AT.cfg.cadeias.filter(c => !c.geral)).map(c => {
       const ls = c.linhas.filter(l => podeRodar(l.id) && falta(l, mes));
@@ -1281,7 +1295,9 @@
       const paradas = marcados('claude').map(acharLinha).filter(semRotina).map(l => l.nome);
       if (paradas.length) toast('Ainda não rodam sozinhas no site: ' + paradas.join('; ') + '. Use o “Comando para o Claude”.', 'err');
       if (!ids.length) { if (!paradas.length) toast('Marque ao menos uma tarefa “no site”.', 'err'); return; }
-      pedirPermissaoAviso(); w.remove();
+      pedirPermissaoAviso();
+      if (ids.includes('lanc') || ids.includes('txt')) { try { await _lancctbTemAcessoPastaTransfRede(true); } catch (err) { console.warn(err); } } // a pasta do TXT precisa do clique
+      w.remove();
       try { await comAndamento(passosNoSite(ids, m, eid)); } catch (err) { erro(err); }
     };
   }
@@ -1307,7 +1323,8 @@
       else if (a === 'porEmpresa') porEmpresa('');
       else if (a === 'processar') {
         const cad = c && AT.cfg.cadeias.find(x => x.id === c);
-        if (cad && cad.linhas.length && cad.linhas.every(x => TELA[x.id] || x.id === 'extratos')) porEmpresa(c);
+        if (!c) porEmpresa('*');
+        else if (cad && !cad.geral && cad.linhas.some(x => comoRoda(x.id) === 'site')) porEmpresa(c);
         else if (cad && cad.linhas.length && cad.linhas.every(x => ROBOS[x.id])) {
           const f = fechAtual(), ids = cad.linhas.filter(x => !AT.run[f] || !['ok', 'fora'].includes(situacao(x, f).st)).map(x => x.id);
           if (ids.length) robosAqui(ids); else toast('Os robôs de ' + mmaa(f) + ' já constam como processados. Para rodar de novo, use o ▶ da linha.', 'ok');
