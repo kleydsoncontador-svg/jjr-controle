@@ -474,7 +474,8 @@
     const rec = fechados();
     const th = 'padding:6px 0;border-bottom:1px solid var(--border);font-size:11px;color:var(--slate);text-align:center';
     let h = '<div style="padding:20px 28px"><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px">' + b('fechar', '‹ Voltar')
-      + '<b style="font-size:20px">⚡ Automação Total</b><span style="flex:1"></span>'
+      + '<b style="font-size:20px">⚡ Automação Total</b>'
+      + '<div style="display:flex;gap:2px;margin-left:18px">' + MES3.map((m, k) => '<div style="min-width:38px;text-align:center;font-size:10.5px;color:var(--slate);letter-spacing:.04em;text-transform:uppercase">' + m + pctMesHtml(AT.ano + '-' + String(k + 1).padStart(2, '0')) + '</div>').join('') + '</div><span style="flex:1"></span>'
       + b('ano', '‹', 'data-n="-1"') + '<b>' + AT.ano + '</b>' + b('ano', '›', 'data-n="1"')
       + b('todos', 'Expandir tudo', 'data-v="1"') + b('todos', 'Recolher tudo', 'data-v=""') + b('atualizar', '🔄 Atualizar') + b('pdf', 'PDF', '', 'bsm" style="background:#dc2626;color:#fff;border:0') + b('porEmpresa', '▶ Processar por empresa', '', 'bp') + (empSel() ? '' : b('processar', '▶ Processar tudo', 'data-c=""', 'bo bsm')) + '</div>'
       + (empSel() ? '<div style="margin:0 0 8px;padding:7px 12px;border:2px solid var(--teal);border-radius:8px;font-size:13px">🏢 Mostrando só <b>' + E(empSel() + ' - ' + nomeEmp(empSel())) + '</b> · para ver todas as empresas, limpe o campo “Empresa” lá no topo.</div>' : '')
@@ -488,7 +489,7 @@
         + (c.desc ? '<div style="font-size:12px;color:var(--slate);margin-bottom:6px;white-space:pre-wrap">' + E(c.desc) + '</div>' : '')
 ;
       if (fechado) { h += '</div>'; return; }
-      h += '<div style="overflow-x:auto"><table style="width:100%;min-width:1060px;table-layout:fixed;border-collapse:collapse">' + COLS + '<thead><tr><th style="' + th + ';text-align:left;padding-left:4px">Tarefa</th>' + MES3.map((m, k) => '<th style="' + th + '">' + m + pctMesHtml(AT.ano + '-' + String(k + 1).padStart(2, '0')) + '</th>').join('') + '<th style="' + th + '"></th></tr></thead><tbody>';
+      h += '<div style="overflow-x:auto"><table style="width:100%;min-width:1060px;table-layout:fixed;border-collapse:collapse">' + COLS + '<thead><tr><th style="' + th + ';text-align:left;padding-left:4px">Tarefa</th>' + MES3.map(m => '<th style="' + th + '">' + m + '</th>').join('') + '<th style="' + th + '"></th></tr></thead><tbody>';
       c.linhas.forEach((l, i) => {
         h += '<tr><td style="padding:5px 4px;border-bottom:1px solid var(--border);font-size:13px"><span style="color:var(--slate);margin-right:6px">' + (i + 1) + '.</span>' + E(l.nome)
           + '<div style="font-size:10.5px;color:var(--slate);margin-left:18px">' + E([NO_SITE.includes(l.id) || ehConv(l) ? MODOS.site : !podeRodar(l.id) ? 'Só o Kleydson roda este robô' : ROBOS[l.id] ? MODOS.robo : l.modo === 'site' ? 'No site (ainda não roda sozinha: o ▶ gera o comando)' : MODOS[l.modo || 'claude'], nomeTela(l.onde) ? 'em ' + nomeTela(l.onde) : '', l.filtro.length ? 'vinculada a: ' + l.filtro.join(' · ') : ''].filter(Boolean).join(' · ')) + '</div>'
@@ -992,9 +993,10 @@
   // Percentual geral do módulo por mês (pedido de 11/12/2026): embaixo de JAN…DEZ, soma das empresas (feitas ÷ total).
   // Calcula em segundo plano, um mês por vez, e guarda; não calcula enquanto há processamento rodando (não mexe nos dados em uso).
   AT.pctMes = {};
+  const INICIO_AT = '2026-10';   // a Automação Total começou a ser usada em outubro/2026; antes disso não existe (11/12/2026)
   const pctCor = v => v == null ? 'var(--slate)' : v >= 100 ? '#16a34a' : v >= 60 ? '#d97706' : '#dc2626';
   function pctMesHtml(mes) {
-    const v = AT.pctMes[mes];
+    const v = mes < INICIO_AT ? null : AT.pctMes[mes];
     return '<div data-pctmes="' + mes + '" title="Percentual geral cumprido em ' + mmaa(mes) + ' (todas as empresas, todos os processos)" style="font-size:11px;font-weight:700;margin-top:2px;color:' + pctCor(v) + '">' + (v === undefined ? '…' : v == null ? '—' : v + '%') + '</div>';
   }
   let pctRodando = false;
@@ -1006,6 +1008,7 @@
       for (let n = 1; n <= 12; n++) {
         if (andando || AT.ano !== ano || typeof document === 'undefined' || !document.getElementById('atModal')) return;
         const mes = ano + '-' + String(n).padStart(2, '0');
+        if (mes < INICIO_AT) { AT.pctMes[mes] = null; continue; }
         if (AT.pctMes[mes] === undefined) {
           try { const r = await percentuais(mes); let f = 0, tt = 0; Object.values(r).forEach(x => { f += x.feitas; tt += x.total; }); AT.pctMes[mes] = tt ? Math.round(f * 100 / tt) : null; }
           catch (e) { console.warn('% do mês ' + mes, e); AT.pctMes[mes] = null; }
