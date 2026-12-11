@@ -10,7 +10,9 @@
     comp_pag: { nome: 'Comprovantes de pagamento', ext: /\.pdf$/i },
     comp_rec: { nome: 'Comprovantes de recebimento', ext: /\.(pdf|xlsx?|csv)$/i },
     fluxo: { nome: 'Fluxo de caixa', ext: /\.(pdf|xlsx?|xlsb|csv)$/i },
-    aplic: { nome: 'Aplicações financeiras', ext: /\.(pdf|xlsx?)$/i }
+    aplic: { nome: 'Aplicações financeiras', ext: /\.(pdf|xlsx?)$/i },
+    conv_pdf: { nome: 'Conversor (PDF)', ext: /\.pdf$/i },
+    conv_xls: { nome: 'Conversor (Excel)', ext: /\.xlsx?$/i }
   };
 
   // Origem: a PASTA DE CLIENTES (pedido do dono 10/12/2026), com a mesma busca do "Verificar pastas":

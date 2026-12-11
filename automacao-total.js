@@ -36,6 +36,8 @@
       L('comp_pag', 'Importar comprovantes de pagamento', ['Comprovante*Pagamento*'], 'Importar os comprovantes de ' + PASTA_AUTO + 'Comprovantes de Pagamento\\{AAAA-MM}.', { onde: 'n-lancctb' }),
       L('comp_rec', 'Importar comprovantes de recebimento', ['Comprovante*Recebimento*'], 'Importar os comprovantes de ' + PASTA_AUTO + 'Comprovantes de Recebimento\\{AAAA-MM}.', { onde: 'n-lancctb' }),
       L('cartao', 'Importar e converter faturas de cartão de crédito', ['*Fatura*Cart*'], 'Importar e converter as faturas de cartão da competência e gerar o PCC exigido pelo conversor. (Pasta única de faturas: informar o caminho aqui quando for criada.)', { onde: 'n-conversor' }),
+      L('conv_shopee', 'Conversor — Declaração de Renda Shopee', ['Conversor Declaração de Renda Shopee*'], 'Converter a Declaração de Renda Shopee do mês no Conversor de Arquivos e gerar o TXT.', { onde: 'n-conversor', modo: 'site' }),
+      L('conv_ml', 'Conversor — Vendas Mercado Livre e Mercado Shops', ['Conversor Vendas BR Mercado Libre*'], 'Converter o relatório de Vendas BR do Mercado Livre / Mercado Shops do mês no Conversor de Arquivos e gerar o TXT.', { onde: 'n-conversor', modo: 'site' }),
       L('lanc', 'Processar lançamentos contábeis', [LANC], 'Em cada empresa: Processar Pagamentos, Recebimentos, FOPAG e Tributos. Só classificar o que der match por regra/documento; o que não der, registrar no relatório com o motivo.', { onde: 'n-lancctb' }),
       L('txt', 'Gerar TXT', [LANC], 'Gerar o TXT para a pasta padrão APENAS das empresas 100% classificadas; as demais entram no relatório como falha, dizendo o que falta.', { onde: 'n-lancctb' })
     ] },
@@ -262,6 +264,10 @@
   const ROBOS = { nibo: 'nibo', rmister: 'mister', ronvio: 'onvio', rnfse: 'nfse' };
   // Mister, ONVIO e Portal Nacional: só o Kleydson roda, da máquina dele (pedido de 10/12/2026). A NIBO a equipe também roda.
   const ROBOS_SO_DO_DONO = ['rmister', 'ronvio', 'rnfse'];
+  // tarefa de conversor (roda no site) e tarefa criada pelo dono: a situação vem do ✓ da Visão geral
+  const ehConv = l => !!l && (['cartao', 'conv_shopee', 'conv_ml'].includes(l.id) || (l.filtro || []).some(f => /conversor/i.test(f)));
+  const porTarefa = l => ehConv(l) || (/^t[0-9a-z]{7,}$/.test(l.id) && l.filtro.length > 0);
+  const pastasDe = l => PASTAS_DA_LINHA[l.id] || (ehConv(l) ? ['clientes'] : null);
   const podeRodar = id => !ROBOS_SO_DO_DONO.includes(id) || ehAdmin();
 
   // ───────── situação que vem do que JÁ ESTÁ no site (10/12/2026), tenha ou não usado o botão Processar ─────────
@@ -335,10 +341,24 @@
     if (!l && !r) return null;                              // sem extrato no site: segue a marcação à mão
     return { st: r ? 'parcial' : '', conta: 'TXT ainda não gerado', msg: (r && r.msg) || 'TXT ainda não gerado' };
   }
+  // conversores: vale o ✓ da tarefa adicional na ficha da empresa (pedido do dono 11/12/2026)
+  function situacaoTarefa(linha, eid, mes, x) {
+    const emp = S.empsRaw().find(e => String(e.eid) === eid);
+    const itens = itensDoMes(S.chk(eid), 'tarefas', emp ? emp.eid : eid, mes).filter(i => bate(i.nome, linha.filtro));
+    if (!itens.length) return null;
+    const feitos = itens.filter(i => ['ok', 'na', 'sm'].includes((i.meses || {})[mes])).length;
+    let conta = 'Feitos ' + feitos + ' de ' + itens.length;
+    if (feitos === itens.length) return { st: 'ok', conta, msg: 'Marcado na ficha da empresa' };
+    const r = x && x.empresas && x.empresas[eid], anotado = (r && r.st) || (x && x.manual);
+    if (r && r.msg && r.st !== 'ok') conta = r.msg;           // a anotação do que faltou aparece na linha
+    if (anotado) return { st: anotado, conta, msg: (r && r.msg) || 'marcado à mão', manual: !(r && r.st) };
+    return { st: feitos ? 'parcial' : '', conta, msg: conta };
+  }
   // devolve null quando a linha não é conferida assim (segue a anotação dos robôs / marcação à mão)
   function situacaoReal(linha, eid, mes, x) {
     if (linha.id === 'lanc') return situacaoLanc(String(eid), mes, x);
     if (linha.id === 'txt') return situacaoTxt(String(eid), mes, x);
+    if (porTarefa(linha)) return situacaoTarefa(linha, String(eid), mes, x);
     const tipo = IMPORTADAS[linha.id], pastas = linha.id === 'pastas';
     if (!pastas && !tipo) return null;
     eid = String(eid);
@@ -378,7 +398,7 @@
     const x = AT.run[mes].linhas[linha.id];
     if (empSel()) return situacaoDaEmpresa(linha, mes, x, empSel());
     if (x && x.manual) return { st: x.manual, manual: true };
-    if (linha.id === 'pastas' || linha.id === 'lanc' || linha.id === 'txt' || IMPORTADAS[linha.id]) {
+    if (linha.id === 'pastas' || linha.id === 'lanc' || linha.id === 'txt' || porTarefa(linha) || IMPORTADAS[linha.id]) {
       const v = aplicaveis(linha, mes).map(e => { const p = situacaoReal(linha, e.eid, mes, x); if (p) return p.st; const r = x && x.empresas && x.empresas[String(e.eid)]; return (r && r.st) || (semBal(e.eid, mes) ? '' : 'fora'); }).filter(st => st !== 'fora');
       if (!v.length) return { st: '' };
       const falhas = v.filter(st => st === 'falha').length;
@@ -471,9 +491,9 @@
       h += '<div style="overflow-x:auto"><table style="width:100%;min-width:1060px;table-layout:fixed;border-collapse:collapse">' + COLS + '<thead><tr><th style="' + th + ';text-align:left;padding-left:4px">Tarefa</th>' + MES3.map(m => '<th style="' + th + '">' + m + '</th>').join('') + '<th style="' + th + '"></th></tr></thead><tbody>';
       c.linhas.forEach((l, i) => {
         h += '<tr><td style="padding:5px 4px;border-bottom:1px solid var(--border);font-size:13px"><span style="color:var(--slate);margin-right:6px">' + (i + 1) + '.</span>' + E(l.nome)
-          + '<div style="font-size:10.5px;color:var(--slate);margin-left:18px">' + E([NO_SITE.includes(l.id) ? MODOS.site : !podeRodar(l.id) ? 'Só o Kleydson roda este robô' : ROBOS[l.id] ? MODOS.robo : l.modo === 'site' ? 'No site (ainda não roda sozinha: o ▶ gera o comando)' : MODOS[l.modo || 'claude'], nomeTela(l.onde) ? 'em ' + nomeTela(l.onde) : '', l.filtro.length ? 'vinculada a: ' + l.filtro.join(' · ') : ''].filter(Boolean).join(' · ')) + '</div>'
+          + '<div style="font-size:10.5px;color:var(--slate);margin-left:18px">' + E([NO_SITE.includes(l.id) || ehConv(l) ? MODOS.site : !podeRodar(l.id) ? 'Só o Kleydson roda este robô' : ROBOS[l.id] ? MODOS.robo : l.modo === 'site' ? 'No site (ainda não roda sozinha: o ▶ gera o comando)' : MODOS[l.modo || 'claude'], nomeTela(l.onde) ? 'em ' + nomeTela(l.onde) : '', l.filtro.length ? 'vinculada a: ' + l.filtro.join(' · ') : ''].filter(Boolean).join(' · ')) + '</div>'
           + contaDaEmpresa(l)
-          + (PASTAS_DA_LINHA[l.id] ? '<div style="margin:3px 0 0 18px;display:flex;gap:6px;flex-wrap:wrap">' + PASTAS_DA_LINHA[l.id].map(k => b('pasta', '🔑 ' + PASTAS[k].nome, 'data-p="' + k + '" style="font-size:11px;padding:2px 8px"')).join('') + '</div>' : '') + '</td>';
+          + (pastasDe(l) ? '<div style="margin:3px 0 0 18px;display:flex;gap:6px;flex-wrap:wrap">' + pastasDe(l).map(k => b('pasta', '🔑 ' + PASTAS[k].nome, 'data-p="' + k + '" style="font-size:11px;padding:2px 8px"')).join('') + '</div>' : '') + '</td>';
         TODOS.forEach(n => {
           const mes = AT.ano + '-' + String(n).padStart(2, '0'), s = situacao(l, mes);
           if (s.st === 'fora') { h += '<td style="padding:5px 0;text-align:center;border-bottom:1px solid var(--border);color:var(--slate)">—</td>'; return; }
@@ -549,9 +569,11 @@
     const c = AT.cfg.cadeias.find(x => x.id === id);
     const w = janela('⚙️ Configurar ' + titulo(c), '<label>Nome (o número muda sozinho conforme a ordem)</label><input class="fi" data-nome style="width:100%;margin-bottom:10px" value="' + E(limpo(c.nome)) + '">'
       + '<label>Descrição</label><textarea class="fi" data-desc rows="4" style="width:100%">' + E(c.desc || '') + '</textarea>'
+      + '<div style="margin-top:10px">' + b('novaT', '＋ Adicionar tarefa neste processo') + '</div>'
       + '<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">' + b('salvar', '✓ Salvar', '', 'bp') + b('sobe', '↑ Subir processo') + b('desce', '↓ Descer processo') + '<span style="flex:1"></span>' + b('excluir', '🗑 Excluir processo') + '</div>');
     w.querySelector('[data-corpo]').onclick = async ev => {
       const bt = ev.target.closest('[data-a]'); if (!bt) return; const a = bt.dataset.a;
+      if (a === 'novaT') { w.remove(); novaTarefa(id); return; }
       if (a === 'excluir' && !confirm('Excluir o processo "' + limpo(c.nome) + '" e as ' + c.linhas.length + ' tarefa(s) dele do painel? O histórico já gravado não é apagado.')) return;
       try {
         await gravarCfg(cfg => {
@@ -711,7 +733,7 @@
       + 'Empresas: ' + (eid ? 'SOMENTE #' + eid + ' - ' + nomeEmp(eid) : 'SOMENTE as que ainda não têm balancete marcado no mês (respeitando o vínculo de cada tarefa)') + '\n'
       + (eid ? '' : meses.map(m => { const l = empresas(m).filter(e => semBal(e.eid, m)).map(e => '#' + e.eid); return '  ' + mmaa(m) + ' (' + l.length + '): ' + (l.join(', ') || 'nenhuma') + '\n'; }).join('')) + '\n';
     cadeias.forEach(c => {
-      const ls = c.linhas.filter(l => !TELA[l.id] && ids.includes(l.id) && meses.some(m => l.meses.includes(+m.slice(5))));
+      const ls = c.linhas.filter(l => !TELA[l.id] && !ehConv(l) && ids.includes(l.id) && meses.some(m => l.meses.includes(+m.slice(5))));
       if (!ls.length) return;
       t += '## ' + titulo(c) + ' (em ordem)\n';
       if (c.desc) t += c.desc + '\n';
@@ -738,13 +760,13 @@
     const so = lids || (lid ? [lid] : null), f = fechAtual();
     // pelos botões de processar entra só o que falta; o ▶ de uma tarefa roda mesmo já feita
     const falta = l => so || !AT.run[f] || !['ok', 'fora'].includes(situacao(l, f).st);
-    const cadeias = AT.cfg.cadeias.filter(c => (so ? c.linhas.some(l => so.includes(l.id)) : (cid ? c.id === cid : !c.geral)) && c.linhas.some(l => !TELA[l.id] && podeRodar(l.id) && falta(l)));
+    const cadeias = AT.cfg.cadeias.filter(c => (so ? c.linhas.some(l => so.includes(l.id)) : (cid ? c.id === cid : !c.geral)) && c.linhas.some(l => !TELA[l.id] && !ehConv(l) && podeRodar(l.id) && falta(l)));
     if (!cadeias.length) { toast('Tudo já foi processado em ' + mmaa(f) + '.', 'ok'); return; }
     const es = empresas(f);
     const w = janela('▶ Processar ' + (lid ? acharLinha(lid).nome : lids ? 'tarefas escolhidas' : cid ? titulo(cadeias[0]) : 'os ' + cadeias.length + ' processos'),
       '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px"><label>De <input type="month" class="fi" data-de value="' + f + '"></label><label>até <input type="month" class="fi" data-ate value="' + f + '"></label>'
       + '<label>Empresa <select class="fi" data-emp style="max-width:320px"><option value="">Todas</option>' + es.map(e => '<option value="' + E(e.eid) + '"' + (String(e.eid) === empSel() ? ' selected' : '') + '>' + E(e.eid + ' - ' + e.nome) + '</option>').join('') + '</select></label></div>'
-      + cadeias.map(c => '<div style="margin-bottom:6px"><b>' + E(titulo(c)) + '</b>' + c.linhas.filter(l => !TELA[l.id] && podeRodar(l.id) && (!so || so.includes(l.id)) && falta(l)).map(l => '<label style="display:flex;gap:6px"><input type="checkbox" data-id="' + E(l.id) + '" checked>' + E(l.nome) + '</label>').join('') + '</div>').join('')
+      + cadeias.map(c => '<div style="margin-bottom:6px"><b>' + E(titulo(c)) + '</b>' + c.linhas.filter(l => !TELA[l.id] && !ehConv(l) && podeRodar(l.id) && (!so || so.includes(l.id)) && falta(l)).map(l => '<label style="display:flex;gap:6px"><input type="checkbox" data-id="' + E(l.id) + '" checked>' + E(l.nome) + '</label>').join('') + '</div>').join('')
       + '<div style="margin:10px 0">' + b('gerar', 'Gerar comando', '', 'bp') + '</div><div data-saida></div>');
     w.querySelector('[data-corpo]').onclick = async ev => {
       const bt = ev.target.closest('[data-a]'); if (!bt) return;
@@ -1184,7 +1206,7 @@
 
   // ───────── Processar por empresa: a escolhida no topo ─────────
   // todos os processos aparecem, cada tarefa com a sua caixinha (pedido do dono 10/12/2026: "faltou os demais processos")
-  const comoRoda = id => ROBOS[id] ? 'robo' : NO_SITE.includes(id) ? 'site' : 'claude';
+  const comoRoda = id => ROBOS[id] ? 'robo' : NO_SITE.includes(id) || (AT.cfg && ehConv(acharLinha(id))) ? 'site' : 'claude';
   const COMO = { robo: 'robô', site: 'no site', claude: 'pelo Claude' };
   // “Como é feita = no próprio site” escolhido na engrenagem, mas o site ainda não tem a rotina automática: dizer a verdade
   const semRotina = l => comoRoda(l.id) === 'claude' && l.modo === 'site';
@@ -1204,6 +1226,55 @@
     document.getElementById('lancctbImportMesInput').value = mes;
     await confirmarLancctbImportarMesTodas();
   }
+  // conversores: a empresa escolhida, ou todas as que têm a tarefa e estão sem balancete
+  function converter(linhasConv, eid, m, parte) {
+    const lista = eid ? [eid] : [...new Set(linhasConv.flatMap(l => aplicaveis(l, m).filter(x => semBal(x.eid, m)).map(x => String(x.eid))))];
+    return AutoConversores.rodar(linhasConv, lista, m, parte).then(n => { if (!n) toast('Nenhuma conversão pendente em ' + mmaa(m) + '.', 'ok'); });
+  }
+  // a leitura da Pasta de Clientes e a gravação do TXT na rede precisam do clique para pedir permissão
+  async function liberarParaConverter() {
+    try {
+      const r = await _lancctbCarregarHandleGenerico('raizClientes');
+      if (r && (await r.queryPermission({ mode: 'read' })) !== 'granted') await r.requestPermission({ mode: 'read' });
+      await _lancctbTemAcessoPastaTransfRede(true);
+    } catch (err) { console.warn(err); }
+  }
+  function conversoresAqui(id) {
+    const l = acharLinha(id), eid = empSel();
+    const w = janela('▶ ' + l.nome, '<label>Mês <input type="month" class="fi" data-mes value="' + fechAtual() + '"></label>'
+      + '<div style="margin:8px 0;color:var(--slate)">' + (eid ? 'Só a empresa <b>' + E(eid + ' - ' + nomeEmp(eid)) + '</b>.' : 'Todas as empresas que têm a tarefa e estão sem balancete.') + ' Pega o arquivo na Pasta de Clientes, converte e gera o TXT.</div>'
+      + b('conv1', '▶ Converter e gerar TXT', '', 'bp'));
+    w.querySelector('[data-corpo]').onclick = async ev => {
+      if (!ev.target.closest('[data-a="conv1"]')) return;
+      const m = w.querySelector('[data-mes]').value;
+      if (!m) { toast('Escolha o mês.', 'err'); return; }
+      pedirPermissaoAviso(); await liberarParaConverter(); w.remove();
+      try { if (!AT.run[m]) { AT.ano = +m.slice(0, 4); await carregar(); } await comAndamento([parte => converter([l], eid, m, parte)]); } catch (err) { erro(err); }
+    };
+  }
+  // tarefa nova: escolhe a(s) tarefa(s) da Visão geral; vale para as empresas que a têm (pedido do dono 11/12/2026)
+  function novaTarefa(cid) {
+    const nomes = new Set();
+    S.empsRaw().forEach(e => (S.chk(String(e.eid)).tarefas || []).forEach(t => t.nome && nomes.add(t.nome)));
+    const lista = [...nomes].sort((a, x) => a.localeCompare(x, 'pt-BR'));
+    const w = janela('＋ Adicionar tarefa — ' + titulo(AT.cfg.cadeias.find(c => c.id === cid)), '<label>Nome da tarefa (se deixar vazio, usa o nome marcado abaixo)</label><input class="fi" data-nome style="width:100%;margin-bottom:10px">'
+      + '<label>Tarefas da Visão geral (vale para as empresas que têm a tarefa)</label><input class="fi" data-busca placeholder="🔍 filtrar" style="width:100%;margin:4px 0">'
+      + '<div style="max-height:260px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:6px">' + lista.map(n => '<label data-item style="display:flex;gap:6px"><input type="checkbox" data-f value="' + E(n) + '">' + E(n) + '</label>').join('') + '</div>'
+      + '<div style="color:var(--slate);margin-top:6px">Conversor de fatura de cartão, Shopee e Mercado Livre rodam sozinhos no site. As demais seguem o ✓ da Visão geral.</div>'
+      + '<div style="margin-top:12px">' + b('criar', '✓ Adicionar', '', 'bp') + '</div>');
+    w.querySelector('[data-busca]').oninput = ev => w.querySelectorAll('[data-item]').forEach(x => { x.style.display = norm(x.textContent).includes(norm(ev.target.value)) ? 'flex' : 'none'; });
+    w.querySelector('[data-corpo]').onclick = async ev => {
+      if (!ev.target.closest('[data-a="criar"]')) return;
+      const filtro = [...w.querySelectorAll('[data-f]:checked')].map(c => c.value);
+      const nome = w.querySelector('[data-nome]').value.trim() || filtro[0];
+      if (!nome) { toast('Dê um nome ou marque uma tarefa.', 'err'); return; }
+      const conv = filtro.some(f => /conversor/i.test(f));
+      try {
+        await gravarCfg(cfg => { const x = cfg.cadeias.find(x => x.id === cid); if (x) x.linhas.push(L('t' + Date.now().toString(36), nome, filtro, '', { onde: conv ? 'n-conversor' : '', modo: conv ? 'site' : 'claude' })); });
+        w.remove(); desenhar(); toast('Tarefa adicionada ✓', 'ok');
+      } catch (e) { erro(e); }
+    };
+  }
   // passos que o próprio site executa, na ordem certa (eid vazio = todas as empresas)
   function passosNoSite(ids, m, eid) {
     const p = [], tem = id => ids.includes(id);
@@ -1218,6 +1289,8 @@
     const dasPastas = ids.filter(x => window.AutoImportar && AutoImportar.TIPOS[x]);
     if (dasPastas.length && eid) p.push(() => AutoImportar.rodar(dasPastas, eid, m, pedidosDe(dasPastas, eid, m)));
     else if (dasPastas.length) toast('Fluxo, comprovantes e aplicações importam uma empresa por vez: escolha a empresa no topo.', 'err');
+    const conv = ids.map(acharLinha).filter(ehConv);
+    if (conv.length) p.push(parte => converter(conv, eid, m, parte).catch(erro));
     // por último, com tudo importado: classificar e, se zerar, gerar o TXT
     if (tem('lanc') || tem('txt')) {
       // todas as empresas: só quem tem a tarefa, está sem balancete e ainda não tem o TXT do mês
@@ -1296,6 +1369,7 @@
       if (paradas.length) toast('Ainda não rodam sozinhas no site: ' + paradas.join('; ') + '. Use o “Comando para o Claude”.', 'err');
       if (!ids.length) { if (!paradas.length) toast('Marque ao menos uma tarefa “no site”.', 'err'); return; }
       pedirPermissaoAviso();
+      if (ids.some(x => ehConv(acharLinha(x)))) await liberarParaConverter();
       if (ids.includes('lanc') || ids.includes('txt')) { try { await _lancctbTemAcessoPastaTransfRede(true); } catch (err) { console.warn(err); } } // a pasta do TXT precisa do clique
       w.remove();
       try { await comAndamento(passosNoSite(ids, m, eid)); } catch (err) { erro(err); }
@@ -1337,19 +1411,14 @@
       else if (a === 'todos') { setFechados(el.dataset.v ? [] : AT.cfg.cadeias.map(x => x.id)); desenhar(); }
       else if (a === 'gearProc') gearProc(c);
       else if (a === 'pasta') await liberarPasta(el.dataset.p);
-      else if (a === 'um') { if (TELA[l]) TELA[l](); else if (l === 'extratos') extratosAqui(); else if (ROBOS[l]) robosAqui([l]); else processar('', l); }
+      else if (a === 'um') { if (TELA[l]) TELA[l](); else if (l === 'extratos') extratosAqui(); else if (ROBOS[l]) robosAqui([l]); else if (ehConv(acharLinha(l))) conversoresAqui(l); else processar('', l); }
       else if (a === 'abrirTela') { const el2 = document.getElementById(acharLinha(l).onde); if (el2) { fechar(); el2.click(); } }
       else if (a === 'novoProc') {
         const nome = (prompt('Nome do novo processo:') || '').trim(); if (!nome) return;
         const id = 'p' + Date.now().toString(36);
         await gravarCfg(cfg => { cfg.cadeias.push({ id, nome, desc: '', linhas: [] }); });
         desenhar(); gearProc(id);
-      } else if (a === 'novaLinha') {
-        const nome = (prompt('Nome da nova tarefa:') || '').trim(); if (!nome) return;
-        const id = 't' + Date.now().toString(36);
-        await gravarCfg(cfg => { const x = cfg.cadeias.find(x => x.id === c); if (x) x.linhas.push(L(id, nome)); });
-        desenhar(); gear(id);
-      }
+      } else if (a === 'novaLinha') novaTarefa(c);
     } catch (e) { erro(e); }
   }
 
