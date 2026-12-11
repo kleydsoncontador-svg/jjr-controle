@@ -23,7 +23,7 @@
     ] },
     { id: 'c7', nome: 'Importações em lote', desc: 'Cada ▶ abre a importação de todas as empresas aqui mesmo no site. O botão 🔑 ao lado libera a pasta que ela lê.', linhas: [
       L('imp_nf', 'Importar NF de todas as empresas (SIEG + Portal NFS-e)'),
-      L('extratos', 'Importar extratos (Ottimizza e sem automação)', ['C/C*'], 'Importar no site os extratos de X:\\03 - CONTABIL\\Extratos Mister Contador e X:\\03 - CONTABIL\\Extratos sem Automação, em cada empresa e conta. Conferir saldo e período lidos.', { onde: 'n-lancctb' }),
+      L('extratos', 'Importar extratos (Ottimizza e sem automação)', ['C/C*'], 'Importar no site os extratos de X:\\03 - CONTABIL\\Documentação Suporte para Conciliação\\Automação\\Extratos com Automação e X:\\03 - CONTABIL\\Extratos sem Automação, em cada empresa e conta. Conferir saldo e período lidos.', { onde: 'n-lancctb' }),
       L('imp_une', 'Importar UneCont (NFS-e tomadas)'),
       L('imp_folha', 'Importar folha do mês (PDF da pasta FOPAG do Mês)'),
       L('imp_trib', 'Importar tributos do mês (PDF da pasta Tributos do Mês)'),
@@ -230,7 +230,7 @@
   const PASTAS = {
     sieg: { nome: 'Pasta SIEG', ler: () => _lancctbCarregarHandlePasta(), salvar: h => _lancctbSalvarHandlePasta(h) },
     nfse: { nome: 'Pasta Portal NFS-e', ler: () => _lancctbCarregarHandleNfsePortal(), salvar: h => _lancctbSalvarHandleNfsePortal(h) },
-    mister: Object.assign({ nome: 'Extratos Mister Contador' }, gen('raizExtratosMister')),
+    mister: Object.assign({ nome: 'Extratos com Automação' }, gen('raizExtratosComAutomacao')),
     semauto: Object.assign({ nome: 'Extratos sem Automação' }, gen('raizExtratosSemAuto')),
     clientes: Object.assign({ nome: 'Pasta de Clientes', exige: 'CLIENTES' }, gen('raizClientes')),
     unecont: Object.assign({ nome: 'Pasta UneCont' }, gen('pastaUnecont')),

@@ -2,7 +2,7 @@
 // Só LEITURA nas pastas. Só marca caixinha VAZIA (nunca desmarca nem mexe em N/A, S/M ou Modelo Errado), e marca sozinho (pedido do dono 10/12/2026).
 // Chamada pela automação ({quieto:true}): sem cartão nem aviso. Pelo botão: cartão de andamento que some no fim, com um aviso curto.
 (function(){
-  const PASTAS={raizClientes:'X:\\03 - CONTABIL\\CLIENTES', raizMister:'X:\\03 - CONTABIL\\Extratos Mister Contador'};
+  const PASTAS={raizClientes:'X:\\03 - CONTABIL\\CLIENTES', raizExtratosComAutomacao:'X:\\03 - CONTABIL\\Documentação Suporte para Conciliação\\Automação\\Extratos com Automação'};
   // “Outros Modelos” não vale como documento recebido (usuario, 11/12/2026: estoque da MD 2 é só o de Visão Financeira)
   const IGNORAR=/exercicios anteriores|nao utilizaveis|outros modelos|^@|zips|copias/;
   const norm=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9@]+/g,' ').trim();
@@ -106,7 +106,7 @@
     if(rodando){ if(!quieto) toast('A verificação já está rodando (cartão no canto da tela).','err'); return; }
     if(!window.showDirectoryPicker){ toast('Este navegador não permite ler pastas. Use o Chrome ou o Edge.','err'); return; }
     const clientes=await pasta('raizClientes'); if(!clientes) return;
-    const mister=await pasta('raizMister'); if(!mister) return;
+    const mister=await pasta('raizExtratosComAutomacao'); if(!mister) return;
     rodando=true;
     const card=quieto?null:cartao(), prog=card&&card.querySelector('[data-prog]');
     try{
