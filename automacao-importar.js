@@ -23,6 +23,18 @@
     if ((await raiz.queryPermission({ mode: 'read' })) !== 'granted' && (await raiz.requestPermission({ mode: 'read' })) !== 'granted') throw new Error('Sem permissão na “Pasta de Clientes”. Clique no botão 🔑 e permita.');
     return raiz;
   }
+  // Fast Lube e afins (11/12/2026): o mesmo item (Vendas BR Mercado Libre / Declaração de Renda Shopee) tem uma PASTA POR CONTA (matriz e filial).
+  // A conta do item vem do documento "irmão" ligado no cadastro de bancos (Account Statement Mercado Pago / C/C Shopee Pay, com ou sem "Filial").
+  const IRMAOS = [[/vendas br mercado libre/, /mercado pago/], [/declaracao de renda shopee/, /shopee pay/]];
+  const soDigitos = s => String(s || '').replace(/\D/g, '').replace(/^0+/, '');
+  function arquivosPorConta(item, contas, pedidosTodos, todos) {
+    const n = norm(item.nome), fil = /filial/.test(n), par = IRMAOS.find(([a]) => a.test(n));
+    if (!par) return [];
+    const irmaos = (pedidosTodos || []).filter(d => par[1].test(norm(d.nome)) && /filial/.test(norm(d.nome)) === fil && !d.fimAPartir);
+    const nums = [...new Set(irmaos.flatMap(d => (contas || []).filter(c => c.doc_visao_geral_nome === d.nome && c.ativo !== false).map(c => soDigitos(c.conta_corrente))))].filter(Boolean);
+    if (nums.length !== 1) return [];
+    return todos.filter(f => f.pastas.some(pa => par[0].test(norm(pa)) && soDigitos(pa).includes(nums[0])));
+  }
   // itens = documentos pedidos na Visão geral que pertencem à tarefa → { meus: [{name, item, getFile}], outros, semArquivo: [texto] }
   async function arquivosDaEmpresa(tipo, mes, eid, itens) {
     if (!itens || !itens.length) return { meus: [], outros: [], semArquivo: ['não há documento deste tipo pedido na Visão geral'] };
@@ -34,7 +46,8 @@
     const emp = S.emps().find(e => String(e.eid) === eid), contas = await contasDaEmpresa(eid), pedidosTodos = (S.chk(eid).documentos || []);
     const meus = new Map(), outros = new Map(), semArquivo = [];
     for (const item of itens) {
-      const r = VerificarPastas._candidatos(item, emp, contas, pedidosTodos, todos, []);
+      let r = VerificarPastas._candidatos(item, emp, contas, pedidosTodos, todos, []);
+      { const pc = arquivosPorConta(item, contas, pedidosTodos, todos); if (pc.length) r = { arquivos: pc }; }   // pasta da conta certa (matriz × filial)
       if (r.motivo) { semArquivo.push(item.nome + ': ' + r.motivo); continue; }
       // o extrato consolidado da conta serve para conferir que a aplicação chegou, mas não é o extrato da aplicação
       const doMes = r.arquivos.filter(a => VerificarPastas._mesDoArquivo(a) === mes && !/^(~\$|\.)/.test(a.nome) && !(tipo === 'aplic' && a.pastas.some(x => VerificarPastas._ehPastaExtrato(x))));
@@ -227,5 +240,5 @@
     }
   }
 
-  root.AutoImportar = { rodar, TIPOS, _arquivos: arquivosDaEmpresa, _contaDoArquivo: contaDoArquivo, _aplicacaoDoArquivo: aplicacaoDoArquivo };
+  root.AutoImportar = { rodar, TIPOS, _arquivos: arquivosDaEmpresa, _contaDoArquivo: contaDoArquivo, _aplicacaoDoArquivo: aplicacaoDoArquivo, _porConta: arquivosPorConta };
 })(window);
