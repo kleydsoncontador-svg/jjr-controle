@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-12-10">
+<meta name="app-build" content="2026-12-12-12">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -26844,7 +26844,9 @@ function _lancctbAcharParcelaPeloFluxo(f,parcelas,ehSaida,parcelasUsadas,valorEx
     const nfIds=new Set(compat.map(p=>p.nf_id));
     if(nfIds.size===1&&compat.length===1){
       const p=compat[0], nf=p.notas_fiscais;
-      if(nf[campoCnpj]===cnpjF&&p.valor_parcela-valorBrutoRef>0.02) return Object.assign({},p,{_parcial:true,_origem:p,_valorBruto:valorBrutoRef});
+      // Pedido do usuário 12/12/2026: o Fluxo já diz QUAL parcela é (ex.: "parc. 2") mas a NF só tem 1 parcela cheia (ex.: R$ 1.341,00 = 3 × 447): o pago vira a parcela indicada,
+      // as anteriores que não existem ficam em aberto (provavelmente de valor igual) e o que sobrar vira a parcela seguinte.
+      if(nf[campoCnpj]===cnpjF&&p.valor_parcela-valorBrutoRef>0.02) return Object.assign({},p,{_parcial:true,_origem:p,_valorBruto:valorBrutoRef,_numeroPago:(parcInd&&parcInd!==p.numero_parcela)?parcInd:null});
     }
   }
   return null;
@@ -35128,9 +35130,15 @@ async function _lancctbParcelarPreencherNum(){
   try{
     const { data: todasNf } = await _supaClient.from('notas_fiscais_parcelas').select('id,numero_parcela,status_conciliacao').eq('nf_id',ctx.nfId);
     if(!inp.isConnected) return;
-    ctx._parcelasNf=todasNf||[]; const data=ctx._parcelasNf.find(p=>p.id===ctx.parcelaId);
-    if(data&&data.numero_parcela&&!inp.value) inp.value=data.numero_parcela;
-    av.innerHTML='Parcela identificada: <b>nº '+(data&&data.numero_parcela?data.numero_parcela:'?')+'</b> da NF '+esc(String(ctx.nfNumero||''))+'. <u>Confere?</u> Se for outra, troque o número. Se esse número já foi usado por um pagamento reconhecido antes, o site renumera os anteriores para baixo (ex.: vira a parcela 5, a que estava como 5 passa a 4).';
+    ctx._parcelasNf=todasNf||[]; let data=ctx._parcelasNf.find(p=>p.id===ctx.parcelaId);
+    // o Fluxo de Caixa ligado a este extrato já diz qual é a parcela: vale ele (pedido 12/12/2026); sem Fluxo, a parcela que o site tinha
+    let doFluxo=null;
+    try{ const { data: fx } = await _supaClient.from('fluxo_caixa_lancamentos').select('parcela').eq('lancamento_extrato_id',ctx.rId).not('parcela','is',null).limit(1); doFluxo=fx&&fx[0]&&Number(fx[0].parcela)>0?Number(fx[0].parcela):null; }catch(e){ /* sem Fluxo: segue com a parcela do site */ }
+    if(!inp.value&&(doFluxo||(data&&data.numero_parcela))) inp.value=doFluxo||data.numero_parcela;
+    // quantas parcelas novas: se o saldo é múltiplo do valor pago (ex.: 894 = 2 × 447), já sugere isso
+    const qEl=document.getElementById('lancctbNfParcQtd'), vPago=Math.abs(Number(ctx.valor)||0), sld=Math.abs(Number(ctx.diferenca)||0);
+    if(qEl&&qEl.value==='1'&&vPago>0){ const q=Math.round(sld/vPago); if(q>=2&&q<=60&&Math.abs(sld-q*vPago)<0.02) qEl.value=String(q); }
+    av.innerHTML='Parcela identificada'+(doFluxo?' pelo Fluxo de Caixa':'')+': <b>nº '+(inp.value||'?')+'</b> da NF '+esc(String(ctx.nfNumero||''))+'. <u>Confere?</u> Se for outra, troque o número. Se esse número já foi usado por um pagamento reconhecido antes, o site renumera os anteriores para baixo (ex.: vira a parcela 5, a que estava como 5 passa a 4).';
     _lancctbParcelarSaldoPrevia();
   }catch(e){ console.warn('parcela identificada',e); }
 }
@@ -38355,7 +38363,34 @@ async function _lancctbRodarMatchingInterno(eid,contaId,statusCb,modo='completo'
       if(par&&!(_lancctbNfParamOk(l.historico_bancario,par.notas_fiscais,ehSaida,_fpListaEng)&&_lancctbNfRegraMesAnteriorOk(eid,l.data_pagamento,par.notas_fiscais))) par=null;
       if(!par) continue;
       let desfazerParcial=null;
-      if(par._parcial){
+      if(par._parcial&&par._numeroPago){
+        // Parcela indicada pelo Fluxo (ver _lancctbAcharParcelaPeloFluxo): o pago vira a parcela N; as anteriores que ainda não existem ficam em aberto com o MESMO valor
+        // (se houver saldo para isso); o que sobrar vira a parcela seguinte. Número já existente na NF = não mexe (segue o fluxo normal).
+        const vBr=par._valorBruto!=null?par._valorBruto:valor, orig=par._origem, N=par._numeroPago;
+        const { data: cheia } = await _supaClient.from('notas_fiscais_parcelas').select('*').eq('id',orig.id).single();
+        const { data: todasNf } = await _supaClient.from('notas_fiscais_parcelas').select('id,numero_parcela').eq('nf_id',orig.nf_id);
+        if(!cheia){ continue; }
+        const existentes=new Set((todasNf||[]).filter(p=>p.id!==orig.id).map(p=>p.numero_parcela));
+        if(existentes.has(N)) continue;
+        const r2=v=>Math.round(v*100)/100, somaMes=(iso,m)=>{ const d=new Date(iso+'T00:00:00'); d.setMonth(d.getMonth()+m); return d.toISOString().slice(0,10); };
+        let resto=r2(orig.valor_parcela-vBr); const novasL=[];
+        const venc0=cheia.data_vencimento||l.data_pagamento;
+        for(let i=1;i<N&&resto>0.02;i++){ if(existentes.has(i)) continue; const v=Math.min(vBr,resto); novasL.push({ numero_parcela:i, valor_parcela:r2(v), data_vencimento:somaMes(venc0,-(N-i)) }); resto=r2(resto-v); }
+        if(resto>0.02){ const dS=new Date(l.data_pagamento+'T00:00:00'); dS.setDate(dS.getDate()+30); novasL.push({ numero_parcela:Math.max(N,...existentes)+1, valor_parcela:resto, data_vencimento:dS.toISOString().slice(0,10) }); }
+        const { error: eUp } = await _supaClient.from('notas_fiscais_parcelas').update({ valor_parcela:vBr, numero_parcela:N }).eq('id',orig.id);
+        if(eUp){ erros.push(`Lançamento de ${l.data_pagamento} (R$ ${_fmt(valor)}): ${eUp.message}`); continue; }
+        const volta=async()=>{ await _supaClient.from('notas_fiscais_parcelas').update({ valor_parcela:orig.valor_parcela, numero_parcela:orig.numero_parcela }).eq('id',orig.id); };
+        let insNovas=[];
+        if(novasL.length){
+          const linhasNovas=novasL.map(n=>{ const x=Object.assign({},cheia,n,{ status_conciliacao:'pendente', lancamento_extrato_id:null }); delete x.id; delete x.created_at; delete x.updated_at; return x; });
+          const { data: ins, error: eIns } = await _supaClient.from('notas_fiscais_parcelas').insert(linhasNovas).select('id,numero_parcela,valor_parcela,data_vencimento');
+          if(eIns||!ins){ await volta(); erros.push(`Lançamento de ${l.data_pagamento} (R$ ${_fmt(valor)}): não consegui abrir as outras parcelas da NF (${eIns?eIns.message:'sem retorno'})`); continue; }
+          insNovas=ins;
+        }
+        desfazerParcial=async()=>{ if(insNovas.length) await _supaClient.from('notas_fiscais_parcelas').delete().in('id',insNovas.map(x=>x.id)); await volta(); };
+        orig.valor_parcela=vBr; orig.numero_parcela=N; par=Object.assign({},orig,{ valor_parcela:vBr, numero_parcela:N, notas_fiscais:par.notas_fiscais });
+        insNovas.forEach(x=>parcelas.push(Object.assign({},orig,{ id:x.id, numero_parcela:x.numero_parcela, valor_parcela:x.valor_parcela, data_vencimento:x.data_vencimento })));
+      } else if(par._parcial){
         // Divide a parcela: a atual passa a valer o que foi PAGO e nasce uma parcela com o SALDO (pendente, +30 dias — mesma regra do 'Dividir Parcelas via Fluxo').
         const vBr=par._valorBruto!=null?par._valorBruto:valor;
         const orig=par._origem, saldo=Math.round((orig.valor_parcela-vBr)*100)/100;
