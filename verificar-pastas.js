@@ -89,6 +89,14 @@
     // arquivo cujo nome começa com o nome do item, em qualquer pasta do cliente (ex.: "Relatório de Investimentos XP C-C 123_2026-11.pdf")
     const porArquivo=doCliente.filter(f=>(norm(f.nome)+' ').startsWith(n+' '));
     if(porArquivo.length) return {arquivos:porArquivo};
+    // Fluxo de caixa (12/12/2026, MD 2): o item pode dizer "Fluxo de Caixa em Excel - Pagamentos" e a pasta se chamar "Fluxo de Caixa - Pagamentos" ou
+    // "Fluxo de Caixa - Pagamentos e Recebimentos". Item só de pagamentos → pasta que traz "pagamento"; só de recebimentos → pasta que traz "recebimento";
+    // os dois → pasta que traz os dois. Arquivo "(modelo não usado)" já foi tirado em listar() (só vale o modelo usado).
+    if(/^fluxo de caixa/.test(n)){
+      const querPag=/pagamento/.test(n), querRec=/recebimento/.test(n);
+      const fx=doCliente.filter(f=>f.pastas.some(p=>{ const np=norm(p); if(!/^fluxo de caixa/.test(np)) return false; const tp=/pagamento/.test(np), tr=/recebimento/.test(np); return querPag&&querRec?(tp&&tr):querPag?tp:querRec?tr:(tp||tr); }));
+      if(fx.length) return {arquivos:fx};
+    }
     return {motivo:'não achei pasta/arquivo com este nome'};
   }
 
