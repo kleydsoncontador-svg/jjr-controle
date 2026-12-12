@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-12-7">
+<meta name="app-build" content="2026-12-12-8">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -35085,8 +35085,22 @@ function _lancctbParcelarSaldoDatas(dataBase,qtd){
   }
   return out;
 }
-// Números das parcelas novas quando o usuário diz que o pagamento atual é a parcela P (pedido 12/12/2026): ocupam os números 1..qtd+1 exceto P, em ordem.
-function _lancctbParcelarNumerosNovos(qtd,paga){ const n=[]; for(let i=1;n.length<qtd;i++){ if(i!==paga) n.push(i); } return n; }
+// Plano de numeração quando o usuário diz que o pagamento atual é a parcela P (pedido 12/12/2026). `todas` = parcelas da NF {id,numero_parcela,status_conciliacao}; `origId` = a que está sendo paga.
+// As novas (em aberto) pegam os menores números livres. Se P já é de pagamento reconhecido antes, ele e os colados abaixo descem 1. Parcela em aberto com número P: erro.
+function _lancctbParcelarPlano(todas,origId,pagaNum,qtd){
+  const porNum=new Map((todas||[]).filter(p=>p.id!==origId&&p.numero_parcela!=null).map(p=>[p.numero_parcela,p]));
+  let k=pagaNum; const cadeia=[];
+  while(k>=1&&porNum.has(k)){
+    const x=porNum.get(k);
+    if(x.status_conciliacao!=='conciliado') return { erro:'A parcela nº '+k+' desta NF ainda está em aberto: escolha outro número.' };
+    cadeia.push(x); k--;
+  }
+  if(k<1) return { erro:'Não dá para abrir lugar para a parcela nº '+pagaNum+': os números abaixo dela já estão todos usados.' };
+  const ajustes=cadeia.reverse().map(x=>({ id:x.id, de:x.numero_parcela, para:x.numero_parcela-1 })); // do menor para o maior: nunca bate número com número
+  const ocupados=new Set([...porNum.keys()].map(n=>ajustes.find(a=>a.de===n)?n-1:n)); ocupados.add(pagaNum);
+  const numsNovos=[]; for(let n=1;numsNovos.length<qtd;n++){ if(!ocupados.has(n)) numsNovos.push(n); }
+  return { ajustes, numsNovos };
+}
 function _lancctbParcelarSaldoValores(saldo,qtd){
   const base=Math.floor(saldo*100/qtd)/100; const v=Array(qtd).fill(base);
   v[qtd-1]=Math.round((saldo-base*(qtd-1))*100)/100; return v;
@@ -35095,17 +35109,30 @@ function _lancctbParcelarSaldoHtml(ctx){
   const saldo=Math.round(Math.abs(ctx.diferenca)*100)/100;
   const d=new Date((ctx.dataPagamento||new Date().toISOString().slice(0,10))+'T00:00:00'); d.setDate(d.getDate()+30);
   const dataPadrao=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-  setTimeout(_lancctbParcelarSaldoPrevia,0);
+  setTimeout(_lancctbParcelarSaldoPrevia,0); setTimeout(_lancctbParcelarPreencherNum,0);
   return `<div style="border:1px dashed var(--teal);border-radius:6px;padding:10px;margin-bottom:10px">
     <div style="font-size:12px;font-weight:600;margin-bottom:6px">Ou gerar parcela(s) com o que sobrou (R$ ${_fmt(saldo)})</div>
     <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
       <label style="font-size:11.5px">Quantas parcelas<br><input class="fi" id="lancctbNfParcQtd" type="number" min="1" max="60" value="1" style="width:90px" oninput="_lancctbParcelarSaldoPrevia()"></label>
       <label style="font-size:11.5px">1º vencimento<br><input class="fi" id="lancctbNfParcData" type="date" value="${dataPadrao}" onchange="_lancctbParcelarSaldoPrevia()"></label>
-      <label style="font-size:11.5px" title="Opcional: diz qual é o número da parcela que está sendo paga agora. As parcelas novas (em aberto) ficam com os outros números.">Este pagamento é a parcela nº<br><input class="fi" id="lancctbNfParcNumPaga" type="number" min="1" max="61" placeholder="(igual)" style="width:90px" oninput="_lancctbParcelarSaldoPrevia()"></label>
+      <label style="font-size:11.5px" title="Opcional: diz qual é o número da parcela que está sendo paga agora. As parcelas novas (em aberto) ficam com os outros números.">Este pagamento é a parcela nº<br><input class="fi" id="lancctbNfParcNumPaga" type="number" min="1" max="61" placeholder="..." style="width:90px" oninput="_lancctbParcelarSaldoPrevia()"></label>
       <button class="btn bp bsm" type="button" id="lancctbNfParcBtn" onclick="_lancctbConfirmarNfParcelarSaldo()">✓ Associar e gerar parcelas</button>
     </div>
+    <div id="lancctbNfParcNumAviso" style="font-size:11.5px;margin-top:6px;font-weight:600"></div>
     <div id="lancctbNfParcPrevia" style="font-size:11.5px;color:var(--slate);margin-top:6px"></div>
   </div>`;
+}
+// Mostra a parcela que o site identificou, já preenchida, pra o usuário CONFIRMAR ou trocar (pedido 12/12/2026: antes assumia "parcela 1" sem avisar).
+async function _lancctbParcelarPreencherNum(){
+  const ctx=_lancctbNfDiferencaCtx, inp=document.getElementById('lancctbNfParcNumPaga'), av=document.getElementById('lancctbNfParcNumAviso'); if(!ctx||!inp||!av) return;
+  try{
+    const { data: todasNf } = await _supaClient.from('notas_fiscais_parcelas').select('id,numero_parcela,status_conciliacao').eq('nf_id',ctx.nfId);
+    if(!inp.isConnected) return;
+    ctx._parcelasNf=todasNf||[]; const data=ctx._parcelasNf.find(p=>p.id===ctx.parcelaId);
+    if(data&&data.numero_parcela&&!inp.value) inp.value=data.numero_parcela;
+    av.innerHTML='Parcela identificada: <b>nº '+(data&&data.numero_parcela?data.numero_parcela:'?')+'</b> da NF '+esc(String(ctx.nfNumero||''))+'. <u>Confere?</u> Se for outra, troque o número. Se esse número já foi usado por um pagamento reconhecido antes, o site renumera os anteriores para baixo (ex.: vira a parcela 5, a que estava como 5 passa a 4).';
+    _lancctbParcelarSaldoPrevia();
+  }catch(e){ console.warn('parcela identificada',e); }
 }
 function _lancctbParcelarSaldoPrevia(){
   const ctx=_lancctbNfDiferencaCtx, el=document.getElementById('lancctbNfParcPrevia'); if(!ctx||!el) return;
@@ -35113,8 +35140,9 @@ function _lancctbParcelarSaldoPrevia(){
   if(qtd<1||qtd>60||!data){ el.textContent='Informe de 1 a 60 parcelas e o 1º vencimento.'; return; }
   const saldo=Math.round(Math.abs(ctx.diferenca)*100)/100, vals=_lancctbParcelarSaldoValores(saldo,qtd), datas=_lancctbParcelarSaldoDatas(data,qtd);
   const br=iso=>iso.slice(8,10)+'/'+iso.slice(5,7)+'/'+iso.slice(0,4);
-  const paga=parseInt(document.getElementById('lancctbNfParcNumPaga')?.value,10)||0, nums=paga>0?_lancctbParcelarNumerosNovos(qtd,paga):null;
-  el.innerHTML='A parcela atual'+(paga>0?' (<b>parcela '+paga+'</b>)':'')+' passa a valer <b>R$ '+_fmt(ctx.valor)+'</b> (o que foi pago) e '+qtd+' nova(s) parcela(s) pendente(s): '+vals.map((v,i)=>(nums?'parcela '+nums[i]+': ':'')+'R$ '+_fmt(v)+' em '+br(datas[i])).slice(0,6).join('; ')+(qtd>6?'; …':'')+'.';
+  const paga=parseInt(document.getElementById('lancctbNfParcNumPaga')?.value,10)||0, pl=paga>0&&ctx._parcelasNf?_lancctbParcelarPlano(ctx._parcelasNf,ctx.parcelaId,paga,qtd):null, nums=pl&&!pl.erro?pl.numsNovos:null;
+  if(pl&&pl.erro){ el.innerHTML='<span style="color:#dc2626">'+esc(pl.erro)+'</span>'; return; }
+  el.innerHTML=(pl&&pl.ajustes.length?'<b>Renumera pagamentos anteriores:</b> '+pl.ajustes.map(a=>'parcela '+a.de+' → '+a.para).join('; ')+'. ':'')+'A parcela atual'+(paga>0?' (<b>parcela '+paga+'</b>)':'')+' passa a valer <b>R$ '+_fmt(ctx.valor)+'</b> (o que foi pago) e '+qtd+' nova(s) parcela(s) pendente(s): '+vals.map((v,i)=>(nums?'parcela '+nums[i]+': ':'')+'R$ '+_fmt(v)+' em '+br(datas[i])).slice(0,6).join('; ')+(qtd>6?'; …':'')+'.';
 }
 async function _lancctbConfirmarNfParcelarSaldo(){
   const ctx=_lancctbNfDiferencaCtx;
@@ -35130,18 +35158,13 @@ async function _lancctbConfirmarNfParcelarSaldo(){
     // 1) parcela original (pra clonar tipo/direção/emissão) e último número já usado na NF
     const { data: orig } = await _supaClient.from('notas_fiscais_parcelas').select('*').eq('id',ctx.parcelaId).single();
     if(!orig||orig.status_conciliacao!=='pendente'){ toast('A parcela não está mais pendente — feche e reabra o modal.','err'); return; }
-    const { data: todas } = await _supaClient.from('notas_fiscais_parcelas').select('numero_parcela').eq('nf_id',ctx.nfId);
+    const { data: todas } = await _supaClient.from('notas_fiscais_parcelas').select('id,numero_parcela,status_conciliacao').eq('nf_id',ctx.nfId);
     let prox=Math.max(0,...(todas||[]).map(p=>p.numero_parcela||0))+1;
-    // "Este pagamento é a parcela nº P": as novas ocupam os outros números (1..qtd+1 sem o P); não pode bater com parcela que já existe na NF
+    // "Este pagamento é a parcela nº P" (pedido 12/12/2026): as parcelas novas (em aberto) pegam os menores números livres. Se P já é de um pagamento reconhecido antes,
+    // ele e os colados abaixo dele descem 1 (ex.: vira a 5; a que estava como 5 passa a 4; se a 4 também estava ocupada, passa a 3…). Parcela ainda em aberto com o número P: não mexe, avisa.
     const pagaNum=parseInt(document.getElementById('lancctbNfParcNumPaga')?.value,10)||0;
-    const numsNovos=pagaNum>0?_lancctbParcelarNumerosNovos(qtd,pagaNum):null;
-    if(numsNovos){
-      const ocupados=new Set((todas||[]).filter(p=>p.numero_parcela!=null).map(p=>p.numero_parcela));
-      // a própria parcela original libera o número dela, pois vai virar a parcela P
-      if(orig.numero_parcela!=null) ocupados.delete(orig.numero_parcela);
-      const bate=[pagaNum,...numsNovos].filter(n=>ocupados.has(n));
-      if(bate.length){ toast('A NF já tem a(s) parcela(s) nº '+bate.join(', ')+'. Escolha outro número ou deixe o campo em branco.','err'); return; }
-    }
+    let numsNovos=null, ajustes=[];
+    if(pagaNum>0){ const pl=_lancctbParcelarPlano(todas,orig.id,pagaNum,qtd); if(pl.erro){ toast(pl.erro,'err'); return; } numsNovos=pl.numsNovos; ajustes=pl.ajustes; }
     // 2) cria as novas parcelas PRIMEIRO (se falhar, nada mais foi gravado)
     const novas=vals.map((v,i)=>({ nf_id:ctx.nfId, empresa_eid:orig.empresa_eid, numero_parcela:numsNovos?numsNovos[i]:prox+i, data_vencimento:datas[i], valor_parcela:v, status_conciliacao:'pendente',
       data_emissao:orig.data_emissao||null, tipo:orig.tipo||null, direcao:orig.direcao||null }));
@@ -35158,11 +35181,12 @@ async function _lancctbConfirmarNfParcelarSaldo(){
       await _supaClient.from('notas_fiscais_parcelas').delete().in('id',novasIds).eq('status_conciliacao','pendente'); // desfaz
       novasIds=[]; toast('Erro ao gravar o lançamento (nada foi alterado): '+eRpc.message,'err'); return;
     }
-    // 4) parcela original passa a valer o pago e fica conciliada; extrato conciliado
+    // 4) renumera os pagamentos anteriores (se foi pedido) e depois a parcela original passa a valer o pago e fica conciliada; extrato conciliado
+    for(const a of ajustes){ const { error: eAj } = await _supaClient.from('notas_fiscais_parcelas').update({ numero_parcela:a.para }).eq('id',a.id); if(eAj){ toast('Não consegui renumerar a parcela '+a.de+' para '+a.para+': '+eAj.message+' — confira a NF '+ctx.nfNumero+'.','err'); break; } }
     const { error: eUp } = await _supaClient.from('notas_fiscais_parcelas').update(Object.assign({ valor_parcela:ctx.valor, status_conciliacao:'conciliado', lancamento_extrato_id:ctx.rId },pagaNum>0?{ numero_parcela:pagaNum }:{})).eq('id',ctx.parcelaId);
     if(eUp){ toast('Lançamento gravado e parcelas criadas, mas falhou ao atualizar a parcela original: '+eUp.message+' — confira a NF '+ctx.nfNumero+'.','err'); }
     await _supaClient.from('lancamentos_extrato').update({status_conciliacao:'conciliado'}).eq('id',ctx.rId);
-    toast('Lançamento amarrado à NF '+ctx.nfNumero+(pagaNum>0?' (parcela '+pagaNum+')':'')+' e '+qtd+' parcela(s) gerada(s) com o saldo de R$ '+_fmt(saldo)+'.','ok');
+    toast('Lançamento amarrado à NF '+ctx.nfNumero+(pagaNum>0?' (parcela '+pagaNum+')':'')+(ajustes.length?' — '+ajustes.length+' parcela(s) anterior(es) renumerada(s)':'')+' e '+qtd+' parcela(s) gerada(s) com o saldo de R$ '+_fmt(saldo)+'.','ok');
     _lancctbNfDiferencaCtx=null;
     closeModal('mLancctbRegra');
     if(typeof renderLancctbRegistroContabil==='function') renderLancctbRegistroContabil();
