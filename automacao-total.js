@@ -1066,7 +1066,7 @@
       const mes = w.querySelector('[data-mes]').value;
       if (!mes) { toast('Escolha o mês.', 'err'); return; }
       w.remove();
-      try { await rodarDaPasta(id, mes, eid); } catch (e) { erro(e); }
+      try { await comAndamento([() => rodarDaPasta(id, mes, eid)]); } catch (e) { erro(e); }
     };
   }
 
@@ -1084,7 +1084,7 @@
       const mes = w.querySelector('[data-mes]').value;
       if (!mes) { toast('Escolha o mês.', 'err'); return; }
       pedirPermissaoAviso(); w.remove();
-      try { await AutoImportar.rodar([id], eid, mes, pedidosDe([id], eid, mes)); } catch (e) { erro(e); }
+      try { await comAndamento([() => AutoImportar.rodar([id], eid, mes, pedidosDe([id], eid, mes))]); } catch (e) { erro(e); }
     };
   }
 
@@ -1452,7 +1452,7 @@
       }
       else if (a === 'rel') { if (l === 'nibo') await relatorioNibo(m); else relatorio(l, m); }
       else if (a === 'gear') gear(l);
-      else if (a === 'pastasAqui') { if (window.VerificarPastas) VerificarPastas.verificar(empSel() || undefined); }
+      else if (a === 'pastasAqui') { if (window.VerificarPastas) await comAndamento([() => VerificarPastas.verificar(empSel() || undefined)]); }
       else if (a === 'rec') { const f = fechados(); setFechados(f.includes(c) ? f.filter(x => x !== c) : f.concat(c)); desenhar(); }
       else if (a === 'todos') { setFechados(el.dataset.v ? [] : AT.cfg.cadeias.map(x => x.id)); desenhar(); }
       else if (a === 'gearProc') gearProc(c);
