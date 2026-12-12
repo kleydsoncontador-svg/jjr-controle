@@ -1047,7 +1047,11 @@
     if (!arqs.length) { toast('Nenhum PDF ' + (eid ? 'desta empresa ' : '') + 'na pasta ' + c.pasta + '_' + mes + '.', 'err'); return false; }
     const files = [];
     for (const h of arqs) files.push(await h.getFile());
-    const rep = await c.importar(files, eid);
+    // pela Automação Total o painel do relatório não trava a tela: começa minimizado no canto e some sozinho ao terminar (o resultado fica na célula de cada empresa)
+    try { _lancctbPainelMin = true; } catch (e) { /* variável do site */ }
+    let rep;
+    try { rep = await c.importar(files, eid); }
+    finally { try { const p = document.getElementById('lancctbFolhaPainel'); if (p) p.remove(); _lancctbPainelMin = false; } catch (e) { /* sem painel */ } }
     if (rep) {
       // só conta como cumprida a empresa que veio nos PDFs (quem não tinha arquivo continua pendente)
       const vistas = [...(rep.vistas || [])].filter(x => !eid || x === eid);
