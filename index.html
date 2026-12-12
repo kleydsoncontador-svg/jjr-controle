@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-12-8">
+<meta name="app-build" content="2026-12-12-9">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -35165,11 +35165,26 @@ async function _lancctbConfirmarNfParcelarSaldo(){
     const pagaNum=parseInt(document.getElementById('lancctbNfParcNumPaga')?.value,10)||0;
     let numsNovos=null, ajustes=[];
     if(pagaNum>0){ const pl=_lancctbParcelarPlano(todas,orig.id,pagaNum,qtd); if(pl.erro){ toast(pl.erro,'err'); return; } numsNovos=pl.numsNovos; ajustes=pl.ajustes; }
-    // 2) cria as novas parcelas PRIMEIRO (se falhar, nada mais foi gravado)
+    // 1b) renumeração ANTES de criar as novas (o banco não aceita dois números iguais na mesma NF): a parcela paga vai para um número provisório, os anteriores descem 1 (do menor para o maior)
+    // e então ela assume o número P. Se qualquer passo falhar, tudo volta como estava.
+    const numOrig=orig.numero_parcela, mudaNum=pagaNum>0&&(ajustes.length>0||pagaNum!==numOrig);
+    const NUM=(id,n)=>_supaClient.from('notas_fiscais_parcelas').update({ numero_parcela:n }).eq('id',id);
+    let provisorio=30001; const usados=new Set((todas||[]).map(p=>p.numero_parcela)); while(usados.has(provisorio)) provisorio++;
+    let passosRenum=[];   // [id, numero_anterior] na ordem em que foram feitos
+    const desfazerNum=async()=>{ for(const [id,n] of passosRenum.slice().reverse()) await NUM(id,n); passosRenum=[]; };
+    if(mudaNum){
+      const seq=[[orig.id,provisorio,numOrig],...ajustes.map(a=>[a.id,a.para,a.de]),[orig.id,pagaNum,provisorio]];
+      for(const [id,novo,antes] of seq){
+        const { error: eN } = await NUM(id,novo);
+        if(eN){ await desfazerNum(); toast('Não consegui renumerar as parcelas (nada foi alterado): '+eN.message,'err'); return; }
+        passosRenum.push([id,antes]);
+      }
+    }
+    // 2) cria as novas parcelas (se falhar, a renumeração volta e nada mais foi gravado)
     const novas=vals.map((v,i)=>({ nf_id:ctx.nfId, empresa_eid:orig.empresa_eid, numero_parcela:numsNovos?numsNovos[i]:prox+i, data_vencimento:datas[i], valor_parcela:v, status_conciliacao:'pendente',
       data_emissao:orig.data_emissao||null, tipo:orig.tipo||null, direcao:orig.direcao||null }));
     const { data: ins, error: eIns } = await _supaClient.from('notas_fiscais_parcelas').insert(novas).select('id');
-    if(eIns){ toast('Erro ao criar as parcelas: '+eIns.message,'err'); return; }
+    if(eIns){ await desfazerNum(); toast('Erro ao criar as parcelas (nada foi alterado): '+eIns.message,'err'); return; }
     novasIds=(ins||[]).map(x=>x.id);
     // 3) lançamento contábil pelo valor PAGO (banco x contrapartida da NF)
     const linhas=[
@@ -35179,11 +35194,10 @@ async function _lancctbConfirmarNfParcelarSaldo(){
     const { error: eRpc } = await _supaClient.rpc('criar_lancamento_partida_dobrada',{ linhas });
     if(eRpc){
       await _supaClient.from('notas_fiscais_parcelas').delete().in('id',novasIds).eq('status_conciliacao','pendente'); // desfaz
-      novasIds=[]; toast('Erro ao gravar o lançamento (nada foi alterado): '+eRpc.message,'err'); return;
+      novasIds=[]; await desfazerNum(); toast('Erro ao gravar o lançamento (nada foi alterado): '+eRpc.message,'err'); return;
     }
-    // 4) renumera os pagamentos anteriores (se foi pedido) e depois a parcela original passa a valer o pago e fica conciliada; extrato conciliado
-    for(const a of ajustes){ const { error: eAj } = await _supaClient.from('notas_fiscais_parcelas').update({ numero_parcela:a.para }).eq('id',a.id); if(eAj){ toast('Não consegui renumerar a parcela '+a.de+' para '+a.para+': '+eAj.message+' — confira a NF '+ctx.nfNumero+'.','err'); break; } }
-    const { error: eUp } = await _supaClient.from('notas_fiscais_parcelas').update(Object.assign({ valor_parcela:ctx.valor, status_conciliacao:'conciliado', lancamento_extrato_id:ctx.rId },pagaNum>0?{ numero_parcela:pagaNum }:{})).eq('id',ctx.parcelaId);
+    // 4) a parcela original passa a valer o pago e fica conciliada; extrato conciliado
+    const { error: eUp } = await _supaClient.from('notas_fiscais_parcelas').update({ valor_parcela:ctx.valor, status_conciliacao:'conciliado', lancamento_extrato_id:ctx.rId }).eq('id',ctx.parcelaId);
     if(eUp){ toast('Lançamento gravado e parcelas criadas, mas falhou ao atualizar a parcela original: '+eUp.message+' — confira a NF '+ctx.nfNumero+'.','err'); }
     await _supaClient.from('lancamentos_extrato').update({status_conciliacao:'conciliado'}).eq('id',ctx.rId);
     toast('Lançamento amarrado à NF '+ctx.nfNumero+(pagaNum>0?' (parcela '+pagaNum+')':'')+(ajustes.length?' — '+ajustes.length+' parcela(s) anterior(es) renumerada(s)':'')+' e '+qtd+' parcela(s) gerada(s) com o saldo de R$ '+_fmt(saldo)+'.','ok');
