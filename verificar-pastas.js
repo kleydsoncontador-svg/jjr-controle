@@ -4,6 +4,7 @@
 (function(){
   const PASTAS={raizClientes:'X:\\03 - CONTABIL\\CLIENTES', raizExtratosComAutomacao:'X:\\03 - CONTABIL\\Documentação Suporte para Conciliação\\Automação\\Extratos com Automação'};
   // “Outros Modelos” não vale como documento recebido (usuario, 11/12/2026: estoque da MD 2 é só o de Visão Financeira)
+  // arquivo com “(modelo não usado)” no nome (ex.: fluxo de caixa da MD 2, 12/12/2026) também não vale como recebido — ver listar()
   const IGNORAR=/exercicios anteriores|nao utilizaveis|outros modelos|^@|zips|copias/;
   const norm=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9@]+/g,' ').trim();
   const BANCOS=['itau','bradesco','brasil','c6','nubank','inter','sicoob','mercado pago','santander','cora','caixa','sicredi','safra','btg','stone','pagbank','asaas','infinitepay','banrisul','pagseguro','efi','unicred','cresol','banestes','banco do nordeste','original','neon','xp','sofisa','daycoval','pan','bmg','shopee pay'];
@@ -34,7 +35,7 @@
   }
   async function listar(dir,caminho,nivel,saida){
     for await (const e of dir.values()){
-      if(e.kind==='file'){ if(!/^~\$|^thumbs\.db$|\.lnk$|\.ini$/i.test(e.name)) saida.push({nome:e.name,pastas:caminho,h:e}); }
+      if(e.kind==='file'){ if(!/^~\$|^thumbs\.db$|\.lnk$|\.ini$|\(modelo n[aã]o usado\)/i.test(e.name)) saida.push({nome:e.name,pastas:caminho,h:e}); }
       else if(nivel<4 && !IGNORAR.test(norm(e.name)||e.name)) await listar(e,caminho.concat(e.name),nivel+1,saida);
     }
     return saida;
