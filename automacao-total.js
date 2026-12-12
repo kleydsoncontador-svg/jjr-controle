@@ -137,10 +137,13 @@
   function niboEmpresas(mes) {
     const d = AT.nibo[mes]; if (!d) return [];
     const lista = new Set((d.lista || []).map(String));
+    // cliente SEM código na NIBO (ex.: MD 2): o robô grava o resultado com o NOME no lugar do número — acha pelo nome (12/12/2026)
+    const nn = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+    const porNome = {}; Object.keys(d.empresas || {}).forEach(k => { if (!/^\d+$/.test(k)) porNome[nn(k)] = d.empresas[k]; });
     return empresas(mes).map(e => {
       const eid = String(e.eid), docs = itensDoMes(S.chk(eid), 'documentos', e.eid, mes);
       if (!docs.length) return null;
-      const x = (d.empresas || {})[eid], ped = ((x && x.pedidos) || []).filter(p => pedidoInteressa(p, eid));
+      const x = (d.empresas || {})[eid] || porNome[nn(e.nome)], ped = ((x && x.pedidos) || []).filter(p => pedidoInteressa(p, eid));
       const q = st => ped.filter(p => st.includes(p.st));
       const falha = q(['falha']), falta = q(['nao_chegou', 'movido']), prep = q(['preparando']), veio = q(['baixado', 'ja']);
       let st;
