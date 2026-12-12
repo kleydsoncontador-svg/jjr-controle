@@ -539,6 +539,8 @@
     const lista = [...nomes].sort((a, x) => (l.filtro.includes(x) - l.filtro.includes(a)) || a.localeCompare(x, 'pt-BR'));
     const w = janela('⚙️ Configurar tarefa', '<label>Nome</label><input class="fi" data-nome style="width:100%;margin-bottom:10px" value="' + E(l.nome) + '">'
       + '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px"><label>Onde é feita <select class="fi" data-onde><option value="">— fora do site / não definido —</option>' + telas().map(t => '<option value="' + E(t.id) + '"' + (t.id === l.onde ? ' selected' : '') + '>' + E(t.nome) + '</option>').join('') + '</select></label>'
+      + '<label>Processo <select class="fi" data-proc>' + AT.cfg.cadeias.map(c => '<option value="' + E(c.id) + '"' + (c.linhas.some(x => x.id === id) ? ' selected' : '') + '>' + E(titulo(c)) + '</option>').join('') + '</select></label>'
+      + '<label>Posição no processo <select class="fi" data-pos style="width:80px"></select></label>'
       + '<label>Como é feita <select class="fi" data-modo>' + Object.keys(MODOS).map(k => '<option value="' + k + '"' + (k === (l.modo || 'claude') ? ' selected' : '') + '>' + MODOS[k] + '</option>').join('') + '</select></label></div>'
       + '<label>Meses em que é cumprida</label><div style="margin:4px 0">' + b('p', 'Todos', 'data-p="1,2,3,4,5,6,7,8,9,10,11,12"') + ' ' + b('p', 'Trimestral', 'data-p="3,6,9,12"') + ' ' + b('p', 'Anual (dez)', 'data-p="12"') + '</div>'
       + '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">' + TODOS.map(n => '<label style="display:flex;gap:4px"><input type="checkbox" data-mes="' + n + '"' + (l.meses.includes(n) ? ' checked' : '') + '>' + MES3[n - 1] + '</label>').join('') + '</div>'
@@ -546,6 +548,15 @@
       + '<div style="max-height:200px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:6px;margin-bottom:10px">' + lista.map(n => '<label data-item style="display:flex;gap:6px"><input type="checkbox" data-f value="' + E(n) + '"' + (l.filtro.includes(n) ? ' checked' : '') + '>' + E(n) + '</label>').join('') + '</div>'
       + '<label>Descrição do que a tarefa faz (vai no comando para o Claude)</label><textarea class="fi" data-cmd rows="4" style="width:100%">' + E(l.cmd) + '</textarea>'
       + '<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">' + b('salvar', '✓ Salvar', '', 'bp') + b('sobe', '↑ Subir') + b('desce', '↓ Descer') + '<span style="flex:1"></span>' + b('excluir', '🗑 Excluir tarefa') + '</div>');
+    // mover a tarefa para outro processo/posição (pedido 12/12/2026): as posições vão de 1 até o tamanho do processo escolhido (+1 se for outro processo)
+    const atual = AT.cfg.cadeias.find(c => c.linhas.some(x => x.id === id)), selProc = w.querySelector('[data-proc]'), selPos = w.querySelector('[data-pos]');
+    const posAtual = atual ? atual.linhas.findIndex(x => x.id === id) + 1 : 1;
+    const montarPos = () => {
+      const dest = AT.cfg.cadeias.find(c => c.id === selProc.value), n = dest ? dest.linhas.length + (dest === atual ? 0 : 1) : 1;
+      selPos.innerHTML = Array.from({ length: n }, (_, k) => '<option value="' + (k + 1) + '">' + (k + 1) + '</option>').join('');
+      selPos.value = String(dest === atual ? posAtual : n);
+    };
+    selProc.onchange = montarPos; montarPos();
     w.querySelector('[data-busca]').oninput = ev => w.querySelectorAll('[data-item]').forEach(x => { x.style.display = norm(x.textContent).includes(norm(ev.target.value)) ? 'flex' : 'none'; });
     w.querySelector('[data-corpo]').onclick = async ev => {
       const bt = ev.target.closest('[data-a]'); if (!bt) return; const a = bt.dataset.a;
@@ -565,6 +576,9 @@
             x.cmd = w.querySelector('[data-cmd]').value.trim();
             x.onde = w.querySelector('[data-onde]').value;
             x.modo = w.querySelector('[data-modo]').value;
+            // mudou de processo ou de posição: tira da origem e põe no destino (o histórico gravado é por id da tarefa e não muda)
+            const dest = cfg.cadeias.find(d => d.id === selProc.value), pos = Math.max(1, +selPos.value || 1);
+            if (dest && (dest !== c || pos !== i + 1)) { c.linhas.splice(i, 1); dest.linhas.splice(Math.min(pos - 1, dest.linhas.length), 0, x); }
           }
         });
         w.remove(); desenhar();
