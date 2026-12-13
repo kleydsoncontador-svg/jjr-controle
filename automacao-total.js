@@ -1380,7 +1380,7 @@
     if (tem('imp_trib')) p.push(() => rodarDaPasta('imp_trib', m, eid));
     if (tem('extratos')) p.push(() => rodarExtratos(m, m, eid));
     if (tem('imp_une')) p.push(() => uneDaEmpresa(m, eid));
-    if (tem('imp_livros')) p.push(() => EscFis.importarLote(eid || undefined)); // pergunta os meses antes: janela por último
+    if (tem('imp_livros')) p.push(() => EscFis.importarLote(eid || undefined, { soSemBalancete: true })); // pergunta os meses antes: janela por último
     ['parcel', 'emprest'].forEach(id => { if (tem(id)) p.push(() => jurosTxt(id, m, eid)); }); // juros de parcelamentos/empréstimos: só gerar o TXT do mês na pasta padrão (a Selic já atualiza sozinha)
     // depois do extrato: comprovantes (sozinhos), fluxo e aplicações (conferindo arquivo por arquivo) — só com empresa escolhida
     const dasPastas = ids.filter(x => window.AutoImportar && AutoImportar.TIPOS[x]);

@@ -447,7 +447,7 @@
     let ok = false; try { const h = await _lancctbCarregarHandleGenerico(CH_PASTA); ok = !!h && (await h.queryPermission({ mode: 'read' })) === 'granted'; b.title = h ? 'Pasta fixa: "' + h.name + '"' + (ok ? '' : ' (falta reautorizar — clique em Importar)') + '. Clique para trocar.' : 'Fixar a pasta padrão dos livros fiscais'; } catch (e) { }
     b.textContent = ok ? '📌✓' : '📌';
   }
-  async function importarLote(soEid) {
+  async function importarLote(soEid, opts) { // opts.soSemBalancete (Automação Total, todas as empresas): pula livro de empresa que já tem o balancete do mês publicado
     const raiz = await pastaRaiz(false); if (!raiz) return;
     let arqs; try { arqs = await listarPdfs(raiz); } catch (e) { toast('Não consegui ler a pasta: ' + e.message, 'err'); return; }
     if (soEid) { const mf = mapaFiliais(); arqs = arqs.filter(a => (mf[a.eid] || a.eid) === String(soEid)); if (!arqs.length) { toast('Não há livro da empresa ' + soEid + ' na pasta "' + raiz.name + '".', 'err'); return; } }
@@ -468,7 +468,8 @@
     document.body.appendChild(ov);
     ov.querySelector('#escfisLoteOk').onclick = async () => {
       const sel = new Set([...ov.querySelectorAll('input[data-ym]:checked')].map(c => c.dataset.ym)), forcar = ov.querySelector('#escfisLoteForcar').checked;
-      const lista = arqs.filter(a => sel.has(a.ym)); if (!lista.length) { toast('Marque ao menos um mês.', 'err'); return; }
+      const mfBal = mapaFiliais(), semBal = a => !(opts && opts.soSemBalancete) || soEid || typeof _empSemBalancete !== 'function' || _empSemBalancete(String(mfBal[a.eid] || a.eid), a.ym);
+      const lista = arqs.filter(a => sel.has(a.ym) && semBal(a)); if (!lista.length) { toast(opts && opts.soSemBalancete ? 'Todas as empresas desse mês já têm o balancete publicado.' : 'Marque ao menos um mês.', 'err'); return; }
       const btn = ov.querySelector('#escfisLoteOk'); btn.disabled = true; const msg = ov.querySelector('#escfisLoteMsg');
       const rep = { ok: [], pulados: 0, semEmp: [], erros: [], notas: 0 };
       const porMes = {}, mfi = mapaFiliais(); // resultado por empresa, para o % da Automação Total
