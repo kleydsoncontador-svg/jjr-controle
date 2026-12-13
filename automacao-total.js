@@ -306,7 +306,16 @@
       await Promise.all([1, 2, 3].map(async () => { while (fila.length) { const m = fila.shift(); try { await umMes(m); } catch (e) { console.warn('Automação Total: não li o que já foi importado em ' + m, e); } } }));
     } catch (e) { console.warn('Automação Total: não li o que já foi importado', e); }
   }
-  function aplicacaoImportada(eid, nome, mes) {
+  // empresa criada em Ganhos/Rendimentos com aplicação: o processo só está completo quando o TXT do mês foi gerado (pedido 13/12/2026)
+  function txtDoMesOk(eid, mes) {
+    try {
+      const gs = Object.values(getGanhos(eid) || {});
+      if (!gs.some(g => g && g.nome && !(typeof _ganhoMoraTipo === 'function' && _ganhoMoraTipo(g)) && !(typeof _isSimpleLayout === 'function' && _isSimpleLayout(g)))) return true;
+      return !!((S.g('ganhos_txt_gerados_' + eid) || {})[mes]) || S.g('ganhos_txt_ultimo_mes_' + eid) === mes;
+    } catch (e) { return true; }
+  }
+  function aplicacaoImportada(eid, nome, mes) { return aplicacaoImportada0(eid, nome, mes) && txtDoMesOk(eid, mes); }
+  function aplicacaoImportada0(eid, nome, mes) {
     if (typeof getMenuFinalizado === 'function' && (getMenuFinalizado('ganhos', eid) || '') >= mes) return true;
     if (!IMP.ganhos.has(eid)) IMP.ganhos.set(eid, Object.values((typeof getGanhos === 'function' && getGanhos(eid)) || {}));
     const k = mes.slice(5) + '/' + mes.slice(0, 4);
