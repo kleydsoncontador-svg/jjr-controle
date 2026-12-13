@@ -1362,7 +1362,8 @@
   async function jurosTxt(id, m, eid) {
     const fn = id === 'parcel' ? window.gerarTxtParcelamentosAuto : window.gerarTxtEmprestimosAuto, linha = acharLinha(id);
     if (typeof fn !== 'function' || !linha) return;
-    const lista = eid ? [String(eid)] : aplicaveis(linha, m).map(x => String(x.eid));
+    // todas as empresas = só as que ainda NÃO têm o balancete do mês publicado (igual às demais rotinas)
+    const lista = eid ? [String(eid)] : aplicaveis(linha, m).filter(x => semBal(x.eid, m)).map(x => String(x.eid));
     for (const x of lista) {
       let r; try { r = await fn(x, m); } catch (e) { console.error(e); r = { ok: false, msg: 'TXT não gerado: ' + (e.message || e) }; }
       if (r) await anotar(id, { [m]: { [x]: { st: r.ok ? 'ok' : 'falha', msg: r.msg, tipo: r.ok ? '' : 'leitura' } } });
