@@ -819,7 +819,12 @@
 
   // ───────── Aviso de "terminou": só para o Kleydson (pedido de 10/12/2026) ─────────
   const KAVISO = 'at_aviso_visto';
-  const pedirPermissaoAviso = () => { try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (e) { /* sem aviso do Windows */ } };
+  // Chamado no CLIQUE do usuário que começa uma rotina. Além do aviso do Windows, pede de uma vez a permissão de gravar na pasta padrão dos TXT:
+  // sem ela (o Chrome zera a permissão ao recarregar a página) o TXT caía no download comum e abria a janela "Salvar como" no meio da rotina (13/12/2026).
+  const pedirPermissaoAviso = () => {
+    try { if (window.Notification && Notification.permission === 'default') Notification.requestPermission(); } catch (e) { /* sem aviso do Windows */ }
+    try { if (typeof _lancctbTemAcessoPastaTransfRede === 'function') _lancctbTemAcessoPastaTransfRede(true).catch(() => {}); } catch (e) { /* sem a pasta */ }
+  };
   async function liberarLeituraDoRecado() {
     try { const raiz = await _lancctbCarregarHandleGenerico('raizClientes'); if (raiz && (await raiz.queryPermission({ mode: 'read' })) !== 'granted') await raiz.requestPermission({ mode: 'read' }); } catch (e) { console.warn('aviso', e); }
   }
