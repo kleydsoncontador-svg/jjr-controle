@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-13-5">
+<meta name="app-build" content="2026-12-13-6">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -38669,6 +38669,30 @@ async function _lancctbRodarMatchingInterno(eid,contaId,statusCb,modo='completo'
       if(lancamentos.length<ant) log((ant-lancamentos.length)+' lançamento(s) são transferência entre contas da empresa — deixados pro botão "Transf. entre C/C".');
     }
   }catch(eT){ console.warn('Filtro de transferência entre contas não aplicado:',eT); }
+  // 13/12/2026 (MD 2, Carlos Marcel R$ 2.883,42 em 06/11): saída cujo VALOR é igual ao líquido de um empregado da FOLHA e cujo histórico traz o nome (ou o miolo do CPF) dele é pagamento de folha —
+  // a Regra "Carlos Marcel → Outras despesas" a classificava antes do Processar FOPAG e o líquido ficava "pendente" na aba Folha. Essas linhas ficam pendentes para o botão Processar FOPAG.
+  try{
+    const saidasL=(lancamentos||[]).filter(l=>Number(l.valor_saida)>0);
+    if(saidasL.length){
+      const { data: fol } = await _lancctbFetchTudo(()=>_supaClient.from('folha_liquidos').select('nome,cpf,valor').eq('empresa_eid',String(eid)));
+      if(fol&&fol.length){
+        const cent=v=>Math.round(Number(v)*100), porValor=new Map();
+        fol.forEach(x=>{ const c=cent(x.valor); if(c>0) (porValor.get(c)||porValor.set(c,[]).get(c)).push(x); });
+        const ehFolha=l=>{
+          const cands=porValor.get(cent(l.valor_saida)); if(!cands) return false;
+          const h=_convNfNorm(l.historico_bancario||''), hd=String(l.historico_bancario||'').replace(/\D/g,'');
+          return cands.some(x=>{
+            const toks=_convNfNorm(x.nome||'').split(' ').filter(w=>w.length>=3&&!['DE','DA','DO','DAS','DOS'].includes(w));
+            const nomeOk=toks.length>=2&&toks.every(w=>h.includes(w));
+            const cpf=String(x.cpf||'').replace(/\D/g,''); const meio=cpf.length===11?cpf.slice(3,9):'';
+            return nomeOk||(meio&&hd.includes(meio)&&toks.length&&h.includes(toks[0]));
+          });
+        };
+        const ant2=lancamentos.length; lancamentos=lancamentos.filter(l=>!(Number(l.valor_saida)>0&&ehFolha(l)));
+        if(lancamentos.length<ant2) log((ant2-lancamentos.length)+' lançamento(s) são pagamento de folha (valor e nome batem com o líquido da aba Folha) — deixados pro botão "Processar FOPAG".');
+      }
+    }
+  }catch(eF){ console.warn('Filtro de folha não aplicado:',eF); }
 
   const resolvidosPorNumeroNf=await tentarPorNumeroNfNoHistorico(lancamentos);
   if(resolvidosPorNumeroNf.size) lancamentos=lancamentos.filter(l=>!resolvidosPorNumeroNf.has(l.id));
