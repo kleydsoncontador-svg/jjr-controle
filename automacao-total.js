@@ -226,6 +226,8 @@
     comp_rec: () => importarDasPastas('comp_rec'),
     fluxo: () => importarDasPastas('fluxo'),
     aplic: () => importarDasPastas('aplic'),
+    parcel: () => comAndamento([() => jurosTxt('parcel', fechAtual(), empSel())]).catch(erro),
+    emprest: () => comAndamento([() => jurosTxt('emprest', fechAtual(), empSel())]).catch(erro),
     lanc: () => pedirLancamentos(false),
     txt: () => pedirLancamentos(true)
   };
@@ -1351,6 +1353,18 @@
       } catch (e) { erro(e); }
     };
   }
+  // Parcelamentos / Empréstimos: a taxa Selic já atualiza os juros sozinha; aqui é só gerar o TXT do mês na pasta padrão (pedido do dono 13/12/2026)
+  async function jurosTxt(id, m, eid) {
+    const fn = id === 'parcel' ? window.gerarTxtParcelamentosAuto : window.gerarTxtEmprestimosAuto, linha = acharLinha(id);
+    if (typeof fn !== 'function' || !linha) return;
+    const lista = eid ? [String(eid)] : aplicaveis(linha, m).map(x => String(x.eid));
+    for (const x of lista) {
+      let r; try { r = await fn(x, m); } catch (e) { console.error(e); r = { ok: false, msg: 'TXT não gerado: ' + (e.message || e) }; }
+      if (r) await anotar(id, { [m]: { [x]: { st: r.ok ? 'ok' : 'falha', msg: r.msg, tipo: r.ok ? '' : 'leitura' } } });
+    }
+    if (!lista.length) toast(linha.nome + ': nenhuma empresa com essa tarefa em ' + mmaa(m) + '.', 'info');
+    atualizar();
+  }
   // passos que o próprio site executa, na ordem certa (eid vazio = todas as empresas)
   function passosNoSite(ids, m, eid) {
     const p = [], tem = id => ids.includes(id);
@@ -1361,6 +1375,7 @@
     if (tem('extratos')) p.push(() => rodarExtratos(m, m, eid));
     if (tem('imp_une')) p.push(() => uneDaEmpresa(m, eid));
     if (tem('imp_livros')) p.push(() => EscFis.importarLote(eid || undefined)); // pergunta os meses antes: janela por último
+    ['parcel', 'emprest'].forEach(id => { if (tem(id)) p.push(() => jurosTxt(id, m, eid)); }); // juros de parcelamentos/empréstimos: só gerar o TXT do mês na pasta padrão (a Selic já atualiza sozinha)
     // depois do extrato: comprovantes (sozinhos), fluxo e aplicações (conferindo arquivo por arquivo) — só com empresa escolhida
     const dasPastas = ids.filter(x => window.AutoImportar && AutoImportar.TIPOS[x]);
     if (dasPastas.length && eid) p.push(() => AutoImportar.rodar(dasPastas, eid, m, pedidosDe(dasPastas, eid, m)));
