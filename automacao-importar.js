@@ -225,7 +225,8 @@
     const { meus, semArquivo } = await arquivosDaEmpresa('aplic', mes, eid, itens);
     if (!meus.length) { toast('Aplicações: ' + (semArquivo.join('; ') || 'nenhum arquivo em ' + mmaa(mes)), 'err'); return; }
     const apps = Object.entries(getGanhos(eid) || {}).filter(([, g]) => g && g.nome).map(([pid, g]) => ({ pid, nome: g.nome }));
-    const semDono = [], feitosA = [], precisaDeVoce = [];
+    const semDono = [], feitosA = [], precisaDeVoce = [], saldos = [], pidsFeitos = new Set();
+    window._ganhoAlertasAuto = [];
     for (let i = 0; i < meus.length; i++) {
       // a aplicação cadastrada com o mesmo nome do documento pedido; senão, pelas palavras do nome do arquivo
       const h = meus[i], dona = apps.find(p => norm(p.nome) === norm(h.item)) || aplicacaoDoArquivo(h.name, apps);
@@ -238,13 +239,26 @@
       const salvar = await esperarBotao('mGanhoUploadIA', mm => mm.querySelector('#ganhoUploadIABtnSalvar') || mm.querySelector('#ganhoUploadIABtnProd, #ganhoUploadIABtnEscolhaFundo'), 120000);
       if (salvar && salvar.id === 'ganhoUploadIABtnSalvar') {
         salvar.click();
-        if (await esperarSumir('mGanhoUploadIA', 60000)) feitosA.push(h.name + ' → ' + dona.nome);
+        if (await esperarSumir('mGanhoUploadIA', 60000)) {
+          feitosA.push(h.name + ' → ' + dona.nome); pidsFeitos.add(dona.pid);
+          // o saldo final calculado tem que fechar com o do extrato (sem o triângulo ⚠️ da tela de Ganhos)
+          try {
+            const g = (getGanhos(eid) || {})[dona.pid], mk = mes.slice(5) + '/' + mes.slice(0, 4), c = g && calcSaldosGanho(g).confer[mk];
+            if (c && !c.ok) saldos.push(dona.nome + ': saldo final não bate (extrato R$ ' + _fmt(c.esperado) + ' × calculado R$ ' + _fmt(c.calculado) + ')');
+            else if (!c) saldos.push(dona.nome + ': o extrato não trouxe o saldo final para conferir');
+          } catch (e) { console.warn(e); }
+        }
         else { precisaDeVoce.push(h.name + ': não terminou de salvar'); closeModal('mGanhoUploadIA'); }
       } else { precisaDeVoce.push(h.name + (salvar ? ': o site pede uma escolha (produto/fundo) — importe à mão em Ganhos / Rendimentos' : ': não consegui ler o arquivo')); if (aberta('mGanhoUploadIA')) closeModal('mGanhoUploadIA'); }
     }
+    // gera o TXT (rendimento, IRRF, IOF) na pasta padrão — só para empresa que já tem aplicações criadas em Ganhos / Rendimentos (o aviso de saldo não impede o TXT)
+    let txtMsg = '';
+    if (pidsFeitos.size && typeof gerarTxtGanhos === 'function') { // o TXT sai sempre que importou; saldo que não bate só vira aviso na célula
+      try { const r = await gerarTxtGanhos(eid, { auto: true, mes }); if (r) { if (r.ok) txtMsg = r.msg; else saldos.push(r.msg); } } catch (e) { saldos.push('TXT não gerado: ' + (e.message || e)); }
+    }
     if (window.AutomacaoTotal && (feitosA.length || precisaDeVoce.length || semDono.length)) {
-      const falhas = precisaDeVoce.concat(semDono.map(n => n + ': não achei a aplicação cadastrada que combine com o nome'));
-      await AutomacaoTotal.anotar('aplic', { [mes]: { [eid]: { st: falhas.length ? 'falha' : 'ok', msg: feitosA.map(x => 'Importado: ' + x).concat(falhas.map(x => '✗ ' + x)).join('\n'), tipo: falhas.length ? 'leitura' : '' } } });
+      const falhas = precisaDeVoce.concat(semDono.map(n => n + ': não achei a aplicação cadastrada que combine com o nome'), saldos.map(x => '⚠ ' + x), window._ganhoAlertasAuto.map(x => '⚠ ' + x));
+      await AutomacaoTotal.anotar('aplic', { [mes]: { [eid]: { st: falhas.length ? 'falha' : 'ok', msg: feitosA.map(x => 'Importado: ' + x).concat(txtMsg ? [txtMsg] : [], falhas.map(x => (x.startsWith('⚠') ? '' : '✗ ') + x)).join('\n'), tipo: falhas.length ? 'leitura' : '' } } });
     }
   }
 
