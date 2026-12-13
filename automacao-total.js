@@ -1489,5 +1489,5 @@
     } catch (e) { erro(e); }
   }
 
-  root.AutomacaoTotal = { abrir, fechar, anotar, verificou, atualizar, empresasDaLinha, percentuais, _verRecado: verRecadoDosRobos, _montarComando: montarComando, _padrao: PADRAO, _linkRobos: linkRobos };
+  root.AutomacaoTotal = { emAndamento: () => andando, abrir, fechar, anotar, verificou, atualizar, empresasDaLinha, percentuais, _verRecado: verRecadoDosRobos, _montarComando: montarComando, _padrao: PADRAO, _linkRobos: linkRobos };
 })(window);
