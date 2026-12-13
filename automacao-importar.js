@@ -238,10 +238,14 @@
     }
     const semDono = [], feitosA = [], precisaDeVoce = [], saldos = [], pidsFeitos = new Set();
     window._ganhoAlertasAuto = [];
+    // O banco manda o mesmo extrato em PDF e em Excel: lê o PDF primeiro; o Excel só entra se o PDF não deu certo (e não repete o que já deu)
+    meus.sort((x, y) => (/\.pdf$/i.test(y.name) ? 1 : 0) - (/\.pdf$/i.test(x.name) ? 1 : 0));
+    const falhaDoPid = new Map(), semSaldo = new Map(); // semSaldo: o arquivo lido não trouxe o saldo final — tenta o outro formato antes de avisar
     for (let i = 0; i < meus.length; i++) {
       // a aplicação cadastrada com o mesmo nome do documento pedido; senão, pelas palavras do nome do arquivo
       const h = meus[i], dona = apps.find(p => norm(p.nome) === norm(h.item)) || aplicacaoDoArquivo(h.name, apps);
       if (!dona) { semDono.push(h.name); continue; }
+      if (pidsFeitos.has(dona.pid) && !semSaldo.has(dona.pid)) continue; // já lida por outro arquivo do mesmo mês (PDF ou Excel)
       abrirGanhoUploadIAModal(eid, dona.pid);
       porArquivo('ganhoUploadIAArquivo', await h.getFile());
       document.getElementById('ganhoUploadIAStatus').innerHTML = '<b>' + E(h.name) + '</b> → aplicação <b>' + E(dona.nome) + '</b>';
@@ -263,19 +267,22 @@
         if (!d || !Object.keys(d).some(c => c !== 'saldoAnt' && c !== 'aliq')) return false;
         try {
           const c = calcSaldosGanho(g).confer[mkMes];
+          if (c) semSaldo.delete(dona.pid);
           if (c && !c.ok) saldos.push(dona.nome + ': saldo final não bate (extrato R$ ' + _fmt(c.esperado) + ' × calculado R$ ' + _fmt(c.calculado) + ')');
-          else if (!c) saldos.push(dona.nome + ': o extrato não trouxe o saldo final para conferir');
+          else if (!c) semSaldo.set(dona.pid, dona.nome + ': o extrato não trouxe o saldo final para conferir');
         } catch (e) { console.warn(e); }
-        feitosA.push(h.name + ' → ' + dona.nome); pidsFeitos.add(dona.pid); return true;
+        feitosA.push(h.name + ' → ' + dona.nome); pidsFeitos.add(dona.pid);
+        (falhaDoPid.get(dona.pid) || []).forEach(m => { const ix = precisaDeVoce.indexOf(m); if (ix >= 0) precisaDeVoce.splice(ix, 1); }); return true;
       };
       if (fechouSozinha) {
-        if (!confere()) precisaDeVoce.push(h.name + ': a janela fechou mas o mês não ficou preenchido em ' + dona.nome);
+        if (!confere()) { const m = h.name + ': a janela fechou mas o mês não ficou preenchido em ' + dona.nome; precisaDeVoce.push(m); falhaDoPid.set(dona.pid, (falhaDoPid.get(dona.pid) || []).concat(m)); }
       } else if (salvar && salvar.id === 'ganhoUploadIABtnSalvar') {
         salvar.click();
         if (await esperarSumir('mGanhoUploadIA', 60000)) { if (!confere()) precisaDeVoce.push(h.name + ': salvou mas o mês não ficou preenchido'); }
         else { precisaDeVoce.push(h.name + ': não terminou de salvar'); closeModal('mGanhoUploadIA'); }
-      } else { precisaDeVoce.push(h.name + (salvar ? ': o site pede uma escolha (produto/fundo) — importe à mão em Ganhos / Rendimentos' : ': não consegui ler o arquivo')); if (aberta('mGanhoUploadIA')) closeModal('mGanhoUploadIA'); }
+      } else { const m = h.name + (salvar ? ': o site pede uma escolha (produto/fundo) — importe à mão em Ganhos / Rendimentos' : ': não consegui ler o arquivo'); precisaDeVoce.push(m); falhaDoPid.set(dona.pid, (falhaDoPid.get(dona.pid) || []).concat(m)); if (aberta('mGanhoUploadIA')) closeModal('mGanhoUploadIA'); }
     }
+    semSaldo.forEach(m => saldos.push(m));
     // gera o TXT (rendimento, IRRF, IOF) na pasta padrão — só para empresa que já tem aplicações criadas em Ganhos / Rendimentos (o aviso de saldo não impede o TXT)
     let txtMsg = '';
     if ((pidsFeitos.size || jaPreenchidas.length) && typeof gerarTxtGanhos === 'function') { // o TXT sai sempre que importou; saldo que não bate só vira aviso na célula
