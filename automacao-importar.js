@@ -236,18 +236,32 @@
       document.getElementById('ganhoUploadIAStatus').innerHTML = '<b>' + E(h.name) + '</b> → aplicação <b>' + E(dona.nome) + '</b>';
       _ganhoUploadIAExtrair(false);
       // aperta Salvar sozinho; se o site pedir uma escolha (continuar/fundo), não decide por você: fecha e avisa
-      const salvar = await esperarBotao('mGanhoUploadIA', mm => mm.querySelector('#ganhoUploadIABtnSalvar') || mm.querySelector('#ganhoUploadIABtnProd, #ganhoUploadIABtnEscolhaFundo'), 120000);
-      if (salvar && salvar.id === 'ganhoUploadIABtnSalvar') {
+      // Pode acontecer de 3 jeitos: (1) abre o botão Salvar (1ª vez do modelo); (2) o modelo já está salvo e o site lê e aplica SOZINHO, fechando a janela;
+      // (3) pede uma escolha. O caso 2 é sucesso — antes era lido como "não consegui ler" (13/12/2026)
+      const fim = Date.now() + 120000; let salvar = null, fechouSozinha = false;
+      while (Date.now() < fim) {
+        const mm = document.getElementById('mGanhoUploadIA');
+        salvar = mm && (mm.querySelector('#ganhoUploadIABtnSalvar') || mm.querySelector('#ganhoUploadIABtnProd, #ganhoUploadIABtnEscolhaFundo'));
+        if (salvar) break;
+        if (!aberta('mGanhoUploadIA')) { fechouSozinha = true; break; }
+        await espera(400);
+      }
+      const mkMes = mes.slice(5) + '/' + mes.slice(0, 4);
+      const confere = () => { // o mês tem que ter ficado preenchido; e o saldo final calculado tem que fechar com o do extrato (sem o triângulo ⚠️)
+        const g = (getGanhos(eid) || {})[dona.pid], d = g && g.dados && g.dados[mkMes];
+        if (!d || !Object.keys(d).some(c => c !== 'saldoAnt' && c !== 'aliq')) return false;
+        try {
+          const c = calcSaldosGanho(g).confer[mkMes];
+          if (c && !c.ok) saldos.push(dona.nome + ': saldo final não bate (extrato R$ ' + _fmt(c.esperado) + ' × calculado R$ ' + _fmt(c.calculado) + ')');
+          else if (!c) saldos.push(dona.nome + ': o extrato não trouxe o saldo final para conferir');
+        } catch (e) { console.warn(e); }
+        feitosA.push(h.name + ' → ' + dona.nome); pidsFeitos.add(dona.pid); return true;
+      };
+      if (fechouSozinha) {
+        if (!confere()) precisaDeVoce.push(h.name + ': a janela fechou mas o mês não ficou preenchido em ' + dona.nome);
+      } else if (salvar && salvar.id === 'ganhoUploadIABtnSalvar') {
         salvar.click();
-        if (await esperarSumir('mGanhoUploadIA', 60000)) {
-          feitosA.push(h.name + ' → ' + dona.nome); pidsFeitos.add(dona.pid);
-          // o saldo final calculado tem que fechar com o do extrato (sem o triângulo ⚠️ da tela de Ganhos)
-          try {
-            const g = (getGanhos(eid) || {})[dona.pid], mk = mes.slice(5) + '/' + mes.slice(0, 4), c = g && calcSaldosGanho(g).confer[mk];
-            if (c && !c.ok) saldos.push(dona.nome + ': saldo final não bate (extrato R$ ' + _fmt(c.esperado) + ' × calculado R$ ' + _fmt(c.calculado) + ')');
-            else if (!c) saldos.push(dona.nome + ': o extrato não trouxe o saldo final para conferir');
-          } catch (e) { console.warn(e); }
-        }
+        if (await esperarSumir('mGanhoUploadIA', 60000)) { if (!confere()) precisaDeVoce.push(h.name + ': salvou mas o mês não ficou preenchido'); }
         else { precisaDeVoce.push(h.name + ': não terminou de salvar'); closeModal('mGanhoUploadIA'); }
       } else { precisaDeVoce.push(h.name + (salvar ? ': o site pede uma escolha (produto/fundo) — importe à mão em Ganhos / Rendimentos' : ': não consegui ler o arquivo')); if (aberta('mGanhoUploadIA')) closeModal('mGanhoUploadIA'); }
     }
