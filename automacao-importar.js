@@ -223,8 +223,19 @@
   }
   async function aplic(eid, mes, itens) {
     const { meus, semArquivo } = await arquivosDaEmpresa('aplic', mes, eid, itens);
-    if (!meus.length) { toast('Aplicações: ' + (semArquivo.join('; ') || 'nenhum arquivo em ' + mmaa(mes)), 'err'); return; }
     const apps = Object.entries(getGanhos(eid) || {}).filter(([, g]) => g && g.nome).map(([pid, g]) => ({ pid, nome: g.nome }));
+    // aplicação com o mês JÁ preenchido em Ganhos / Rendimentos: não precisa reler para gerar o TXT (13/12/2026)
+    const mkM = mes.slice(5) + '/' + mes.slice(0, 4);
+    const jaPreenchidas = apps.filter(p => { const d = ((getGanhos(eid) || {})[p.pid].dados || {})[mkM]; return d && Object.keys(d).some(c => c !== 'saldoAnt' && c !== 'aliq'); });
+    if (!meus.length) {
+      if (jaPreenchidas.length && typeof gerarTxtGanhos === 'function') {
+        let msg = 'Mês já estava preenchido em Ganhos / Rendimentos (' + jaPreenchidas.map(p => p.nome).join('; ') + ')', falha = false;
+        try { const r = await gerarTxtGanhos(eid, { auto: true, mes }); if (r) { msg += '\n' + r.msg; falha = !r.ok; } } catch (e) { msg += '\n✗ TXT não gerado: ' + (e.message || e); falha = true; }
+        if (window.AutomacaoTotal) await AutomacaoTotal.anotar('aplic', { [mes]: { [eid]: { st: falha ? 'falha' : 'ok', msg, tipo: falha ? 'leitura' : '' } } });
+        return;
+      }
+      toast('Aplicações: ' + (semArquivo.join('; ') || 'nenhum arquivo em ' + mmaa(mes)), 'err'); return;
+    }
     const semDono = [], feitosA = [], precisaDeVoce = [], saldos = [], pidsFeitos = new Set();
     window._ganhoAlertasAuto = [];
     for (let i = 0; i < meus.length; i++) {
@@ -267,7 +278,7 @@
     }
     // gera o TXT (rendimento, IRRF, IOF) na pasta padrão — só para empresa que já tem aplicações criadas em Ganhos / Rendimentos (o aviso de saldo não impede o TXT)
     let txtMsg = '';
-    if (pidsFeitos.size && typeof gerarTxtGanhos === 'function') { // o TXT sai sempre que importou; saldo que não bate só vira aviso na célula
+    if ((pidsFeitos.size || jaPreenchidas.length) && typeof gerarTxtGanhos === 'function') { // o TXT sai sempre que importou; saldo que não bate só vira aviso na célula
       try { const r = await gerarTxtGanhos(eid, { auto: true, mes }); if (r) { if (r.ok) txtMsg = r.msg; else saldos.push(r.msg); } } catch (e) { saldos.push('TXT não gerado: ' + (e.message || e)); }
     }
     if (window.AutomacaoTotal && (feitosA.length || precisaDeVoce.length || semDono.length)) {
