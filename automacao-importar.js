@@ -162,11 +162,23 @@
       c.querySelector('button').onclick = () => { closeModal(modal); fim('parar'); };
     });
   }
+  // Rotina automática (12/12/2026): aperta o "Importar" da janela e a fecha sozinha — nada de ficar esperando clique.
+  const espera = ms => new Promise(r => setTimeout(r, ms));
+  async function esperarBotao(modal, achar, ms) {
+    const fim = Date.now() + ms;
+    while (Date.now() < fim) { const m = document.getElementById(modal); const b = m && achar(m); if (b) return b; await espera(400); }
+    return null;
+  }
+  async function esperarSumir(modal, ms) {
+    const fim = Date.now() + ms;
+    while (Date.now() < fim) { if (!aberta(modal)) return true; await espera(400); }
+    return false;
+  }
   async function fluxo(eid, mes, itens) {
     const { meus, semArquivo } = await arquivosDaEmpresa('fluxo', mes, eid, itens);
     if (!meus.length) { toast('Fluxo de caixa: ' + (semArquivo.join('; ') || 'nenhum arquivo em ' + mmaa(mes)), 'err'); return; }
     const [a, m] = mes.split('-').map(Number), prox = m === 12 ? (a + 1) + '-01-01' : a + '-' + String(m + 1).padStart(2, '0') + '-01';
-    const contas = await contasDaEmpresa(eid), antes = _lancctbEidAtual;
+    const contas = await contasDaEmpresa(eid), antes = _lancctbEidAtual, feitos = [], jaTinha = [], problemas = [];
     for (let i = 0; i < meus.length; i++) {
       const h = meus[i];
       const { count } = await _supaClient.from('fluxo_caixa_lancamentos').select('id', { count: 'exact', head: true }).eq('empresa_eid', eid).gte('data', mes + '-01').lt('data', prox);
@@ -180,8 +192,23 @@
         + (mes !== String(S.fechAtual()) ? '⚠ O Fechamento atual no topo está em ' + mmaa(String(S.fechAtual())) + ', então a opção “só o mês” fica desligada: confira as datas.<br>' : '')
         + (count ? '⚠ Já há ' + count + ' lançamento(s) de fluxo desta empresa em ' + mmaa(mes) + '. Se este arquivo já foi importado, clique em Cancelar.' : 'Ainda não há fluxo desta empresa em ' + mmaa(mes) + '.') + '</div>');
       await _lancctbFluxoLerArquivo();
-      const r = await esperarFechar('mLancctbUpload', '<b>Fluxo de caixa — arquivo ' + (i + 1) + ' de ' + meus.length + '</b><br>' + E(h.name) + '<br>Confira e clique em Importar (ou Cancelar para pular).');
-      if (r === 'parar') break;
+      // aperta Importar sozinho; não aperta se a soma não bate com o total do arquivo ou se o mês já tinha fluxo (evita lançar em dobro)
+      const m = document.getElementById('mLancctbUpload'), nomeArq = h.name;
+      const btn = await esperarBotao('mLancctbUpload', mm => [...mm.querySelectorAll('button.bp')].find(b => /Importar\s+\d+\s+lan/i.test(b.textContent)), 20000);
+      const txt = m ? m.textContent : '';
+      if (!btn) { problemas.push(nomeArq + ': não foi reconhecido ou veio sem lançamentos'); if (aberta('mLancctbUpload')) closeModal('mLancctbUpload'); }
+      else if (/diferen[cç]a|n[aã]o bate|n[aã]o bateu/i.test(txt)) { problemas.push(nomeArq + ': a soma lida não bate com o total do arquivo (não importei)'); closeModal('mLancctbUpload'); }
+      else if (count) { jaTinha.push(nomeArq + ' (' + count + ' lançamento(s) já no site em ' + mmaa(mes) + ')'); closeModal('mLancctbUpload'); }
+      else {
+        const qtd = (btn.textContent.match(/\d+/) || [''])[0];
+        btn.click();
+        if (await esperarSumir('mLancctbUpload', 180000)) feitos.push(nomeArq + ' — ' + qtd + ' lançamento(s)');
+        else { problemas.push(nomeArq + ': a importação não terminou (janela fechada pelo robô; confira)'); closeModal('mLancctbUpload'); }
+      }
+    }
+    if (window.AutomacaoTotal) {
+      const ok = !problemas.length, partes = feitos.map(x => 'Importado: ' + x).concat(jaTinha.map(x => 'Já estava: ' + x), problemas.map(x => '✗ ' + x));
+      await AutomacaoTotal.anotar('fluxo', { [mes]: { [eid]: { st: ok ? 'ok' : 'falha', msg: partes.join('\n'), tipo: ok ? '' : 'leitura' } } });
     }
     if (antes && antes !== eid) setTimeout(() => { if (_lancctbEidAtual === eid) _lancctbEidAtual = antes; }, 30000);
   }
@@ -198,7 +225,7 @@
     const { meus, semArquivo } = await arquivosDaEmpresa('aplic', mes, eid, itens);
     if (!meus.length) { toast('Aplicações: ' + (semArquivo.join('; ') || 'nenhum arquivo em ' + mmaa(mes)), 'err'); return; }
     const apps = Object.entries(getGanhos(eid) || {}).filter(([, g]) => g && g.nome).map(([pid, g]) => ({ pid, nome: g.nome }));
-    const semDono = [];
+    const semDono = [], feitosA = [], precisaDeVoce = [];
     for (let i = 0; i < meus.length; i++) {
       // a aplicação cadastrada com o mesmo nome do documento pedido; senão, pelas palavras do nome do arquivo
       const h = meus[i], dona = apps.find(p => norm(p.nome) === norm(h.item)) || aplicacaoDoArquivo(h.name, apps);
@@ -207,13 +234,17 @@
       porArquivo('ganhoUploadIAArquivo', await h.getFile());
       document.getElementById('ganhoUploadIAStatus').innerHTML = '<b>' + E(h.name) + '</b> → aplicação <b>' + E(dona.nome) + '</b>';
       _ganhoUploadIAExtrair(false);
-      const r = await esperarFechar('mGanhoUploadIA', '<b>Aplicações — arquivo ' + (i + 1) + ' de ' + meus.length + '</b><br>' + E(h.name) + '<br>Aplicação: <b>' + E(dona.nome) + '</b>. Confira, salve e feche a janela.');
-      if (r === 'parar') return;
+      // aperta Salvar sozinho; se o site pedir uma escolha (continuar/fundo), não decide por você: fecha e avisa
+      const salvar = await esperarBotao('mGanhoUploadIA', mm => mm.querySelector('#ganhoUploadIABtnSalvar') || mm.querySelector('#ganhoUploadIABtnProd, #ganhoUploadIABtnEscolhaFundo'), 120000);
+      if (salvar && salvar.id === 'ganhoUploadIABtnSalvar') {
+        salvar.click();
+        if (await esperarSumir('mGanhoUploadIA', 60000)) feitosA.push(h.name + ' → ' + dona.nome);
+        else { precisaDeVoce.push(h.name + ': não terminou de salvar'); closeModal('mGanhoUploadIA'); }
+      } else { precisaDeVoce.push(h.name + (salvar ? ': o site pede uma escolha (produto/fundo) — importe à mão em Ganhos / Rendimentos' : ': não consegui ler o arquivo')); if (aberta('mGanhoUploadIA')) closeModal('mGanhoUploadIA'); }
     }
-    if (semDono.length) {
-      const rel = janela('Aplicações sem correspondência — importe à mão em Ganhos / Rendimentos');
-      semDono.forEach(n => rel.linha(E(n)));
-      rel.linha('<span style="color:var(--slate)">Não achei uma aplicação cadastrada que combine com o nome destes arquivos (ou há mais de uma parecida).</span>');
+    if (window.AutomacaoTotal && (feitosA.length || precisaDeVoce.length || semDono.length)) {
+      const falhas = precisaDeVoce.concat(semDono.map(n => n + ': não achei a aplicação cadastrada que combine com o nome'));
+      await AutomacaoTotal.anotar('aplic', { [mes]: { [eid]: { st: falhas.length ? 'falha' : 'ok', msg: feitosA.map(x => 'Importado: ' + x).concat(falhas.map(x => '✗ ' + x)).join('\n'), tipo: falhas.length ? 'leitura' : '' } } });
     }
   }
 
