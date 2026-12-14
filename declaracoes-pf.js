@@ -143,12 +143,12 @@
     sels.forEach(v => {
       const r = P.rows[v.eid] || {}; if (!r.luc && !r.pro) return; tl += r.luc || 0; tp += r.pro || 0;
       const emp = String(v.nomeEmp || '').toUpperCase() + (v.cnpj ? ', CNPJ ' + masc(v.cnpj) : ''), partes = [];
-      if (r.luc) partes.push('dividendos, a título de lucros, na quantia de ' + rs(r.luc) + ' (' + extenso(r.luc) + ')');
-      if (r.pro) partes.push((r.luc ? 'e, ' : '') + 'a título de pró-labore, na quantia de ' + rs(r.pro) + ' (' + extenso(r.pro) + ')');
-      p.push((p.length ? 'Constam como pagos, também, ' : 'constam como pagos ') + partes.join(' ').replace('dividendos, a título de lucros, na quantia', 'dividendos, a título de lucros, na quantia') + ', pela sociedade empresarial ' + emp + perT + '.');
+      if (r.luc) partes.push('a título de distribuição de lucros, a quantia de ' + rs(r.luc) + ' (' + extenso(r.luc) + ')');
+      if (r.pro) partes.push((r.luc ? 'e, ' : '') + 'a título de pró-labore, a quantia de ' + rs(r.pro) + ' (' + extenso(r.pro) + ')');
+      p.push((p.length ? 'Constam como pagos, também, ' : 'constam como pagos, ') + partes.join(' ') + ', pela sociedade empresarial ' + emp + perT + '.');
     });
-    if (sels.length > 1 && (tl || tp)) p.push('No total das empresas acima, constam como pagos ' + rs(tl + tp) + ' (' + extenso(tl + tp) + '), sendo ' + rs(tl) + ' a título de lucros e dividendos e ' + rs(tp) + ' a título de pró-labore.');
-    P.texto = 'sob penas da lei, que ' + (p.join('\n') || 'não constam valores pagos no período.');
+    if (sels.length > 1 && (tl || tp)) p.push('No total das empresas acima, constam como pagos ' + rs(tl + tp) + ' (' + extenso(tl + tp) + '), sendo ' + rs(tl) + ' a título de distribuição de lucros e ' + rs(tp) + ' a título de pró-labore.');
+    P.texto = 'sob as penas da lei, que ' + (p.join('\n') || 'não constam valores pagos no período.');
   }
 
   // ---------- imagens ----------
