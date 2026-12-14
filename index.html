@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-14-36">
+<meta name="app-build" content="2026-12-14-37">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -27993,9 +27993,40 @@ async function _lancctbAcharArquivoExtratoNaPasta(handlePasta,competenciaAAAAMM,
       if(filtradosBanco.length){ const fb=_pref(filtradosBanco); return fb.length===1?fb[0]:(await _lancctbMaisRecente(fb)); }
     }
   }
-  const cf=_pref(candidatos);
+  // 14/12/2026 (Rufato): a conta do Banco do Brasil ainda não tinha extrato do mês e a busca entregou o do Mercado Pago (era o "mais recente"). Se a conta tem banco conhecido e o arquivo cita OUTRO banco, não serve.
+  let restantes=candidatos;
+  if(agInfo&&_lancctbBancoApelidos(agInfo.bancoNome).length){
+    const meus=_lancctbBancoApelidos(agInfo.bancoNome);
+    const citaOutro=fh=>{ const n=_convMpRemoverAcentos(fh.name.toLowerCase()); for(const k in LANCCTB_BANCO_APELIDOS) for(const a of LANCCTB_BANCO_APELIDOS[k]){ if(meus.includes(a)) continue; const t=a.trim(); if(new RegExp('(^|[^a-z0-9])'+t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'([^a-z0-9]|$)').test(n)) return true; } return false; };
+    restantes=candidatos.filter(fh=>!citaOutro(fh));
+    if(!restantes.length) return null;
+  }
+  const cf=_pref(restantes);
   if(cf.length===1) return cf[0];
   return _lancctbMaisRecente(cf);
+}
+// Extrato do Mercado Pago (Excel) com CREDITS e DEBITS zerados = conta sem movimento no mês: não é erro de leitura (14/12/2026).
+async function _lancctbExtratoSemMovimento(fileHandle){
+  try{
+    const f=await fileHandle.getFile();
+    if(!/\.(xlsx|xls|xlsb|csv)$/i.test(f.name)||typeof XLSX==='undefined') return false;
+    const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});
+    const aoa=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:''}).slice(0,12);
+    const num=v=>{ if(typeof v==='number') return v; const t=String(v).trim().replace(/\./g,'').replace(',','.'); return t===''||isNaN(Number(t))?null:Number(t); };
+    for(let r=0;r<aoa.length-1;r++){
+      const h=aoa[r].map(x=>_convMpRemoverAcentos(String(x).toLowerCase()).trim());
+      const ic=h.findIndex(x=>x==='credits'||x==='creditos'), id=h.findIndex(x=>x==='debits'||x==='debitos');
+      if(ic<0||id<0) continue;
+      const c=num(aoa[r+1][ic]), d=num(aoa[r+1][id]);
+      if(c===0&&d===0){
+        const ii=h.findIndex(x=>x==='initial_balance'||x==='saldo inicial'), fi=h.findIndex(x=>x==='final_balance'||x==='saldo final');
+        const si=ii>=0?num(aoa[r+1][ii]):0, sf=fi>=0?num(aoa[r+1][fi]):0;
+        return si===sf;
+      }
+      return false;
+    }
+  }catch(e){}
+  return false;
 }
 async function _lancctbMaisRecente(candidatos){
   const comData=await Promise.all(candidatos.map(async fh=>({fh,mtime:(await fh.getFile()).lastModified})));
@@ -52047,6 +52078,9 @@ async function _lancctbRodarImportarExtratosLote(opts){
           _lancctbExtratoPreview=[];
           await _lancctbCarregarFileHandleNoInput(achado,'lancctbExtratoArquivo');
           await processarLancctbUploadExtrato(false);
+          if(!_lancctbExtratoPreview.length&&await _lancctbExtratoSemMovimento(achado)){
+            importadas++; anotar(emp.eid,true,`${ag.banco_nome||''}: ${achado.name} — sem movimento no mês (créditos e débitos zerados)`); detalhes.push(`✓ ${emp.nome} / ${ag.banco_nome||''}: ${achado.name} — sem movimento em ${rot}`); continue;
+          }
           if(!_lancctbExtratoPreview.length){
             comErro++; detalhes.push(`✗ ${emp.nome} / ${ag.banco_nome||''}: ${achado.name} — não reconhecido/sem lançamentos (${document.getElementById('lancctbExtratoStatus')?.textContent||'ver'})`);
             anotar(emp.eid,false,`${ag.banco_nome||''}: ${achado.name} não foi reconhecido ou está sem lançamentos`);
