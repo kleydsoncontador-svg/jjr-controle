@@ -19,12 +19,15 @@
     '166': { nome: 'Super Troca de Óleo 2000', nomes: { '97': 'Itaú' }, port: [[/ITAU/, 97]], semFluxo: [], desde: '2026-10-01', corrigeSentido: false },
     // Auto Técnica Nacional (34, a partir de 01/11/2026) e Adelpe (89, a partir de 01/10/2026): modelo da Fast Lube SÓ no Itaú (contas 8 e 6) (pedido 09/12/2026). Antes de outubro nada é tocado. O Fluxo da Adelpe pode ter mais de uma aba (pagamentos e recebimentos).
     '34': { nome: 'Auto Técnica Nacional', nomes: { '8': 'Itaú' }, port: [[/ITAU/, 8]], semFluxo: [], desde: '2026-11-01', corrigeSentido: false },
-    '89': { nome: 'Adelpe', nomes: { '6': 'Itaú' }, port: [[/ITAU/, 6]], semFluxo: [], desde: '2026-10-01', corrigeSentido: false }
+    '89': { nome: 'Adelpe', nomes: { '6': 'Itaú' }, port: [[/ITAU/, 6]], semFluxo: [], desde: '2026-10-01', corrigeSentido: false },
+    // Karater (15): modelo da Fast Lube SÓ no Bradesco (conta 84), a partir de 01/11/2026 (pedido 14/12/2026). O Fluxo são 2 PDFs por mês: "Fluxo de Caixa - Pagamentos" (sem coluna de banco: só existe o Bradesco, por isso portador vazio também vai pra conta 84)
+    // e "Recibo-Demonstrativo do Aluguel Recebido" (coluna Banco = Bradesco). Até outubro nada é tocado. A XP (investimento) não entra no modelo.
+    '15': { nome: 'Karater', nomes: { '84': 'Bradesco' }, port: [[/BRADESCO|^$/, 84]], semFluxo: [], desde: '2026-11-01', corrigeSentido: false }
   };
   // data a partir da qual a conta entra no modelo (antes disso o extrato segue o normal)
-  root._flDesdeRef = eid => (({ '4': '2026-10-01', '156': '2026-11-01', '165': '2026-10-01', '166': '2026-10-01', '34': '2026-11-01', '89': '2026-10-01' })[String(eid)]) || '';
+  root._flDesdeRef = eid => (({ '4': '2026-10-01', '156': '2026-11-01', '165': '2026-10-01', '166': '2026-10-01', '34': '2026-11-01', '89': '2026-10-01', '15': '2026-11-01' })[String(eid)]) || '';
   // empresa/conta no modelo Fluxo (Peixoto: só quando a conta aberta é o Itaú)
-  root._flModelo = eid => ['163', '4', '250'].includes(String(eid)) || (['156', '165', '166', '34', '89'].includes(String(eid)) && root._flContaRef(eid, typeof _lancctbExtratoContaSel !== 'undefined' ? _lancctbExtratoContaSel : ''));
+  root._flModelo = eid => ['163', '4', '250'].includes(String(eid)) || (['156', '165', '166', '34', '89', '15'].includes(String(eid)) && root._flContaRef(eid, typeof _lancctbExtratoContaSel !== 'undefined' ? _lancctbExtratoContaSel : ''));
   const EID = () => { const e = String(_lancctbEidAtual); return CFG[e] ? e : '163'; };
   const cfg = () => CFG[EID()];
   // Pedido do usuário 18/11/2026: as melhorias novas da Fast Lube valem só de OUTUBRO/2026 em diante (setembro já está fechado) — nunca mexer em meses anteriores.
