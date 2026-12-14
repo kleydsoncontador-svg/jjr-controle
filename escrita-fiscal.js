@@ -468,7 +468,7 @@
     document.body.appendChild(ov);
     ov.querySelector('#escfisLoteOk').onclick = async () => {
       const sel = new Set([...ov.querySelectorAll('input[data-ym]:checked')].map(c => c.dataset.ym)), forcar = ov.querySelector('#escfisLoteForcar').checked;
-      const mfBal = mapaFiliais(), semBal = a => !(window._atPula && !soEid && _atPula(String(mfBal[a.eid] || a.eid), 'imp_livros')) && (!(opts && opts.soSemBalancete) || soEid || typeof _empSemBalancete !== 'function' || _empSemBalancete(String(mfBal[a.eid] || a.eid), a.ym));
+      const mfBal = mapaFiliais(), semBal = a => !(window._EMPS_SEM_NF && window._EMPS_SEM_NF.has(String(mfBal[a.eid] || a.eid))) && !(window._atPula && !soEid && _atPula(String(mfBal[a.eid] || a.eid), 'imp_livros')) && (!(opts && opts.soSemBalancete) || soEid || typeof _empSemBalancete !== 'function' || _empSemBalancete(String(mfBal[a.eid] || a.eid), a.ym));
       const lista = arqs.filter(a => sel.has(a.ym) && semBal(a)); if (!lista.length) { toast(opts && opts.soSemBalancete ? 'Todas as empresas desse mês já têm o balancete publicado.' : 'Marque ao menos um mês.', 'err'); return; }
       const btn = ov.querySelector('#escfisLoteOk'); btn.disabled = true; const msg = ov.querySelector('#escfisLoteMsg');
       const rep = { ok: [], pulados: 0, semEmp: [], erros: [], notas: 0 };
