@@ -241,10 +241,10 @@
     var i=Number(m[2])-1, r=M.real[i], b=M.rb[i], esc=M.escolha[i]||'';
     if(!esc){ toast('Marque "escolhi" em '+MESES[i]+' antes de copiar.','err'); return; }
     var R=function(v){ return 'R$ '+FMT(v); };
+    var v=(esc==='real')?r:b;
     var txt='Olá pessoal,\n\nSeguem dados da apuração da CSLL e do IRPJ referente a '+m[2]+'/'+m[1]+' — '+emp()+'.\n\n'
-      +'Por balanço de suspensão e redução:\nCSLL '+R(r.c)+' | IRPJ '+R(r.i)+'\n\n'
-      +'Por receita bruta (estimativa):\nCSLL '+R(b.c)+' | IRPJ '+R(b.i)+'\n\n'
-      +'Opção escolhida para emissão do DARF: '+(esc==='real'?'balanço de suspensão e redução':'receita bruta (estimativa)')+'.';
+      +'Opção escolhida para emissão do DARF: '+(esc==='real'?'balanço de suspensão e redução':'receita bruta (estimativa)')+'.\n\n'
+      +'CSLL '+R(v.c)+'\nIRPJ '+R(v.i);
     var ok=function(){ toast('Mensagem copiada. É só colar no Teams.','ok'); };
     try{ navigator.clipboard.writeText(txt).then(ok,function(){ _copiarTextoFallback(txt); ok(); }); }
     catch(e){ _copiarTextoFallback(txt); ok(); }
