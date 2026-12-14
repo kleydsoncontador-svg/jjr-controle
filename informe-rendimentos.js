@@ -9,7 +9,7 @@
   const fmt = v => (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const dig = s => String(s || '').replace(/\D/g, '');
   const mascCnpjCpf = s => { const d = dig(s); return d.length === 14 ? d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5') : d.length === 11 ? d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4') : String(s || ''); };
-  const DC = { modo: 'informe', nome: '', cpf: '', end: '', cidade: 'São Paulo', data: '', v1: 0, v2: 0, texto: '', contador: 'João Theizi Mimura Junior', crc: 'CRC: 1SP177.672/O-6', manual: false };
+  const DC = { modo: 'informe', nome: '', cpf: '', end: '', cidade: 'São Paulo', data: '', v1: 0, v2: 0, v3: 0, texto: '', contador: 'João Theizi Mimura Junior', crc: 'CRC: 1SP177.672/O-6', manual: false };
   const ST = { eid: '', sid: '', de: '', ate: '', v: {}, nat: 'PRÓ-LABORE', resp: '', dataResp: '', inf: '' };
   let pedido = 0, brasaoImg;
 
@@ -53,29 +53,31 @@
   }
   const rs = v => 'R$ ' + fmt(v);
   const DATA_EXT = d => { const [a, m, dd] = (d || '').split('-'); return a ? 'São Paulo, ' + (+dd) + ' de ' + MN[+m - 1].toLowerCase() + ' de ' + a : ''; };
+  const periodoTxt = () => { const f = x => x ? x.slice(5, 7) + '/' + x.slice(0, 4) : ''; return ST.de && ST.ate ? f(ST.de) + ' a ' + f(ST.ate) : ''; };
   function montarTexto() {
-    const emp = S.emps().find(x => String(x.eid) === String(ST.eid)) || {}, nome = (emp.nome || 'a sociedade empresarial').toUpperCase(), p = [];
-    if (DC.v1) p.push('constam como pagos dividendos na quantia de ' + rs(DC.v1) + ' (' + extenso(DC.v1) + '), conforme lucro apurado na sociedade empresarial ' + nome + '.');
-    if (DC.v2) p.push((DC.v1 ? 'Constam como pagos, também, dividendos' : 'constam como pagos dividendos') + ' na quantia de ' + rs(DC.v2) + ' (' + extenso(DC.v2) + '), conforme ações recebidas na sociedade empresarial ' + nome + '.');
+    const emp = S.emps().find(x => String(x.eid) === String(ST.eid)) || {}, nome = (emp.nome || 'a sociedade empresarial').toUpperCase(), per = periodoTxt(), perT = per ? ', no período de ' + per : '', p = [];
+    if (DC.v1) p.push('constam como pagos dividendos na quantia de ' + rs(DC.v1) + ' (' + extenso(DC.v1) + '), conforme lucro apurado na sociedade empresarial ' + nome + perT + '.');
+    if (DC.v2) p.push((p.length ? 'Constam como pagos, também, dividendos' : 'constam como pagos dividendos') + ' na quantia de ' + rs(DC.v2) + ' (' + extenso(DC.v2) + '), conforme ações recebidas na sociedade empresarial ' + nome + perT + '.');
+    if (DC.v3) p.push((p.length ? 'Constam como pagos, também, valores a título de pró-labore' : 'constam como pagos valores a título de pró-labore') + ' na quantia de ' + rs(DC.v3) + ' (' + extenso(DC.v3) + '), pela sociedade empresarial ' + nome + perT + '.');
     DC.texto = 'sob penas da lei, que ' + (p.join(' ') || 'constam como pagos dividendos na quantia de R$ 0,00.');
   }
   async function renderDecl(el, ano) {
     const lista = emps(), socios = ST.eid ? lucSocGet(ST.eid) : [], soc = socios.find(s => s.id === ST.sid) || {};
     if (!DC.data) DC.data = new Date().toISOString().slice(0, 10);
-    if (!DC.manual) { DC.nome = soc.nome || ''; DC.cpf = mascCnpjCpf(soc.doc); DC.manual = true; await calcular(ano); DC.v1 = (ST.v.q4_5 || 0) + (ST.v.q4_6 || 0); montarTexto(); }
+    if (!DC.manual) { DC.nome = soc.nome || ''; DC.cpf = mascCnpjCpf(soc.doc); DC.manual = true; await calcular(ano); DC.v1 = (ST.v.q4_5 || 0) + (ST.v.q4_6 || 0); DC.v3 = ST.v.q3_1 || 0; DC.data = new Date().toISOString().slice(0, 10); montarTexto(); }
     const inp = (id, rot, val, w, tp) => '<label style="font-size:12px">' + rot + '<br><input id="' + id + '" ' + (tp ? 'type="' + tp + '" ' : '') + 'value="' + esc(val) + '" style="width:' + w + ';padding:3px 6px"></label>';
     el.innerHTML = '<div style="color:var(--ink);max-width:980px">' + abas()
-      + '<div style="font-size:12px;color:var(--slate);margin:6px 0 10px">Declaração do contador (timbre da JJR) de dividendos pagos a um sócio. Escolha a empresa, o sócio e o período; o valor sai dos lucros creditados e o texto pode ser editado.</div>'
+      + '<div style="font-size:12px;color:var(--slate);margin:6px 0 10px">Declaração do contador (timbre da JJR) de dividendos pagos a um sócio. Escolha a empresa, o sócio e o período (De / Até): o período sai escrito no PDF. Os valores vêm dos lucros creditados e do pró-labore do site, e o texto pode ser editado. A data é a de hoje e o campo da assinatura sai em branco.</div>'
       + '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:end">'
       + '<label style="font-size:12px">Empresa (sociedade)<br><select id="dcEmp" style="min-width:300px;padding:4px">' + lista.map(e => '<option value="' + esc(e.eid) + '"' + (String(e.eid) === String(ST.eid) ? ' selected' : '') + '>' + esc(e.eid + ' - ' + e.nome) + '</option>').join('') + '</select></label>'
       + '<label style="font-size:12px">Sócio<br><select id="dcSoc" style="min-width:240px;padding:4px">' + socios.map(s => '<option value="' + esc(s.id) + '"' + (s.id === ST.sid ? ' selected' : '') + '>' + esc(s.nome) + '</option>').join('') + '</select></label>'
       + '<label style="font-size:12px">De<br><input id="dcDe" type="month" value="' + ST.de + '" style="padding:3px"></label><label style="font-size:12px">Até<br><input id="dcAte" type="month" value="' + ST.ate + '" style="padding:3px"></label>'
       + '<button class="btn bo bsm" id="dcRecalc">Puxar de novo do site</button></div>'
       + '<div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px">' + inp('dcNome', 'Nome do declarante (Sr.)', DC.nome, '300px') + inp('dcCpf', 'CPF', DC.cpf, '150px') + inp('dcEnd', 'Endereço (domicílio e residência)', DC.end, '420px') + '</div>'
-      + '<div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px">' + inp('dcV1', 'Dividendos conforme lucro apurado (R$)', fmt(DC.v1), '170px') + inp('dcV2', 'Dividendos conforme ações recebidas (R$, se houver)', fmt(DC.v2), '200px') + inp('dcData', 'Data', DC.data, '150px', 'date') + inp('dcCid', 'Cidade', DC.cidade, '130px') + '<button class="btn bo bsm" id="dcMontar" style="align-self:end">Refazer o texto</button></div>'
+      + '<div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px">' + inp('dcV1', 'Dividendos conforme lucro apurado (R$)', fmt(DC.v1), '170px') + inp('dcV2', 'Dividendos conforme ações recebidas (R$, se houver)', fmt(DC.v2), '200px') + inp('dcV3', 'Pró-labore pago (R$)', fmt(DC.v3), '140px') + inp('dcData', 'Data', DC.data, '150px', 'date') + inp('dcCid', 'Cidade', DC.cidade, '130px') + '<button class="btn bo bsm" id="dcMontar" style="align-self:end">Refazer o texto</button></div>'
       + '<label style="font-size:12px;display:block;margin-top:10px">Texto após "DECLARO," (pode editar)<br><textarea id="dcTexto" rows="5" style="width:100%;padding:4px;font-size:12px">' + esc(DC.texto) + '</textarea></label>'
       + '<div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px;align-items:end">' + inp('dcCont', 'Contador responsável', DC.contador, '260px') + inp('dcCrc', 'CRC', DC.crc, '200px') + '<button class="btn bp" id="dcPdf">Gerar PDF</button></div></div>';
-    const q = id => el.querySelector('#' + id), ler = () => { DC.nome = q('dcNome').value; DC.cpf = q('dcCpf').value; DC.end = q('dcEnd').value; DC.v1 = num(q('dcV1').value); DC.v2 = num(q('dcV2').value); DC.data = q('dcData').value; DC.cidade = q('dcCid').value; DC.texto = q('dcTexto').value; DC.contador = q('dcCont').value; DC.crc = q('dcCrc').value; };
+    const q = id => el.querySelector('#' + id), ler = () => { DC.nome = q('dcNome').value; DC.cpf = q('dcCpf').value; DC.end = q('dcEnd').value; DC.v1 = num(q('dcV1').value); DC.v2 = num(q('dcV2').value); DC.v3 = num(q('dcV3').value); DC.data = q('dcData').value; DC.cidade = q('dcCid').value; DC.texto = q('dcTexto').value; DC.contador = q('dcCont').value; DC.crc = q('dcCrc').value; };
     q('dcEmp').onchange = () => { ST.eid = q('dcEmp').value; ST.sid = ''; ST.v = {}; DC.manual = false; render(el); };
     q('dcSoc').onchange = () => { ST.sid = q('dcSoc').value; ST.v = {}; DC.manual = false; render(el); };
     q('dcDe').onchange = () => { ST.de = q('dcDe').value; ST.v = {}; DC.manual = false; render(el); };
@@ -89,7 +91,7 @@
   async function timbre() { if (timbreImg !== undefined) return timbreImg; try { const r = await fetch('jjr-timbre.png?v=1'); if (!r.ok) throw 0; const b = await r.blob(); timbreImg = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(null); fr.readAsDataURL(b); }); } catch (e) { timbreImg = null; } return timbreImg; }
   async function pdfDecl() {
     if (!window.jspdf) { toast('PDF indisponível.', 'err'); return; }
-    const doc = new jspdf.jsPDF({ unit: 'mm', format: 'a4' }), img = await timbre(), AZ = [22, 33, 62], LJ = [249, 160, 27], PE = [253, 226, 188], L = 22, W = 166;
+    const doc = new jspdf.jsPDF({ unit: 'mm', format: 'a4' }), img = await timbre(), AZ = [22, 33, 62], LJ = [31, 138, 112], PE = [214, 238, 228], L = 22, W = 166;
     // timbre da JJR no topo, nítido (imagem ampliada 4x)
     if (img) { try { doc.addImage(img, 'PNG', 20, 8, 46, 18.4, undefined, 'NONE'); } catch (e) { /* segue sem */ } }
     // faixa azul com a caixa branca do título
@@ -97,7 +99,8 @@
     doc.setFillColor(255, 255, 255); doc.roundedRect(28, 35, 100, 12, 2, 2, 'F');
     doc.setTextColor(20, 20, 20); doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text('DECLARAÇÃO DE RENDIMENTOS', 78, 43, { align: 'center' });
     doc.setFontSize(10); doc.text(DATA_EXT(DC.data).replace(/^São Paulo/, DC.cidade || 'São Paulo'), 190, 62, { align: 'right' });
-    // bloco "Eu," com barra laranja
+    if (periodoTxt()) { doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.text('Período: ' + periodoTxt(), 190, 68, { align: 'right' }); }
+    // bloco "Eu," com barra verde
     doc.setFillColor(...LJ); doc.rect(L - 4, 74, 1.2, 40, 'F');
     doc.setFontSize(11); doc.text('Eu,', L, 79); doc.text((DC.contador || '').toUpperCase() + ',', L, 87);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5);
