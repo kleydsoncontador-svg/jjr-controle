@@ -152,6 +152,27 @@
     return { assunto: 'JJR - Evolução dos lucros e dividendos - ' + c.e.nome + ' - até ' + c.ate + '/' + c.ano, corpo, dest };
   }
 
+  // ---------- e-mail formatado (.eml): títulos em negrito e sublinhado ----------
+  const H = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const b64 = s => btoa(unescape(encodeURIComponent(s)));
+  const TITULO = /^[A-ZÀ-Ú][A-ZÀ-Ú\s\/]{4,}/; // linha que começa em MAIÚSCULAS = título de uma parte
+  function htmlCorpo(texto) {
+    const L = String(texto).split(/\r?\n/).map(l => {
+      if (!l.trim()) return '';
+      if (TITULO.test(l)) return '<b><u>' + H(l) + '</u></b>';
+      const m = l.match(/^(\s*)[-*]\s+(.*)$/); // "- " troca a fonte no Outlook: usa o marcador »
+      if (m) return (m[1] ? '&nbsp;&nbsp;&nbsp;' : '') + '» ' + H(m[2]);
+      return H(l).replace(/^(\s+)/, x => '&nbsp;'.repeat(x.length));
+    });
+    return '<html><head><meta charset="utf-8"></head><body><div style="font-family:Calibri,Arial,sans-serif;font-size:11pt;color:#000">' + L.join('<br>') + '</div></body></html>';
+  }
+  const hdr = s => /^[\x20-\x7e]*$/.test(s) ? s : '=?UTF-8?B?' + b64(s) + '?=';
+  function baixarEml(para, cc, assunto, texto) {
+    const eml = ['X-Unsent: 1', 'To: ' + para.join(', '), cc.length ? 'Cc: ' + cc.join(', ') : '', 'Subject: ' + hdr(assunto), 'MIME-Version: 1.0', 'Content-Type: text/html; charset="utf-8"', 'Content-Transfer-Encoding: base64', '', b64(htmlCorpo(texto)).replace(/(.{76})/g, '$1\r\n')].filter((x, i) => x !== '' || i === 7 || i > 5).join('\r\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([eml], { type: 'message/rfc822' })); a.download = ('E-mail - ' + assunto).replace(/[\\/:*?"<>|]/g, '').slice(0, 120) + '.eml';
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  }
+
   // ---------- tela ----------
   async function abrir() {
     const c = contexto();
@@ -164,7 +185,7 @@
       + '<div id="lpSecs" style="display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;margin-bottom:8px">' + SECOES.map(([k, t]) => '<label style="font-size:12.5px"><input type="checkbox" data-k="' + k + '"' + (sel[k] ? ' checked' : '') + '> ' + esc(t) + '</label>').join('') + '</div>'
       + '<div id="lpDest" style="font-size:12px;margin-bottom:6px"></div>'
       + '<textarea id="lpTexto" rows="18" style="width:100%;font-size:12px;padding:6px;box-sizing:border-box" placeholder="Montando o texto…"></textarea>'
-      + '<div class="ma"><button class="btn bo" onclick="closeModal(\'mLucParecer\')">Fechar</button><button class="btn bo" id="lpCopiar">Copiar texto</button><button class="btn bp" id="lpOutlook">' + ICONE + 'Abrir no Outlook</button></div>';
+      + '<div class="ma"><button class="btn bo" onclick="closeModal(\'mLucParecer\')">Fechar</button><button class="btn bo" id="lpCopiar">Copiar texto</button><button class="btn bo" id="lpSimples" title="Abre o Outlook direto, mas sem negrito nem sublinhado">Texto simples</button><button class="btn bp" id="lpOutlook" title="Gera o e-mail com títulos em negrito e sublinhado; abra o arquivo baixado no Outlook">' + ICONE + 'E-mail formatado (Outlook)</button></div>';
     openModal('mLucParecer');
     const q = id => el.querySelector('#' + id); let atual = null;
     const refaz = async () => {
@@ -174,7 +195,9 @@
     };
     el.querySelectorAll('#lpSecs input').forEach(i => { i.onchange = () => { sel[i.dataset.k] = i.checked; refaz(); }; });
     q('lpCopiar').onclick = async () => { try { await navigator.clipboard.writeText(q('lpTexto').value); toast('Texto copiado.', 'ok'); } catch (e) { q('lpTexto').select(); document.execCommand('copy'); toast('Texto copiado.', 'ok'); } };
-    q('lpOutlook').onclick = () => { if (!atual) return; if (!atual.dest.para.length) { toast('Nenhum e-mail liberado no cadastro desta empresa.', 'err'); return; } JjrEmail.abrir(atual.dest.para, [...atual.dest.cc, 'atendimento@jjrcontabil.com.br'], atual.assunto, q('lpTexto').value.split('\n').join('\r\n')); };
+    const dest = () => { if (!atual) return null; if (!atual.dest.para.length) { toast('Nenhum e-mail liberado no cadastro desta empresa.', 'err'); return null; } return [atual.dest.para, [...atual.dest.cc, 'atendimento@jjrcontabil.com.br']]; };
+    q('lpSimples').onclick = () => { const d = dest(); if (d) JjrEmail.abrir(d[0], d[1], atual.assunto, q('lpTexto').value.split('\n').join('\r\n')); };
+    q('lpOutlook').onclick = () => { const d = dest(); if (!d) return; baixarEml(d[0], d[1], atual.assunto, q('lpTexto').value); toast('E-mail gerado. Abra o arquivo .eml que foi baixado: o Outlook mostra a mensagem pronta para revisar e enviar.', 'ok'); };
     refaz();
   }
   root.LucParecer = { abrir, itemNav, montar };
