@@ -172,7 +172,8 @@
 
   // ───────── empresas que cumprem a linha ─────────
   const re = pad => new RegExp('^' + norm(pad).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$');
-  const bate = (nome, filtro) => filtro.some(p => re(p).test(norm(nome)));
+  // Karater: o 2º arquivo do Fluxo é o "Recibo-Demonstrativo do Aluguel Recebido" (recebimentos) — também é Fluxo de Caixa (14/12/2026)
+  const bate = (nome, filtro) => filtro.some(p => re(p).test(norm(nome))) || (filtro.some(p => /fluxo de caixa/.test(norm(p))) && /recibo.{0,3}demonstrativo.*aluguel/.test(norm(nome)));
   function empresas(mes) {
     return S.emps().filter(e => e.status !== 'inativo' && !(e.entrada && String(e.entrada).slice(0, 7) > mes))
       .sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR'));

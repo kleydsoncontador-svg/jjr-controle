@@ -333,8 +333,9 @@
   root._flReligarFluxo = async function () { const r = await converterFluxo(); const { data: lig } = await todosPorId(() => _supaClient.from('fluxo_caixa_lancamentos').select('id').eq('empresa_eid', EID()).not('lancamento_extrato_id', 'is', null)); marcarManuais((lig || []).map(x => x.id)); return r; };
   root._flAposImportarFluxo = async function () {
     if (eidAtual() !== EID()) return;
-    await converterFluxo();
+    const r = await converterFluxo();
     try { renderLancctbRegistroContabil(); } catch (e) {}
+    return r;
   };
   // ───────── CONSOLIDAR IRPJ / CSLL: o cliente manda "parcelas" do mesmo tributo no mesmo dia (mesmo código F03-IRPJ / F04-CSLL): vira UMA linha com a soma ─────────
   const COD_TRIB = /\bF\d{2}-(IRPJ|CSLL|CSSL)\b/i;

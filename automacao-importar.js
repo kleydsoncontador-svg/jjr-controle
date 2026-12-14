@@ -179,9 +179,10 @@
     if (!meus.length) { toast('Fluxo de caixa: ' + (semArquivo.join('; ') || 'nenhum arquivo em ' + mmaa(mes)), 'err'); return; }
     const [a, m] = mes.split('-').map(Number), prox = m === 12 ? (a + 1) + '-01-01' : a + '-' + String(m + 1).padStart(2, '0') + '-01';
     const contas = await contasDaEmpresa(eid), antes = _lancctbEidAtual, feitos = [], jaTinha = [], problemas = [];
+    // conta uma vez só, ANTES de importar: com 2 arquivos no mês (ex.: Karater, pagamentos e recebimentos) o 1º não pode fazer o 2º parecer "já importado"
+    const { count } = await _supaClient.from('fluxo_caixa_lancamentos').select('id', { count: 'exact', head: true }).eq('empresa_eid', eid).gte('data', mes + '-01').lt('data', prox);
     for (let i = 0; i < meus.length; i++) {
       const h = meus[i];
-      const { count } = await _supaClient.from('fluxo_caixa_lancamentos').select('id', { count: 'exact', head: true }).eq('empresa_eid', eid).gte('data', mes + '-01').lt('data', prox);
       _lancctbEidAtual = eid; _lancctbUltimasAgencias = contas; window._impSemBarra = true;
       try { await abrirLancctbFluxoImportModal(); } finally { window._impSemBarra = false; }
       porArquivo('lancctbFluxoImportArquivo', await h.getFile());
@@ -206,8 +207,13 @@
         else { problemas.push(nomeArq + ': a importação não terminou (janela fechada pelo robô; confira)'); closeModal('mLancctbUpload'); }
       }
     }
+    // empresa no modelo Fluxo (Fast Lube/Karater...): o fluxo vai direto para o Registro Contábil, mesmo quando o arquivo já estava no site (14/12/2026)
+    let levadas = null;
+    try {
+      if (typeof _flContaRef === 'function' && typeof _flAposImportarFluxo === 'function' && contas.some(c => _flContaRef(eid, c.id))) { _lancctbEidAtual = eid; levadas = await _flAposImportarFluxo(); }
+    } catch (e) { problemas.push('levar o fluxo ao Registro Contábil: ' + (e.message || e)); }
     if (window.AutomacaoTotal) {
-      const ok = !problemas.length, partes = feitos.map(x => 'Importado: ' + x).concat(jaTinha.map(x => 'Já estava: ' + x), problemas.map(x => '✗ ' + x));
+      const ok = !problemas.length, partes = feitos.map(x => 'Importado: ' + x).concat(levadas ? ['Levado ao Registro Contábil: ' + (levadas.criadas || 0) + ' linha(s)'] : []).concat(jaTinha.map(x => 'Já estava: ' + x), problemas.map(x => '✗ ' + x));
       await AutomacaoTotal.anotar('fluxo', { [mes]: { [eid]: { st: ok ? 'ok' : 'falha', msg: partes.join('\n'), tipo: ok ? '' : 'leitura' } } });
     }
     if (antes && antes !== eid) setTimeout(() => { if (_lancctbEidAtual === eid) _lancctbEidAtual = antes; }, 30000);
