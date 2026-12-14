@@ -327,6 +327,11 @@
       inp.onchange = () => { importarFluxoRufato(conta, [...inp.files]).catch(e => toast('Erro ao ler o Fluxo: ' + e.message, 'err')); };
       inp.click(); return;
     }
+    // fluxo que já está no site mas ainda não virou linha do Registro (ex.: Karater, 14/12/2026: soltei as ligações do extrato e o arquivo já estava importado, então subir de novo não trazia nada): leva primeiro
+    try {
+      const { count } = await _supaClient.from('fluxo_caixa_lancamentos').select('id', { count: 'exact', head: true }).eq('empresa_eid', EID()).is('lancamento_extrato_id', null).gte('data', desde() || '2000-01-01');
+      if (count) { const r = await converterFluxo(); try { renderLancctbRegistroContabil(); } catch (e) {} if (r && r.criadas) { toast(NOME() + ': ' + r.criadas + ' linha(s) do Fluxo que já estavam no site foram levadas ao Registro. Para subir arquivos novos, clique em Subir Fluxo de Caixa de novo.', 'ok'); return; } }
+    } catch (e) { console.warn('Fluxo já no site → Registro:', e); }
     await abrirLancctbFluxoImportModal();
     const chk = document.getElementById('lancctbFluxoImportSoMesAtual'); if (chk) chk.checked = false; // o mês é o do arquivo, não o do Fechamento Atual
   };
