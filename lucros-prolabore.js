@@ -143,6 +143,20 @@
     });
     el.innerHTML = h + (emps.length ? '' : '<div style="font-size:13px;color:var(--slate)">Nenhuma empresa com sócio cadastrado no Percentual de Participação.</div>') + BASE_LEGAL + '</div>';
   }
+  // por sócio, mês a mês até 'ate' (MM): pró-labore, lucro creditado, saldo acumulado e IR mínimo anual; usado no e-mail de evolução
+  async function travaDados(eid, ano, ate) {
+    let linhas = []; try { linhas = await folha(ano); } catch (e) { }
+    const d = dados(ano, eid), out = [];
+    lucSocGet(eid).filter(s => !/tesouraria/i.test(String(s.nome || ''))).forEach(s => {
+      let ac = 0; const ms = [];
+      MM.filter(m => m <= (ate || '12')).forEach(m => {
+        const DT = det(d, linhas, eid, s, ano, m), pro = DT.b !== null ? DT.b : DT.l, luc = Math.round((Number(lucCalcCreditoEfetivo(eid, ano, m, s.id)) || 0) * 100) / 100;
+        ac = Math.round((ac + pro + luc) * 100) / 100; ms.push({ mes: m, pro, luc, ac, ir: irAnual(ac), passou: ac > LIMITE });
+      });
+      out.push({ nome: s.nome, meses: ms });
+    });
+    return out;
+  }
   let ultimo = null;
   function travaPdf() {
     if (!window.jspdf || !ultimo) { toast('PDF indisponível.', 'err'); return; }
@@ -174,5 +188,5 @@
   function inss(ano, eid, sid, m) { return detSinc(ano, eid, sid, m).i; }
   function irrf(ano, eid, sid, m) { return detSinc(ano, eid, sid, m).r; }
   const carregar = ano => folhaCache[ano] ? Promise.resolve(false) : folha(ano).then(() => true).catch(() => false);
-  root.LucProlabore = { render, salvar, trava, travaPdf, valor, inss, irrf, carregar };
+  root.LucProlabore = { render, salvar, trava, travaPdf, travaDados, valor, inss, irrf, carregar };
 })(window);

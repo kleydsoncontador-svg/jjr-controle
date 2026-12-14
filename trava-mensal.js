@@ -47,6 +47,15 @@
     el.querySelectorAll('select[data-modo]').forEach(c => { c.onchange = () => { S.s(chaveModo(ano, c.dataset.modo), c.value); render(el); }; });
     el.querySelectorAll('input[data-iso]').forEach(c => { c.onchange = () => { const [eid, m] = c.dataset.iso.split('|'), v = Object.assign({}, isentos(ano, eid)); if (c.checked) v[m] = true; else delete v[m]; S.s(chave(ano, eid), v); render(el); }; });
   }
+  // meses (até 'ate', 'MM') em que um sócio passou de R$ 50.000,00 e o IRRF correspondente; usado no e-mail de evolução
+  function dados(eid, ano, ate) {
+    const iso = isentos(ano, eid), md = modo(ano, eid), out = [];
+    MM.filter(m => m <= (ate || '12')).forEach(m => lucSocGet(eid).forEach(s => {
+      const luc = r2((typeof lucCreditoParaExcel === 'function' ? lucCreditoParaExcel(eid, ano, m, s.id) : 0) || 0);
+      if (!iso[m] && Number(ano + m) >= 202601 && luc > LIMITE) { const k = calc(luc, md); out.push({ mes: m, socio: s.nome, luc, bruto: k.bruto, ir: k.ir, liquido: md === 'liq' }); }
+    }));
+    return out;
+  }
   function teamsTexto() {
     const ano = (typeof lucCurrentAno !== 'undefined' && lucCurrentAno) || '2026', out = ['Trava Mensal / ' + ano + ' — IRRF 10% sobre lucros e dividendos acima de R$ 50.000,00/mês (Lei 15.270/2025)'];
     lucEmps().filter(e => lucSocGet(e.eid).length).forEach(e => {
@@ -60,5 +69,5 @@
     if (out.length === 1) out.push('', 'Nenhum mês passou de R$ 50.000,00 por sócio: sem IRRF a recolher.');
     return out.join('\n');
   }
-  root.TravaMensal = { render, teamsTexto };
+  root.TravaMensal = { render, teamsTexto, dados };
 })(window);
