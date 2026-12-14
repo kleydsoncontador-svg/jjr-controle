@@ -53,7 +53,7 @@
       const iso = isentos(ano, e.eid), md = modo(ano, e.eid), linhas = [];
       MM.forEach((m, j) => lucSocGet(e.eid).forEach(s => {
         const luc = r2((typeof lucCreditoParaExcel === 'function' ? lucCreditoParaExcel(e.eid, ano, m, s.id) : 0) || 0);
-        if (!iso[m] && Number(ano + m) >= 202601 && luc > LIMITE) { const k = calc(luc, md); linhas.push('• ' + LUC_MLABELS[j] + ' — ' + s.nome + ': creditado ' + fmt(luc) + (md === 'liq' ? ' (líquido) → bruto ' + fmt(k.bruto) : '') + ' → IRRF a recolher ' + fmt(k.ir)); }
+        if (!iso[m] && Number(ano + m) >= 202601 && luc > LIMITE) { const k = calc(luc, md); linhas.push('• ' + m + '/' + ano + ' — ' + s.nome + ': creditado ' + fmt(luc) + (md === 'liq' ? ' (líquido) → bruto ' + fmt(k.bruto) : '') + ' → IRRF a recolher ' + fmt(k.ir)); }
       }));
       if (linhas.length) out.push('', e.eid + ' - ' + e.nome, ...linhas);
     });
