@@ -183,8 +183,13 @@
   function itensDoMes(chk, lista, eid, mes) {
     return ((chk && chk[lista]) || []).filter(i => !_chkEhInv(i) && !foraDoTrimestre(i, mes, eid) && !(i.fimAPartir && mes >= i.fimAPartir));
   }
+  // 14/12/2026: engrenagem do processo → empresas desmarcadas (cadeia.fora) ficam de fora de TUDO que a Automação Total faz naquele processo
+  const cadeiaDaLinha = id => AT.cfg && AT.cfg.cadeias && AT.cfg.cadeias.find(c => c.linhas.some(x => x.id === id));
+  const excluidaLinha = (eid, id) => { const c = cadeiaDaLinha(id); return !!(c && (c.fora || []).map(String).includes(String(eid))); };
+  window._atPula = (eid, id) => !!andando && excluidaLinha(eid, id);   // usado pelos importadores em lote (só enquanto a Automação roda; no uso manual nada muda)
   function aplicaveis(linha, mes) {
-    const es = empresas(mes);
+    const cd = cadeiaDaLinha(linha.id), fora = new Set(((cd && cd.fora) || []).map(String));
+    const es = empresas(mes).filter(e => !fora.has(String(e.eid)));
     if (!linha.filtro.length) return es;
     return es.filter(e => { const chk = S.chk(String(e.eid)); return itensDoMes(chk, 'documentos', e.eid, mes).concat(itensDoMes(chk, 'tarefas', e.eid, mes)).some(i => bate(i.nome, linha.filtro)); });
   }
@@ -602,16 +607,27 @@
     const c = AT.cfg.cadeias.find(x => x.id === id);
     const w = janela('⚙️ Configurar ' + titulo(c), '<label>Nome (o número muda sozinho conforme a ordem)</label><input class="fi" data-nome style="width:100%;margin-bottom:10px" value="' + E(limpo(c.nome)) + '">'
       + '<label>Descrição</label><textarea class="fi" data-desc rows="4" style="width:100%">' + E(c.desc || '') + '</textarea>'
+      + '<div style="margin-top:12px"><b>Empresas deste processo</b> <span style="color:var(--slate);font-size:12px">— desmarque a empresa que a Automação Total deve <b>pular</b> neste processo</span>'
+      + '<div style="display:flex;gap:6px;margin:6px 0;flex-wrap:wrap"><input class="fi" data-bemp placeholder="🔍 filtrar empresa" style="flex:1;min-width:160px">' + b('todasE', 'Marcar todas') + b('nenhumaE', 'Desmarcar todas') + '</div>'
+      + '<div data-lemp style="max-height:230px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:6px">'
+      + empresas(fechAtual()).map(e => '<label data-ie style="display:flex;gap:6px;align-items:center;padding:1px 0"><input type="checkbox" data-e value="' + E(e.eid) + '"' + ((c.fora || []).map(String).includes(String(e.eid)) ? '' : ' checked') + '> ' + E(e.eid + ' - ' + e.nome) + '</label>').join('')
+      + '</div><div data-cemp style="font-size:12px;color:var(--slate);margin-top:4px"></div></div>'
       + '<div style="margin-top:10px">' + b('novaT', '＋ Adicionar tarefa neste processo') + '</div>'
       + '<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">' + b('salvar', '✓ Salvar', '', 'bp') + b('sobe', '↑ Subir processo') + b('desce', '↓ Descer processo') + '<span style="flex:1"></span>' + b('excluir', '🗑 Excluir processo') + '</div>');
+    const contaE = () => { const n = w.querySelectorAll('[data-e]').length, x = [...w.querySelectorAll('[data-e]')].filter(i => !i.checked).length; w.querySelector('[data-cemp]').textContent = x ? x + ' empresa(s) desmarcada(s): a Automação pula no ' + limpo(c.nome) + ' (vale ao clicar em Salvar).' : 'Todas as ' + n + ' empresas participam.'; };
+    contaE();
+    w.querySelector('[data-bemp]').oninput = ev => { const q = norm(ev.target.value); w.querySelectorAll('[data-ie]').forEach(l => { l.style.display = norm(l.textContent).includes(q) ? 'flex' : 'none'; }); };
+    w.querySelector('[data-lemp]').onchange = contaE;
     w.querySelector('[data-corpo]').onclick = async ev => {
       const bt = ev.target.closest('[data-a]'); if (!bt) return; const a = bt.dataset.a;
+      if (a === 'todasE' || a === 'nenhumaE') { w.querySelectorAll('[data-ie]').forEach(l => { if (l.style.display !== 'none') l.querySelector('input').checked = a === 'todasE'; }); contaE(); return; }
       if (a === 'novaT') { w.remove(); novaTarefa(id); return; }
       if (a === 'excluir' && !confirm('Excluir o processo "' + limpo(c.nome) + '" e as ' + c.linhas.length + ' tarefa(s) dele do painel? O histórico já gravado não é apagado.')) return;
       try {
         await gravarCfg(cfg => {
           const i = cfg.cadeias.findIndex(x => x.id === id); if (i < 0) return; const x = cfg.cadeias[i];
           x.nome = w.querySelector('[data-nome]').value.trim() || x.nome; x.desc = w.querySelector('[data-desc]').value.trim();
+          x.fora = [...w.querySelectorAll('[data-e]')].filter(i => !i.checked).map(i => i.value);
           if (a === 'excluir') cfg.cadeias.splice(i, 1);
           else if (a === 'sobe' && i > 0) cfg.cadeias.splice(i - 1, 0, cfg.cadeias.splice(i, 1)[0]);
           else if (a === 'desce' && i < cfg.cadeias.length - 1) cfg.cadeias.splice(i + 1, 0, cfg.cadeias.splice(i, 1)[0]);
@@ -1067,6 +1083,7 @@
   }
   async function rodarDaPasta(id, mes, eid) {
     const c = DA_PASTA[id];
+    if (eid && excluidaLinha(eid, id)) { toast('Empresa ' + eid + ' está desmarcada na ⚙️ deste processo: pulei.', 'info'); return false; }
     const raiz = await _lancctbCarregarHandleGenerico(c.chave);
     if (!raiz) { toast('Libere a pasta “' + c.pasta + '” (botão 🔑 na linha da tarefa).', 'err'); return false; }
     if ((await raiz.queryPermission({ mode: 'read' })) !== 'granted' && (await raiz.requestPermission({ mode: 'read' })) !== 'granted') { toast('Sem permissão na pasta “' + c.pasta + '”.', 'err'); return false; }
@@ -1122,6 +1139,7 @@
       const mes = w.querySelector('[data-mes]').value;
       if (!mes) { toast('Escolha o mês.', 'err'); return; }
       pedirPermissaoAviso(); w.remove();
+      if (excluidaLinha(eid, id)) { toast('Empresa ' + eid + ' está desmarcada na ⚙️ deste processo: pulei.', 'info'); return; }
       try { await comAndamento([() => AutoImportar.rodar([id], eid, mes, pedidosDe([id], eid, mes))]); } catch (e) { erro(e); }
     };
   }
@@ -1396,7 +1414,7 @@
       lista.forEach(x => {
         // 14/12/2026: empresa em que o Fluxo é a base do Registro Contábil (Rufato, Fast Lube, Karater…): sobe o fluxo do mês ANTES de processar pagamentos/recebimentos
         const fluxoJaFeito = !!eid && tem('fluxo');
-        if (tem('lanc') && !fluxoJaFeito && window.AutoImportar && AutoImportar.TIPOS.fluxo && typeof _flModelo === 'function' && _flModelo(x) && acharLinha('fluxo')) {
+        if (tem('lanc') && !fluxoJaFeito && !excluidaLinha(x, 'fluxo') && window.AutoImportar && AutoImportar.TIPOS.fluxo && typeof _flModelo === 'function' && _flModelo(x) && acharLinha('fluxo')) {
           const ped = pedidosDe(['fluxo'], x, m);
           if ((ped.fluxo || []).length) p.push(() => AutoImportar.rodar(['fluxo'], x, m, ped));
         }
@@ -1417,6 +1435,7 @@
       + ' <span style="font-size:11px;color:var(--slate)">(' + (aberta(l, mes) ? VIS[situacao(l, mes).st][3].toLowerCase() : 'falta o TXT') + ' · ' + comoTexto(l) + ')</span></label>';
     // processo “geral” (taxa Selic) é feito uma vez só: fica fora
     const lista = mes => (proc ? [proc] : AT.cfg.cadeias.filter(c => !c.geral)).map(c => {
+      if (eid && (c.fora || []).map(String).includes(String(eid))) return '<div style="margin:10px 0 4px;color:var(--slate)"><b>' + E(titulo(c)) + '</b> — esta empresa está desmarcada na ⚙️ do processo: a Automação pula.</div>';
       const ls = c.linhas.filter(l => podeRodar(l.id) && falta(l, mes));
       return ls.length ? '<div style="margin:10px 0 4px"><label style="display:flex;gap:6px;align-items:center" title="Marca ou desmarca o processo inteiro"><input type="checkbox" data-proc><b>' + E(titulo(c)) + '</b></label>' + ls.map((l, i) => item(l, i, mes)).join('') + '</div>' : '';
     }).join('') || '<p style="font-weight:700;color:var(--teal)">✓ Tudo já foi processado em ' + mmaa(mes) + '.</p>';
