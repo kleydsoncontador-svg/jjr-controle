@@ -1157,7 +1157,7 @@
     try { for (i = 0; i < passos.length; i++) { frac = 0; pintar(); await passos[i](f => { frac = Math.max(0, Math.min(1, f)); pintar(); }); } }
     catch (e) { falhou = true; throw e; }
     finally {
-      clearInterval(olho); andando = false;
+      clearInterval(olho); andando = false; document.querySelectorAll('[data-at-esc="1"]').forEach(m => { m.style.visibility = ''; delete m.dataset.atEsc; });
       progPintar(falhou ? maior : 100, falhou ? 'Parou em' : 'Finalizado', falhou ? '#f87171' : falhasRodada ? '#f59e0b' : '#22c55e');
       if (!falhou && falhasRodada) { const el = document.getElementById('atProg'); if (el) el.title = falhasRodada + ' empresa(s) pararam com erro (ex.: banco demorou a responder). Veja na Automação Total e processe de novo.'; }
       tiraProg = setTimeout(() => { const el = document.getElementById('atProg'); if (el) el.remove(); }, 10000);
