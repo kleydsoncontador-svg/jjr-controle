@@ -610,7 +610,7 @@
       + '<div style="margin-top:12px"><b>Empresas deste processo</b> <span style="color:var(--slate);font-size:12px">— desmarque a empresa que a Automação Total deve <b>pular</b> neste processo</span>'
       + '<div style="display:flex;gap:6px;margin:6px 0;flex-wrap:wrap"><input class="fi" data-bemp placeholder="🔍 filtrar empresa" style="flex:1;min-width:160px">' + b('todasE', 'Marcar todas') + b('nenhumaE', 'Desmarcar todas') + '</div>'
       + '<div data-lemp style="max-height:230px;overflow:auto;border:1px solid var(--border);border-radius:6px;padding:6px">'
-      + empresas(fechAtual()).map(e => '<label data-ie style="display:flex;gap:6px;align-items:center;padding:1px 0"><input type="checkbox" data-e value="' + E(e.eid) + '"' + ((c.fora || []).map(String).includes(String(e.eid)) ? '' : ' checked') + '> ' + E(e.eid + ' - ' + e.nome) + '</label>').join('')
+      + empresas(fechAtual()).sort((x, y) => Number(x.eid) - Number(y.eid)).map(e => '<label data-ie style="display:flex;gap:6px;align-items:center;padding:1px 0"><input type="checkbox" data-e value="' + E(e.eid) + '"' + ((c.fora || []).map(String).includes(String(e.eid)) ? '' : ' checked') + '> ' + E(e.eid + ' - ' + e.nome) + '</label>').join('')
       + '</div><div data-cemp style="font-size:12px;color:var(--slate);margin-top:4px"></div></div>'
       + '<div style="margin-top:10px">' + b('novaT', '＋ Adicionar tarefa neste processo') + '</div>'
       + '<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">' + b('salvar', '✓ Salvar', '', 'bp') + b('sobe', '↑ Subir processo') + b('desce', '↓ Descer processo') + '<span style="flex:1"></span>' + b('excluir', '🗑 Excluir processo') + '</div>');
