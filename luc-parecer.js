@@ -33,20 +33,25 @@
   // ---------- partes ----------
   function secAnual(c) {
     let lucro = 0, cred = 0, pag = 0; const L = [], socs = lucSocGet(c.eid);
-    c.ms.forEach(m => { lucro += lucTopGetMes('lpm', c.ano, c.eid, m); });
+    let abert = 0, ajus = 0, res = 0;
+    c.ms.forEach(m => { lucro += lucTopGetMes('lpm', c.ano, c.eid, m); abert += lucTopGetMes('lpm_acum', c.ano, c.eid, m); ajus += lucTopGetMes('ajustes_cred', c.ano, c.eid, m) + lucTopGetMes('ajustes_dev', c.ano, c.eid, m); res += lucTopGetMes('reservas', c.ano, c.eid, m); });
     const por = socs.map(s => {
       let cr = 0, pg = 0; const ini = r2(lucCalcSaldoAnt(c.eid, c.ano, c.ms[0], s.id));
       c.ms.forEach(m => { cr += lucCreditoParaExcel(c.eid, c.ano, m, s.id); pg += parseFloat(lucGetMesRow(c.eid, c.ano, m, s.id).baixas) || 0; });
       cr = r2(cr); pg = r2(pg); cred += cr; pag += pg; return { s, ini, cr, pg, fim: r2(ini + cr - pg) };
     }).filter(x => x.ini || x.cr || x.pg);
-    lucro = r2(lucro); cred = r2(cred); pag = r2(pag);
-    const dif = r2(lucro - cred), alerta = [];
+    lucro = r2(lucro); cred = r2(cred); pag = r2(pag); abert = r2(abert); ajus = r2(ajus); res = r2(res);
+    const disp = r2(abert + lucro + ajus + res), dif = r2(disp - cred), alerta = [];
     L.push('RESUMO DO ANO (' + periodo(c) + ')',
       lucro >= 0 ? '- A empresa teve lucro de ' + BRL(lucro) + ' no período.' : '- A empresa teve prejuízo de ' + BRL(-lucro) + ' no período.',
+      ...(abert ? ['- Lucro (ou prejuízo) que vinha de anos anteriores: ' + (abert < 0 ? '- ' : '') + BRL(Math.abs(abert)) + '.'] : []),
+      ...(ajus ? ['- Ajustes contábeis de exercícios anteriores: ' + (ajus < 0 ? '- ' : '') + BRL(Math.abs(ajus)) + '.'] : []),
+      ...(res ? ['- Reservas: ' + (res < 0 ? '- ' : '') + BRL(Math.abs(res)) + '.'] : []),
+      '- Lucro disponível para distribuir (somando tudo isso): ' + (disp < 0 ? '- ' : '') + BRL(Math.abs(disp)) + '.',
       '- Lucro que registramos como distribuído aos sócios ("creditado"): ' + BRL(cred) + '. É um valor que a empresa passa a dever ao sócio.',
       '- Valor que já saiu da conta da empresa para os sócios ("pago"): ' + BRL(pag) + '.');
-    if (dif > 0.005) L.push('- Ainda existe ' + BRL(dif) + ' de lucro que pode ser distribuído. Isso é positivo: há espaço para novas distribuições.');
-    else if (dif < -0.005) { L.push('- Foi creditado ' + BRL(-dif) + ' a mais do que o lucro apurado. Isso merece atenção: o que passa do lucro não é, automaticamente, isento de imposto.'); alerta.push('estouro'); }
+    if (dif > 0.005) L.push('- Ainda existe ' + BRL(dif) + ' de lucro disponível que pode ser distribuído. Isso é positivo: há espaço para novas distribuições.');
+    else if (dif < -0.005) { L.push('- Foi creditado ' + BRL(-dif) + ' a mais do que o lucro disponível. Isso merece atenção: o que passa do lucro não é, automaticamente, isento de imposto.'); alerta.push('estouro'); }
     else L.push('- Todo o lucro apurado já foi creditado aos sócios.');
     if (por.length) L.push('', 'Situação de cada sócio:');
     por.forEach(x => {
