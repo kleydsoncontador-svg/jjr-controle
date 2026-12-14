@@ -229,7 +229,25 @@
     }
     var corpo='<div style="font-size:12.5px;color:#555;margin:0 0 10px;padding:10px 12px;background:#f5f5f5;border-radius:4px">Valores mensais a recolher: <b>Lucro Real</b> (o que está na apuração anual) × <b>Receita Bruta</b> (apuração por estimativa). A linha <span style="background:#dcfce7;padding:0 6px">verde clara</span> é a de <b>menor valor</b> (ou zero) do mês. Marque <b>escolhi</b> na opção adotada: o saldo ao lado soma, mês a mês, só o que foi escolhido.</div>'
       +'<div style="overflow:visible"><table style="border-collapse:collapse;font-size:13px;width:100%;background:#fff;color:#111"><thead><tr><th style="'+th+'">MÊS</th><th style="'+th+';text-align:left">OPÇÃO</th><th style="'+th+'">CSLL A RECOLHER</th><th style="'+th+'">IRPJ A RECOLHER</th><th style="'+th+'">TOTAL DO MÊS</th><th style="'+th+'">ESCOLHA</th><th style="'+th+'">SALDO CSLL ACUMULADO</th><th style="'+th+'">SALDO IRPJ ACUMULADO</th><th style="'+th+'">SALDO ESCOLHIDO ACUMULADO</th></tr></thead><tbody>'+linhas+'</tbody></table></div>';
-    telaCheia('apuracaoFormMelhor','🏆','Melhor opção — Lucro Real Anual — '+M.ano,corpo,'<button class="btn bo bsm" onclick="_apMelhorMarcarMenor()">Marcar a menor em todos os meses</button><button class="btn bo bsm" onclick="_apMelhorLimpar()">Limpar escolhas</button>');
+    telaCheia('apuracaoFormMelhor','🏆','Melhor opção — Lucro Real Anual — '+M.ano,corpo,'<button class="btn bo bsm" onclick="_apMelhorMarcarMenor()">Marcar a menor em todos os meses</button><button class="btn bo bsm" onclick="_apMelhorLimpar()">Limpar escolhas</button><button class="btn bo bsm" onclick="_apMelhorCopiarTeams()" title="Copia a mensagem pronta para colar no Teams">Copiar p/ Teams</button>');
+  };
+  // Mensagem pronta para o Teams: mês do Fechamento Atual, valores das duas opções e a opção escolhida para o DARF
+  root._apMelhorCopiarTeams=function(){
+    var M=window._apMelhor; if(!M) return;
+    var fa=''; try{ fa=S.fechAtual()||''; }catch(e){}
+    var m=String(fa).match(/^(\d{4})-(\d{2})$/);
+    if(!m){ toast('Não consegui ler o mês do Fechamento Atual.','err'); return; }
+    if(Number(m[1])!==Number(M.ano)){ toast('O Fechamento Atual ('+m[2]+'/'+m[1]+') é de outro ano que esta apuração ('+M.ano+').','err'); return; }
+    var i=Number(m[2])-1, r=M.real[i], b=M.rb[i], esc=M.escolha[i]||'';
+    if(!esc){ toast('Marque "escolhi" em '+MESES[i]+' antes de copiar.','err'); return; }
+    var R=function(v){ return 'R$ '+FMT(v); };
+    var txt='Olá pessoal,\n\nSeguem dados da apuração da CSLL e do IRPJ referente a '+m[2]+'/'+m[1]+' — '+emp()+'.\n\n'
+      +'Por balanço de suspensão e redução:\nCSLL '+R(r.c)+' | IRPJ '+R(r.i)+'\n\n'
+      +'Por receita bruta (estimativa):\nCSLL '+R(b.c)+' | IRPJ '+R(b.i)+'\n\n'
+      +'Opção escolhida para emissão do DARF: '+(esc==='real'?'balanço de suspensão e redução':'receita bruta (estimativa)')+'.';
+    var ok=function(){ toast('Mensagem copiada. É só colar no Teams.','ok'); };
+    try{ navigator.clipboard.writeText(txt).then(ok,function(){ _copiarTextoFallback(txt); ok(); }); }
+    catch(e){ _copiarTextoFallback(txt); ok(); }
   };
   root.abrirMelhorOpcao=function(){
     var c=ctx(); if(!c.eid||!document.getElementById('apuracaoFormAnoConteudo')){ toast('Abra a apuração do Lucro Real primeiro','err'); return; }
