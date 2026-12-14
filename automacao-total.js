@@ -329,7 +329,7 @@
     const n = norm(item.nome), t = tipo === 'pag' && n.includes('salario') ? 'sal' : tipo;
     let v = IMP.linhas.get(t + '|' + eid + '|' + mes) || [];
     if (tipo === 'fluxo') {
-      const pag = /pagamento|despesa|depesa/.test(n), rec = /recebimento|recebivei/.test(n);
+      const pag = /pagamento|despesa|depesa/.test(n), rec = /recebimento|recebivei|aluguel recebido/.test(n); // Karater: "Recibo-Demonstrativo do Aluguel Recebido" é o fluxo de recebimentos
       if (pag && !rec) v = v.filter(r => r.saidas); else if (rec && !pag) v = v.filter(r => r.entradas);
     }
     const minhas = IMP.contas.filter(c => String(c.empresa_eid) === eid);
