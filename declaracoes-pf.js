@@ -217,7 +217,7 @@
       doc.setFontSize(10); doc.text(dataExt(P.data), 190, 57, { align: 'right' }); doc.setFont('helvetica', 'normal'); doc.text('Período: ' + periodoTxt(), 190, 62, { align: 'right' });
       const yEu = 70; doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text('Eu,', L, yEu + 5); doc.text((P.contador || '').toUpperCase() + ',', L, yEu + 12);
       doc.setFontSize(fs);
-      const partes = [['Contador Responsável do ', 0], ['Sr. ' + (pes.nome || '').toUpperCase(), 1], [', CPF ', 0], [masc(pes.cpf), 1], [(P.end ? ', domiciliado e residente ' + P.end : '') + ';', 0]];
+      const partes = [['Contador responsável pela elaboração da declaração de rendimentos do ', 0], ['Sr. ' + (pes.nome || '').toUpperCase(), 1], [', CPF ', 0], [masc(pes.cpf), 1], [(P.end ? ', domiciliado e residente ' + P.end : '') + ';', 0]];
       let x = L, y = yEu + 19;
       partes.forEach(([tx, neg]) => { doc.setFont('helvetica', neg ? 'bold' : 'normal'); tx.split(/(\s+)/).forEach(w => { if (!w) return; const lw = doc.getTextWidth(w); if (x + lw > L + W && w.trim()) { x = L; y += lh; } if (!(x === L && !w.trim())) { doc.text(w, x, y); x += lw; } }); });
       doc.setFillColor(...VE); doc.rect(L - 4, yEu, 1.2, y - yEu + 2.5, 'F');
