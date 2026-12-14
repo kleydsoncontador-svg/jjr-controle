@@ -1,7 +1,7 @@
 /* Lucros / Dividendos: barra com Excel, PDF e "Copiar p/ Teams" nas linhas de baixo do menu (pedido do dono 14/12/2026).
    Lê as tabelas que estão na tela naquele momento (o que você vê é o que sai), então vale para qualquer uma dessas linhas sem depender de cada tela. */
 (function (root) {
-  const SUBS = { lucros2025: 'Lucros / Dividendos 2025', lucrosFiscal: 'Lucros / Dividendos Fiscal', lucDesprop: 'Distribuição Desproporcional', lucProlabore: 'Pró-labore', lucTravaMensal: 'Trava Mensal', lucTrava: 'Trava Anual', lucAcumulado: 'Anual', lucInforme: 'Relatórios' };
+  const SUBS = { lucros2025: 'Lucros / Dividendos 2025', lucrosFiscal: 'Lucros / Dividendos Fiscal', lucDesprop: 'Distribuição Desproporcional', lucProlabore: 'Pró-labore', lucTravaMensal: 'Trava Mensal', lucTrava: 'Trava Anual', lucAcumulado: 'Anual' };
   const slug = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
   const ano = () => (typeof lucCurrentAno !== 'undefined' && lucCurrentAno) || '2026';
 
