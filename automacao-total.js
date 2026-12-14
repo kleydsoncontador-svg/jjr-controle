@@ -1386,14 +1386,22 @@
     // depois do extrato: comprovantes (sozinhos), fluxo e aplicações (conferindo arquivo por arquivo) — só com empresa escolhida
     const dasPastas = ids.filter(x => window.AutoImportar && AutoImportar.TIPOS[x]);
     if (dasPastas.length && eid) p.push(() => AutoImportar.rodar(dasPastas, eid, m, pedidosDe(dasPastas, eid, m)));
-    else if (dasPastas.length) toast('Fluxo, comprovantes e aplicações importam uma empresa por vez: escolha a empresa no topo.', 'err');
+    else if (dasPastas.some(x => !(x === 'fluxo' && (tem('lanc') || tem('txt'))))) toast('Fluxo, comprovantes e aplicações importam uma empresa por vez: escolha a empresa no topo.', 'err');   // o fluxo das empresas no modelo Fluxo sobe sozinho, uma a uma, antes dos lançamentos (abaixo)
     const conv = ids.map(acharLinha).filter(ehConv);
     if (conv.length) p.push(parte => converter(conv, eid, m, parte).catch(erro));
     // por último, com tudo importado: classificar e, se zerar, gerar o TXT
     if (tem('lanc') || tem('txt')) {
       // todas as empresas: só quem tem a tarefa, está sem balancete e ainda não tem o TXT do mês
       const txt = acharLinha('txt'), lista = eid ? [eid] : aplicaveis(txt, m).filter(x => semBal(x.eid, m) && (situacaoReal(txt, x.eid, m, AT.run[m] && AT.run[m].linhas.txt) || {}).st !== 'ok').map(x => String(x.eid));
-      lista.forEach(x => p.push(parte => rodarLancSilencioso(m, x, !tem('lanc'), !eid, parte)));
+      lista.forEach(x => {
+        // 14/12/2026: empresa em que o Fluxo é a base do Registro Contábil (Rufato, Fast Lube, Karater…): sobe o fluxo do mês ANTES de processar pagamentos/recebimentos
+        const fluxoJaFeito = !!eid && tem('fluxo');
+        if (tem('lanc') && !fluxoJaFeito && window.AutoImportar && AutoImportar.TIPOS.fluxo && typeof _flModelo === 'function' && _flModelo(x) && acharLinha('fluxo')) {
+          const ped = pedidosDe(['fluxo'], x, m);
+          if ((ped.fluxo || []).length) p.push(() => AutoImportar.rodar(['fluxo'], x, m, ped));
+        }
+        p.push(parte => rodarLancSilencioso(m, x, !tem('lanc'), !eid, parte));
+      });
     }
     return p;
   }
