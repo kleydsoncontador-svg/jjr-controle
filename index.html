@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-13-18">
+<meta name="app-build" content="2026-12-14-1">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -17218,6 +17218,27 @@ function _cnpjPorEid(eid){
 // usa essa pasta, só deixa de exigir concessão separada em cada tela.
 // Pedido do usuário 03/10/2026: "todo txt que é de mês específico deve vir com a data". Se o nome não traz o mês (aaaa-mm), acrescenta
 // antes do ".txt" o mês das datas dos próprios lançamentos (um mês só → _aaaa-mm; vários → _aaaa-mm_a_aaaa-mm).
+// Nome padrão de TODO TXT gerado pelo site (pedido do dono 14/12/2026): EMPRESA primeiro, depois o módulo, depois a data/período.
+// Acha a empresa pelo nome citado no próprio nome do arquivo ou, se não houver, pelo CNPJ do cabeçalho "|0000|" do TXT. Idempotente: nome que já começa pela empresa não muda.
+function _txtNomePadrao(nomeArquivo,conteudo){
+  try{
+    let nome=String(nomeArquivo||''); const temExt=/\.txt$/i.test(nome); nome=nome.replace(/\.txt$/i,'');
+    const slug=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9-]+/g,'_').replace(/^_+|_+$/g,'');
+    const sn=slug(nome), un=sn.toUpperCase(), emps=(S.emps()||[]);
+    let ach=null;
+    emps.forEach(e=>{ const sg=slug(e.nome); if(sg.length<6) return; const i=un.indexOf(sg.toUpperCase()); if(i>=0&&(!ach||sg.length>ach.sg.length)) ach={sg,i}; });
+    let novo=null;
+    if(ach){
+      if(ach.i===0) return nomeArquivo; // já começa pela empresa
+      const resto=[sn.slice(0,ach.i),sn.slice(ach.i+ach.sg.length)].map(x=>x.replace(/^_+|_+$/g,'')).filter(Boolean).join('_');
+      novo=sn.slice(ach.i,ach.i+ach.sg.length)+(resto?'_'+resto:'');
+    } else {
+      const m=String(conteudo||'').slice(0,200).match(/\|0000\|(\d{14})\|/);
+      if(m){ const e=emps.find(x=>String(x.cnpj||'').replace(/\D/g,'')===m[1]); if(e) novo=slug(e.nome)+'_'+sn; }
+    }
+    return novo?novo+(temExt?'.txt':''):nomeArquivo;
+  }catch(e){ return nomeArquivo; }
+}
 function _txtNomeComMes(nomeArquivo,linhas){
   try{
     const nome=String(nomeArquivo||'');
@@ -28202,6 +28223,7 @@ async function _respRenderPastaDownloadBox(){
 // Pedido do usuário (19/10/2026): "qualquer TXT deve ser salvo na pasta que cada usuário escolher" (Responsáveis → Pasta de downloads automáticos).
 // Este é o caminho único pra TXT novo: tenta a pasta escolhida; sem acesso, baixa pelo navegador. Devolve true se gravou na pasta.
 async function _txtSalvarNaPastaOuBaixar(nomeArquivo,conteudo){
+  nomeArquivo=_txtNomePadrao(nomeArquivo,conteudo);
   if(await _lancctbSalvarTxtNaPastaTransfRede(nomeArquivo,conteudo)) return true;
   const blob=new Blob([conteudo],{type:'text/plain;charset=utf-8'});
   const url=URL.createObjectURL(blob);
@@ -28212,12 +28234,14 @@ async function _txtSalvarNaPastaOuBaixar(nomeArquivo,conteudo){
 // Trava de tempo (24/11/2026, Adelpe: "Gerando TXT..." ficava parado): a pasta de rede (X:) pode demorar/pendurar ao pedir permissão ou
 // gravar; passados 10s o site desiste da pasta e o TXT é baixado pelo navegador, em vez de o botão ficar travado.
 async function _lancctbSalvarTxtNaPastaTransfRede(nomeArquivo,conteudo){
+  nomeArquivo=_txtNomePadrao(nomeArquivo,conteudo);
   let timer=null;
   const limite=new Promise(res=>{ timer=setTimeout(()=>{ toast('A pasta de rede não respondeu em 10s — baixando o TXT pelo navegador.','warn'); res(false); },10000); });
   try{ return await Promise.race([_lancctbSalvarTxtNaPastaTransfRedeImpl(nomeArquivo,conteudo),limite]); }
   finally{ clearTimeout(timer); }
 }
 function _lancctbBaixarTxtNavegador(nomeArquivo,conteudo){
+  nomeArquivo=_txtNomePadrao(nomeArquivo,conteudo);
   const blob=new Blob([conteudo],{type:'text/plain;charset=utf-8'}), url=URL.createObjectURL(blob), a=document.createElement('a');
   a.href=url; a.download=nomeArquivo; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),4000);
 }
@@ -62160,7 +62184,7 @@ async function gerarTxtGanhos(eid,opt){
   const conteudo=gerarTxtMisterContador(cnpjLimpo,linhas);
   const slug=(emp.nome||String(eid)).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9]/g,'_');
   const periodo=`${ano}-${dois(mesSel)}`;
-  const nomeArquivo=`Ganhos_Rendimentos_${slug}_${periodo}.txt`;
+  const nomeArquivo=_txtNomePadrao(`Ganhos_Rendimentos_${slug}_${periodo}.txt`);
   const salvouNaRede=await _lancctbSalvarTxtNaPastaTransfRede(nomeArquivo,conteudo);
   if(!salvouNaRede){
     const blob=new Blob([conteudo],{type:'text/plain;charset=utf-8'});
@@ -62853,7 +62877,7 @@ function gerarTXTParcelamentos(){
 
   if(!linhas.length){ toast('Nenhum lançamento de Apropriação de Juros a Transcorrer encontrado para o período selecionado.','warn'); return; }
 
-  const nomeArquivo=`Parcelamentos_${nomeEmp}_${iniStr}_a_${fimStr}.txt`.replace(/[\\/:*?"<>|]/g,'').replace(/\s+/g,'_');
+  const nomeArquivo=_txtNomePadrao(`Parcelamentos_${nomeEmp}_${iniStr}_a_${fimStr}.txt`.replace(/[\\/:*?"<>|]/g,'').replace(/\s+/g,'_'));
   baixarTxtMisterContador(_cnpjPorEid(eid),linhas,nomeArquivo);
   closeModal('mPeriodoTxtParc');
   toast('TXT gerado com sucesso','ok');
@@ -62890,7 +62914,7 @@ async function gerarTxtParcelamentosAuto(eid,mesIso){
   const tm=(ano-1)*12+mes, linhas=_parcLinhasPeriodo(parcs,tm,tm);
   if(!linhas.length){ _jurosAvancarFinalizado('parcelamentos',eid,mesIso); return {ok:true,nada:true,msg:'Nenhum juros de parcelamento a lançar em '+String(mes).padStart(2,'0')+'/'+ano}; }
   const emp=S.emps().find(e=>String(e.eid)===String(eid)), nomeEmp=emp?emp.nome:eid;
-  const nomeArquivo=`Parcelamentos_${nomeEmp}_${mesIso}_a_${mesIso}.txt`.replace(/[\\/:*?"<>|]/g,'').replace(/\s+/g,'_');
+  const nomeArquivo=_txtNomePadrao(`Parcelamentos_${nomeEmp}_${mesIso}_a_${mesIso}.txt`.replace(/[\\/:*?"<>|]/g,'').replace(/\s+/g,'_'));
   const rede=await baixarTxtMisterContador(_cnpjPorEid(eid),linhas,nomeArquivo);
   _jurosAvancarFinalizado('parcelamentos',eid,mesIso);
   return {ok:true,msg:`TXT de parcelamentos gerado: ${linhas.length} lançamento(s) — ${nomeArquivo}${rede?' (pasta de rede)':' (baixado pelo navegador)'}`};
@@ -65571,7 +65595,7 @@ function gerarTXTEmprestimos(){
 
   if(!linhas.length){ toast('Nenhum lançamento de juros encontrado para o período selecionado.','warn'); return; }
 
-  const nomeArquivo=`Emprestimos_${nomeEmp}_${iniStr}_a_${fimStr}.txt`.replace(/[\\/:*?"<>|]/g,'').replace(/\s+/g,'_');
+  const nomeArquivo=_txtNomePadrao(`Emprestimos_${nomeEmp}_${iniStr}_a_${fimStr}.txt`.replace(/[\\/:*?"<>|]/g,'').replace(/\s+/g,'_'));
   baixarTxtMisterContador(_cnpjPorEid(eid),linhas,nomeArquivo);
   closeModal('mPeriodoTxtEmp');
   toast('TXT gerado com sucesso','ok');
@@ -65618,7 +65642,7 @@ async function gerarTxtEmprestimosAuto(eid,mesIso){
   const tm=(ano-1)*12+mes, linhas=_empLinhasPeriodo(emps,tm,tm);
   if(!linhas.length){ _jurosAvancarFinalizado('emprestimos',eid,mesIso); return {ok:true,nada:true,msg:'Nenhum juros de empréstimo a lançar em '+String(mes).padStart(2,'0')+'/'+ano}; }
   const empresa=S.emps().find(e=>String(e.eid)===String(eid)), nomeEmp=empresa?empresa.nome:eid;
-  const nomeArquivo=`Emprestimos_${nomeEmp}_${mesIso}_a_${mesIso}.txt`.replace(/[\\/:*?"<>|]/g,'').replace(/\s+/g,'_');
+  const nomeArquivo=_txtNomePadrao(`Emprestimos_${nomeEmp}_${mesIso}_a_${mesIso}.txt`.replace(/[\\/:*?"<>|]/g,'').replace(/\s+/g,'_'));
   const rede=await baixarTxtMisterContador(_cnpjPorEid(eid),linhas,nomeArquivo);
   _jurosAvancarFinalizado('emprestimos',eid,mesIso);
   return {ok:true,msg:`TXT de empréstimos gerado: ${linhas.length} lançamento(s) — ${nomeArquivo}${rede?' (pasta de rede)':' (baixado pelo navegador)'}`};
