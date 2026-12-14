@@ -48,12 +48,12 @@
     catch (e) { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); toast('Texto copiado. É só colar no Teams (Ctrl+V).', 'ok'); } catch (e2) { toast('Não consegui copiar.', 'err'); } ta.remove(); }
   }
   function atualizar(sub) {
-    const el = document.getElementById('lucContent'); if (!el || !el.parentNode) return;
+    const ref = document.getElementById('lucBtnNaoFinalizadas'); if (!ref || !ref.parentNode) return; // barra de cima, junto de PDF / Gerar Excel
     let bar = document.getElementById('lucExpBar');
     if (!SUBS[sub]) { if (bar) bar.style.display = 'none'; return; }
-    if (!bar) { bar = document.createElement('div'); bar.id = 'lucExpBar'; bar.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;margin:0 0 10px'; el.parentNode.insertBefore(bar, el); }
+    if (!bar) { bar = document.createElement('div'); bar.id = 'lucExpBar'; bar.style.cssText = 'display:flex;gap:6px;align-items:center;margin-left:8px;padding-left:8px;border-left:1px solid var(--border)'; ref.parentNode.appendChild(bar); }
     bar.style.display = 'flex'; bar.dataset.sub = sub;
-    bar.innerHTML = '<button class="action-btn action-btn-excel" data-a="x" title="Excel do que está na tela">📊 Excel</button><button class="action-btn action-btn-pdf" data-a="p" title="PDF do que está na tela">📄 PDF</button><button class="btn bo bsm" data-a="t" title="Copia um texto pronto para colar no Teams">💬 Copiar p/ Teams</button>';
+    bar.innerHTML = '<button class="action-btn action-btn-excel" data-a="x" title="Excel só desta tela">📊 Excel desta tela</button><button class="action-btn action-btn-pdf" data-a="p" title="PDF só desta tela">📄 PDF desta tela</button><button class="btn bo bsm" data-a="t" title="Copia um texto pronto para colar no Teams">💬 Copiar p/ Teams</button>';
     bar.onclick = ev => { const a = ev.target.closest('button'); if (!a) return; const s = bar.dataset.sub; if (a.dataset.a === 'x') excel(s); else if (a.dataset.a === 'p') pdf(s); else teams(s); };
   }
   root.LucExport = { atualizar, excel, pdf, teams };
