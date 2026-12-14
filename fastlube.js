@@ -22,7 +22,7 @@
     '89': { nome: 'Adelpe', nomes: { '6': 'Itaú' }, port: [[/ITAU/, 6]], semFluxo: [], desde: '2026-10-01', corrigeSentido: false },
     // Karater (15): modelo da Fast Lube SÓ no Bradesco (conta 84), a partir de 01/11/2026 (pedido 14/12/2026). O Fluxo são 2 PDFs por mês: "Fluxo de Caixa - Pagamentos" (sem coluna de banco: só existe o Bradesco, por isso portador vazio também vai pra conta 84)
     // e "Recibo-Demonstrativo do Aluguel Recebido" (coluna Banco = Bradesco). Até outubro nada é tocado. A XP (investimento) não entra no modelo.
-    '15': { nome: 'Karater', nomes: { '84': 'Bradesco' }, port: [[/BRADESCO|^$/, 84]], semFluxo: [], desde: '2026-11-01', corrigeSentido: false }
+    '15': { nome: 'Karater', nomes: { '84': 'Bradesco' }, port: [[/BRADESCO|^$/, 84]], semFluxo: [], desde: '2026-11-01', corrigeSentido: false, pareiaEntradas: true }
   };
   // data a partir da qual a conta entra no modelo (antes disso o extrato segue o normal)
   root._flDesdeRef = eid => (({ '4': '2026-10-01', '156': '2026-11-01', '165': '2026-10-01', '166': '2026-10-01', '34': '2026-11-01', '89': '2026-10-01', '15': '2026-11-01' })[String(eid)]) || '';
@@ -1049,11 +1049,19 @@
     const usado = new Set(), dd = (a, b) => Math.abs((new Date(a + 'T12:00:00') - new Date(b + 'T12:00:00')) / 864e5);
     const livres = f => fl.filter(x => !usado.has(x.id) && cents(x.valor_entrada) === f.c);
     for (const lim of [0, 3]) itens.forEach(it => { if (out.has(it.id)) return; const m = livres(it).filter(x => dd(x.data_pagamento, it.data) <= lim).sort((a, b) => dd(a.data_pagamento, it.data) - dd(b.data_pagamento, it.data))[0]; if (m) { usado.add(m.id); out.add(it.id); out.pares.set(it.id, { fid: m.id, fdata: m.data_pagamento }); } });
+    // soma: o banco recebeu de uma vez o total de 2 ou mais linhas do Fluxo do mesmo dia (ex.: Karater, OXXO Câmbio + Martinelli = 46.768,30). Só cobre a entrada; não muda data.
+    for (const lim of [0, 1, 2, 3]) itens.forEach(it => {
+      if (out.has(it.id)) return;
+      const cand = fl.filter(x => !usado.has(x.id) && dd(x.data_pagamento, it.data) <= lim && cents(x.valor_entrada) < it.c);
+      if (cand.length < 2 || cand.length > 40) return;
+      const sel = exatoSubset(cand.map(x => ({ c: cents(x.valor_entrada) })), it.c);
+      if (sel && sel.length > 1) { sel.forEach(k => usado.add(cand[k].id)); out.add(it.id); }
+    });
     return out;
   }
   // tira (ignora — nada é apagado) as entradas "Extrato · recebimento" ainda pendentes que o Fluxo já cobre
   root._flTirarDuplicadasEntrada = async function () {
-    if (!ativo()) return 0; const conta = contaAtual();
+    if (!ativo() || !(cfg().pareiaEntradas || cfg().fluxoLancamento)) return 0; const conta = contaAtual();
     const ex = (await todosPorId(() => _supaClient.from('lancamentos_extrato').select('id,data_pagamento,valor_entrada,historico_bancario').eq('empresa_eid', EID()).eq('conta_bancaria_id', conta).eq('fonte', 'extrato_receb').eq('status_conciliacao', 'pendente').gt('valor_entrada', 0))).data || [];
     const dup = await pareiaEntradasComFluxo(conta, ex.map(x => ({ id: x.id, data: x.data_pagamento, c: cents(x.valor_entrada) })));
     ex.forEach(x => { if (/LIQUIDACAO DE COBRANCA/i.test(String(x.historico_bancario || '')) && dup.diasFluxo.has(x.data_pagamento)) dup.add(x.id); });
@@ -1151,6 +1159,7 @@
     }
     toast(comPagamentos ? 'Trazidos do extrato: ' + nSai + ' pagamento(s) que o Fluxo não cobre. Linhas já trazidas antes não duplicam.' : 'Trazidos do extrato: ' + nEnt + ' recebimento(s). Linhas já trazidas antes não duplicam.', 'ok');
     registrarRel(comPagamentos, conta, p, comPagamentos ? nSai : nEnt, relatorio, novas.reduce((a, x) => a + Number(x.r.valor_entrada || 0) + Number(x.r.valor_saida || 0), 0));
+    if (comRecebimentos && (cfg().pareiaEntradas || cfg().fluxoLancamento)) { try { await root._flTirarDuplicadasEntrada(); } catch (e) { console.warn('duplicadas de entrada:', e); } }
     renderLancctbRegistroContabil();
   };
   // ───────── relatórios guardados ─────────
