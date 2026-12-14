@@ -115,7 +115,7 @@
     doc.text('Contador', 105, 258, { align: 'center' }); doc.setFont('helvetica', 'normal'); doc.text((DC.crc || '').replace(/^CRC:\s*/, 'CRC:'), 105, 263, { align: 'center' });
     doc.setFillColor(...PE); doc.rect(0, 276, 210, 21, 'F'); doc.setFillColor(...LJ); doc.rect(198, 276, 12, 21, 'F');
     doc.setFontSize(7); doc.setTextColor(60, 60, 60);
-    doc.text(['Rua das Clemates, 106 – Vila Lúcia,', 'CEP: 03144-070,', 'São Paulo – SP.'], 80, 283, { align: 'right' });
+    doc.text(['Rua das Clemates, 106 – Vila Lúcia,', 'CEP: 03144-070,', 'São Paulo - SP.'], 80, 283, { align: 'right' });
     doc.setDrawColor(60, 60, 60); doc.setLineWidth(0.2); doc.line(83, 280, 83, 293); doc.text(['(11) 3085-4990 | (11) 3085-5417', 'contato@jjrcontabil.com.br', 'jjrcontabil.com.br'], 86, 283);
     doc.line(130, 280, 130, 293); doc.setFont('helvetica', 'bold'); doc.text(DC.contador || '', 133, 283); doc.setFont('helvetica', 'normal'); doc.text(DC.crc || '', 133, 289);
     const slug = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
