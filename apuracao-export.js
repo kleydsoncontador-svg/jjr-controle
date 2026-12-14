@@ -233,7 +233,7 @@
   };
   // Mensagem pronta para o Teams: mês do Fechamento Atual, valores das duas opções e a opção escolhida para o DARF
   root._apMelhorCopiarTeams=function(){
-    var M=window._apMelhor; if(!M) return;
+    var M=null; try{ M=melhorDados(); }catch(e){} if(!M||!M.eid) M=window._apMelhor; if(!M) return;
     var fa=''; try{ fa=S.fechAtual()||''; }catch(e){}
     var m=String(fa).match(/^(\d{4})-(\d{2})$/);
     if(!m){ toast('Não consegui ler o mês do Fechamento Atual.','err'); return; }
