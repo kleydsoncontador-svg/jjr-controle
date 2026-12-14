@@ -718,14 +718,14 @@
     // passada C: dia próximo (±3): valor igual, depois soma de linhas de UM mesmo dia
     let outroDia = 0;
     root.__flEtapa = 'procurando pagamentos de dias vizinhos'; await new Promise(r => setTimeout(r, 0));
-    dias.forEach(d => extDia[d].filter(l => !l.explicada && casavel(l)).forEach(l => { for (const dd of [-1, 1, -2, 2, -3, 3]) { const f = livres(sh(d, dd)).find(x => x.c === l.c); if (f) { f.usado = true; l.explicada = true; l.via = 'dia ' + (dd > 0 ? '+' : '') + dd; if (Math.abs(dd) === 1) { l.fx = f; l.fxDia = sh(d, dd); } outroDia++; return; } } }));
+    dias.forEach(d => extDia[d].filter(l => !l.explicada && casavel(l)).forEach(l => { for (const dd of [-1, 1, -2, 2, -3, 3]) { const f = livres(sh(d, dd)).find(x => x.c === l.c); if (f) { f.usado = true; l.explicada = true; l.via = 'dia ' + (dd > 0 ? '+' : '') + dd; if (Math.abs(dd) <= 3) { l.fx = f; l.fxDia = sh(d, dd); } outroDia++; return; } } }));   // até 3 dias (Karater 14/12/2026: fluxo no sábado 07, banco pagou na segunda 09)
     dias.forEach(d => extDia[d].filter(l => !l.explicada && casavel(l)).forEach(l => { for (const dd of [-1, 1, -2, 2, -3, 3]) { const it = livres(sh(d, dd)); if (!it.length) continue; const sel = exatoSubset(it, l.c); if (sel) { sel.forEach(k => { it[k].usado = true; }); l.explicada = true; l.via = 'soma dia ' + dd; outroDia++; return; } } }));
     // passada D (pedido do usuário 17/11/2026, Fast Lube BB 22/09: GNRE de R$ 13,42 — o banco pagou no dia 22 e o Fluxo lançou no dia 23, e o botão trouxe a linha do extrato no dia 22, ficando repetida):
-    // quando o MESMO valor exato está no Fluxo 1 dia antes/depois e aquele outro dia NÃO precisa dele (a linha ficou sem par lá), a data da linha do Fluxo passa para o dia do banco — em vez de trazer uma linha repetida.
+    // quando o MESMO valor exato está no Fluxo 1 a 3 dias antes/depois (fim de semana/feriado) e aquele outro dia NÃO precisa dele (a linha ficou sem par lá), a data da linha do Fluxo passa para o dia do banco — em vez de trazer uma linha repetida.
     // Só linha do Fluxo ainda NÃO classificada, só em dia que está entre os escolhidos e não conciliado; fica registrado em 📅 Datas alteradas. Se não puder mexer, cai no comportamento de antes (traz do extrato).
     const movidas = [];
     for (const d of dias) for (const l of extDia[d]) {
-      if (!l.fx || !l.explicada || !/^dia [+-]1$/.test(l.via || '')) continue;
+      if (!l.fx || !l.explicada || !/^dia [+-][1-3]$/.test(l.via || '')) continue;
       const f = l.fx, d0 = l.fxDia;
       if (f.cls || diasFechados.has(d0) || (diasSel && !diasSel.has(d0)) || (p.de && d0 < p.de) || (p.ate && d0 > p.ate) || (DESDE_ALT() && (d0 < DESDE_ALT() || d < DESDE_ALT()))) continue;
       if (!simular) { const u = await _supaClient.from('lancamentos_extrato').update({ data_pagamento: d }).eq('id', f.id).eq('fonte', 'fluxo').eq('status_conciliacao', 'pendente').select('id'); if (u.error || !(u.data || []).length) continue; }
