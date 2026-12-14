@@ -9,6 +9,7 @@
   const fmt = v => (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const dig = s => String(s || '').replace(/\D/g, '');
   const mascCnpjCpf = s => { const d = dig(s); return d.length === 14 ? d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5') : d.length === 11 ? d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4') : String(s || ''); };
+  const DC = { modo: 'informe', nome: '', cpf: '', end: '', cidade: 'São Paulo', data: '', v1: 0, v2: 0, texto: '', contador: 'João Theizi Mimura Junior', crc: 'CRC: 1SP177.672/O-6', manual: false };
   const ST = { eid: '', sid: '', de: '', ate: '', v: {}, nat: 'PRÓ-LABORE', resp: '', dataResp: '', inf: '' };
   let pedido = 0, brasaoImg;
 
@@ -34,6 +35,91 @@
     ST.v = { q3_1: r2(bruto), q3_2: r2(inss), q3_3: 0, q3_4: 0, q3_5: r2(irrf), q4_5: simples ? 0 : r2(luc), q4_6: simples ? r2(luc) : 0, q4_9: 0, q5_1: 0, q5_2: 0, q5_3: 0 };
   }
 
+  // valor por extenso em reais (ex.: "um milhão e duzentos reais e dez centavos")
+  function extenso(v) {
+    const U = ['zero', 'um', 'dois', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove', 'dez', 'onze', 'doze', 'treze', 'quatorze', 'quinze', 'dezesseis', 'dezessete', 'dezoito', 'dezenove'], D = ['', '', 'vinte', 'trinta', 'quarenta', 'cinquenta', 'sessenta', 'setenta', 'oitenta', 'noventa'], C = ['', 'cento', 'duzentos', 'trezentos', 'quatrocentos', 'quinhentos', 'seiscentos', 'setecentos', 'oitocentos', 'novecentos'];
+    const ate999 = n => { if (n === 100) return 'cem'; const c = Math.floor(n / 100), r = n % 100, p = []; if (c) p.push(C[c]); if (r) p.push(r < 20 ? U[r] : D[Math.floor(r / 10)] + (r % 10 ? ' e ' + U[r % 10] : '')); return p.join(' e '); };
+    const inteiro = n => {
+      if (n === 0) return 'zero';
+      const gr = [[1e9, 'bilhão', 'bilhões'], [1e6, 'milhão', 'milhões'], [1e3, 'mil', 'mil']], p = []; let lv = 0;
+      gr.forEach(([b, s, pl]) => { const q = Math.floor(n / b); n %= b; if (q) { lv = q; p.push(b === 1e3 && q === 1 ? 'mil' : ate999(q) + ' ' + (q === 1 ? s : pl)); } });
+      if (n) { lv = n; p.push(ate999(n)); }
+      return p.reduce((a, x, i) => i === 0 ? x : a + (i === p.length - 1 && (lv < 100 || lv % 100 === 0) ? ' e ' : ', ') + x, '');
+    };
+    v = Math.round(Math.abs(Number(v) || 0) * 100); const r = Math.floor(v / 100), c = v % 100, p = [];
+    if (r) p.push(inteiro(r) + (r === 1 ? ' real' : (r % 1e6 === 0 ? ' de reais' : ' reais')));
+    if (c) p.push(inteiro(c) + (c === 1 ? ' centavo' : ' centavos'));
+    return p.length ? p.join(' e ') : 'zero real';
+  }
+  const rs = v => 'R$ ' + fmt(v);
+  const DATA_EXT = d => { const [a, m, dd] = (d || '').split('-'); return a ? 'São Paulo, ' + (+dd) + ' de ' + MN[+m - 1].toLowerCase() + ' de ' + a : ''; };
+  function montarTexto() {
+    const emp = S.emps().find(x => String(x.eid) === String(ST.eid)) || {}, nome = (emp.nome || 'a sociedade empresarial').toUpperCase(), p = [];
+    if (DC.v1) p.push('constam como pagos dividendos na quantia de ' + rs(DC.v1) + ' (' + extenso(DC.v1) + '), conforme lucro apurado na sociedade empresarial ' + nome + '.');
+    if (DC.v2) p.push((DC.v1 ? 'Constam como pagos, também, dividendos' : 'constam como pagos dividendos') + ' na quantia de ' + rs(DC.v2) + ' (' + extenso(DC.v2) + '), conforme ações recebidas na sociedade empresarial ' + nome + '.');
+    DC.texto = 'sob penas da lei, que ' + (p.join(' ') || 'constam como pagos dividendos na quantia de R$ 0,00.');
+  }
+  async function renderDecl(el, ano) {
+    const lista = emps(), socios = ST.eid ? lucSocGet(ST.eid) : [], soc = socios.find(s => s.id === ST.sid) || {};
+    if (!DC.data) DC.data = new Date().toISOString().slice(0, 10);
+    if (!DC.manual) { DC.nome = soc.nome || ''; DC.cpf = mascCnpjCpf(soc.doc); DC.manual = true; await calcular(ano); DC.v1 = (ST.v.q4_5 || 0) + (ST.v.q4_6 || 0); montarTexto(); }
+    const inp = (id, rot, val, w, tp) => '<label style="font-size:12px">' + rot + '<br><input id="' + id + '" ' + (tp ? 'type="' + tp + '" ' : '') + 'value="' + esc(val) + '" style="width:' + w + ';padding:3px 6px"></label>';
+    el.innerHTML = '<div style="color:var(--ink);max-width:980px">' + abas()
+      + '<div style="font-size:12px;color:var(--slate);margin:6px 0 10px">Declaração do contador (timbre da JJR) de dividendos pagos a um sócio. Escolha a empresa, o sócio e o período; o valor sai dos lucros creditados e o texto pode ser editado.</div>'
+      + '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:end">'
+      + '<label style="font-size:12px">Empresa (sociedade)<br><select id="dcEmp" style="min-width:300px;padding:4px">' + lista.map(e => '<option value="' + esc(e.eid) + '"' + (String(e.eid) === String(ST.eid) ? ' selected' : '') + '>' + esc(e.eid + ' - ' + e.nome) + '</option>').join('') + '</select></label>'
+      + '<label style="font-size:12px">Sócio<br><select id="dcSoc" style="min-width:240px;padding:4px">' + socios.map(s => '<option value="' + esc(s.id) + '"' + (s.id === ST.sid ? ' selected' : '') + '>' + esc(s.nome) + '</option>').join('') + '</select></label>'
+      + '<label style="font-size:12px">De<br><input id="dcDe" type="month" value="' + ST.de + '" style="padding:3px"></label><label style="font-size:12px">Até<br><input id="dcAte" type="month" value="' + ST.ate + '" style="padding:3px"></label>'
+      + '<button class="btn bo bsm" id="dcRecalc">Puxar de novo do site</button></div>'
+      + '<div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px">' + inp('dcNome', 'Nome do declarante (Sr.)', DC.nome, '300px') + inp('dcCpf', 'CPF', DC.cpf, '150px') + inp('dcEnd', 'Endereço (domicílio e residência)', DC.end, '420px') + '</div>'
+      + '<div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px">' + inp('dcV1', 'Dividendos conforme lucro apurado (R$)', fmt(DC.v1), '170px') + inp('dcV2', 'Dividendos conforme ações recebidas (R$, se houver)', fmt(DC.v2), '200px') + inp('dcData', 'Data', DC.data, '150px', 'date') + inp('dcCid', 'Cidade', DC.cidade, '130px') + '<button class="btn bo bsm" id="dcMontar" style="align-self:end">Refazer o texto</button></div>'
+      + '<label style="font-size:12px;display:block;margin-top:10px">Texto após "DECLARO," (pode editar)<br><textarea id="dcTexto" rows="5" style="width:100%;padding:4px;font-size:12px">' + esc(DC.texto) + '</textarea></label>'
+      + '<div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px;align-items:end">' + inp('dcCont', 'Contador responsável', DC.contador, '260px') + inp('dcCrc', 'CRC', DC.crc, '200px') + '<button class="btn bp" id="dcPdf">Gerar PDF</button></div></div>';
+    const q = id => el.querySelector('#' + id), ler = () => { DC.nome = q('dcNome').value; DC.cpf = q('dcCpf').value; DC.end = q('dcEnd').value; DC.v1 = num(q('dcV1').value); DC.v2 = num(q('dcV2').value); DC.data = q('dcData').value; DC.cidade = q('dcCid').value; DC.texto = q('dcTexto').value; DC.contador = q('dcCont').value; DC.crc = q('dcCrc').value; };
+    q('dcEmp').onchange = () => { ST.eid = q('dcEmp').value; ST.sid = ''; ST.v = {}; DC.manual = false; render(el); };
+    q('dcSoc').onchange = () => { ST.sid = q('dcSoc').value; ST.v = {}; DC.manual = false; render(el); };
+    q('dcDe').onchange = () => { ST.de = q('dcDe').value; ST.v = {}; DC.manual = false; render(el); };
+    q('dcAte').onchange = () => { ST.ate = q('dcAte').value; ST.v = {}; DC.manual = false; render(el); };
+    q('dcRecalc').onclick = () => { ST.v = {}; DC.manual = false; render(el); };
+    q('dcMontar').onclick = () => { ler(); montarTexto(); render(el); };
+    q('dcPdf').onclick = () => { ler(); pdfDecl().catch(e => toast('Não consegui gerar o PDF: ' + (e && e.message || e), 'err')); };
+  }
+  function abas() { return '<div style="display:flex;gap:8px;margin-bottom:10px"><button class="btn ' + (DC.modo === 'informe' ? 'bp' : 'bo') + '" id="rlInf">Informe de Rendimentos</button><button class="btn ' + (DC.modo === 'decl' ? 'bp' : 'bo') + '" id="rlDec">Declaração de Rendimentos</button></div>'; }
+  let timbreImg;
+  async function timbre() { if (timbreImg !== undefined) return timbreImg; try { const r = await fetch('jjr-timbre.png?v=1'); if (!r.ok) throw 0; const b = await r.blob(); timbreImg = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(null); fr.readAsDataURL(b); }); } catch (e) { timbreImg = null; } return timbreImg; }
+  async function pdfDecl() {
+    if (!window.jspdf) { toast('PDF indisponível.', 'err'); return; }
+    const doc = new jspdf.jsPDF({ unit: 'mm', format: 'a4' }), img = await timbre(), AZ = [22, 33, 62], LJ = [249, 160, 27], PE = [253, 226, 188], L = 22, W = 166;
+    // timbre da JJR no topo, nítido (imagem ampliada 4x)
+    if (img) { try { doc.addImage(img, 'PNG', 20, 8, 46, 18.4, undefined, 'NONE'); } catch (e) { /* segue sem */ } }
+    // faixa azul com a caixa branca do título
+    doc.setFillColor(...AZ); doc.roundedRect(-10, 30, 150, 22, 4, 4, 'F');
+    doc.setFillColor(255, 255, 255); doc.roundedRect(28, 35, 100, 12, 2, 2, 'F');
+    doc.setTextColor(20, 20, 20); doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text('DECLARAÇÃO DE RENDIMENTOS', 78, 43, { align: 'center' });
+    doc.setFontSize(10); doc.text(DATA_EXT(DC.data).replace(/^São Paulo/, DC.cidade || 'São Paulo'), 190, 62, { align: 'right' });
+    // bloco "Eu," com barra laranja
+    doc.setFillColor(...LJ); doc.rect(L - 4, 74, 1.2, 40, 'F');
+    doc.setFontSize(11); doc.text('Eu,', L, 79); doc.text((DC.contador || '').toUpperCase() + ',', L, 87);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5);
+    const partes = [['Contador Responsável do ', 0], ['Sr. ' + (DC.nome || '').toUpperCase(), 1], [', CPF ', 0], [DC.cpf || '', 1], [(DC.end ? ', domiciliado e residente ' + DC.end : '') + ';', 0]];
+    let x = L, y = 94; const lh = 5.4;
+    partes.forEach(([tx, neg]) => { doc.setFont('helvetica', neg ? 'bold' : 'normal'); tx.split(/(\s+)/).forEach(w => { if (!w) return; const lw = doc.getTextWidth(w); if (x + lw > L + W && w.trim()) { x = L; y += lh; } if (!(x === L && !w.trim())) { doc.text(w, x, y); x += lw; } }); });
+    // "DECLARO," e texto justificado
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text('DECLARO,', L - 4, 132); doc.setDrawColor(...LJ); doc.setLineWidth(0.3); doc.line(L - 4, 134, L + W + 4, 134);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.text(doc.splitTextToSize(DC.texto || '', W), L - 4, 141, { align: 'justify', maxWidth: W + 8, lineHeightFactor: 1.5 });
+    // assinatura (o contador assina digitalmente depois) e rodapé
+    doc.setDrawColor(...LJ); doc.line(65, 247, 145, 247); doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.text(DC.contador || '', 105, 253, { align: 'center' });
+    doc.text('Contador', 105, 258, { align: 'center' }); doc.setFont('helvetica', 'normal'); doc.text((DC.crc || '').replace(/^CRC:\s*/, 'CRC:'), 105, 263, { align: 'center' });
+    doc.setFillColor(...PE); doc.rect(0, 276, 210, 21, 'F'); doc.setFillColor(...LJ); doc.rect(198, 276, 12, 21, 'F');
+    doc.setFontSize(7); doc.setTextColor(60, 60, 60);
+    doc.text(['Rua das Clemates, 106 – Vila Lúcia,', 'CEP: 03144-070,', 'São Paulo – SP.'], 80, 283, { align: 'right' });
+    doc.setDrawColor(60, 60, 60); doc.setLineWidth(0.2); doc.line(83, 280, 83, 293); doc.text(['(11) 3085-4990 | (11) 3085-5417', 'contato@jjrcontabil.com.br', 'jjrcontabil.com.br'], 86, 283);
+    doc.line(130, 280, 130, 293); doc.setFont('helvetica', 'bold'); doc.text(DC.contador || '', 133, 283); doc.setFont('helvetica', 'normal'); doc.text(DC.crc || '', 133, 289);
+    const slug = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    const emp = S.emps().find(x => String(x.eid) === String(ST.eid)) || {};
+    doc.save(slug(emp.nome) + '_Declaracao_de_Rendimentos_' + slug(DC.nome) + '_' + (DC.data || '').slice(0, 4) + '.pdf');
+    toast('Declaração gerada. Confira os dados antes de assinar.', 'ok');
+  }
   async function render(el) {
     const ano = (typeof lucCurrentAno !== 'undefined' && lucCurrentAno) || '2026', n = ++pedido;
     const lista = emps();
@@ -42,6 +128,7 @@
     if (!ST.sid || !socios.some(s => s.id === ST.sid)) { ST.sid = (socios[0] || {}).id || ''; ST.v = {}; }
     if (!ST.de || ST.de.slice(0, 4) !== ano) { ST.de = ano + '-01'; ST.ate = ''; ST.v = {}; }
     if (!ST.ate || ST.ate.slice(0, 4) !== ano) { const f = String((typeof S.fechAtual === 'function' && S.fechAtual()) || ''); ST.ate = f.slice(0, 4) === ano ? f : ano + '-12'; ST.v = {}; }
+    if (DC.modo === 'decl') { const eb = el; await renderDecl(el, ano); const a = eb.querySelector('#rlInf'), b2 = eb.querySelector('#rlDec'); if (a) a.onclick = () => { DC.modo = 'informe'; render(el); }; if (b2) b2.onclick = () => { DC.modo = 'decl'; render(el); }; return; }
     if (!Object.keys(ST.v).length && ST.eid && ST.sid) { el.innerHTML = '<div style="color:var(--slate);font-size:13px">Calculando…</div>'; await calcular(ano); if (n !== pedido) return; }
     const emp = S.emps().find(x => String(x.eid) === String(ST.eid)) || {}, soc = socios.find(s => s.id === ST.sid) || {};
     const campo = (k, rot, ro) => '<tr><td style="padding:4px 8px;font-size:12px">' + rot + '</td><td style="padding:4px 8px;width:150px"><input data-k="' + k + '" value="' + fmt(ST.v[k]) + '" style="width:100%;text-align:right;font-size:12px;padding:3px 6px"' + (ro ? ' disabled' : '') + '></td></tr>';
@@ -49,7 +136,7 @@
     const aviso = '<div style="font-size:12px;color:var(--slate);border:1px solid var(--border);border-left:3px solid #d97706;border-radius:6px;padding:8px 10px;margin:10px 0">'
       + '<b>Confira antes de entregar.</b> Os valores vêm do pró-labore (bruto, INSS e IRRF) e dos lucros creditados ao sócio nos meses do período. Empresa do Simples Nacional leva o lucro no item 6 do quadro 4; as demais, no item 5. '
       + 'Desde 01/01/2026 (Lei 15.270/2025) pode haver retenção de IR sobre lucros e dividendos acima de R$ 50.000,00 por mês, de uma mesma empresa para a mesma pessoa; o lucro de resultado até 2025, aprovado até 31/12/2025, segue isento. Se houve retenção, informe no campo "Informações complementares".</div>';
-    el.innerHTML = '<div style="color:var(--ink);max-width:980px">'
+    el.innerHTML = '<div style="color:var(--ink);max-width:980px">' + abas()
       + '<div style="font-weight:700;font-size:14px;color:var(--teal);margin-bottom:4px">Informe de Rendimentos / ' + ano + '</div>'
       + '<div style="font-size:12px;color:var(--slate);margin-bottom:10px">Comprovante de Rendimentos Pagos e de Imposto sobre a Renda Retido na Fonte (modelo da Receita, IN RFB nº 2.060/2021) de um sócio, do período que você escolher.</div>'
       + '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:end">'
@@ -67,6 +154,7 @@
       + '<div style="display:flex;gap:10px;margin-top:10px;align-items:end"><label style="font-size:12px">8. Responsável pelas informações (nome)<br><input id="infResp" value="' + esc(ST.resp) + '" style="width:320px;padding:3px 6px"></label><label style="font-size:12px">Data<br><input id="infDataResp" type="date" value="' + esc(ST.dataResp || new Date().toISOString().slice(0, 10)) + '" style="padding:3px"></label></div>'
       + '<div style="font-size:11.5px;color:var(--slate);margin-top:8px">Beneficiário: ' + esc(soc.nome || '') + ' · CPF ' + esc(mascCnpjCpf(soc.doc)) + ' · Fonte pagadora: ' + esc(emp.nome || '') + ' · CNPJ ' + esc(mascCnpjCpf(emp.cnpj)) + '</div></div>';
     const q = id => el.querySelector('#' + id);
+    q('rlInf').onclick = () => { DC.modo = 'informe'; render(el); }; q('rlDec').onclick = () => { DC.modo = 'decl'; DC.manual = false; render(el); };
     q('infEmp').onchange = () => { ST.eid = q('infEmp').value; ST.sid = ''; ST.v = {}; render(el); };
     q('infSoc').onchange = () => { ST.sid = q('infSoc').value; ST.v = {}; render(el); };
     q('infDe').onchange = () => { ST.de = q('infDe').value; ST.v = {}; render(el); };
