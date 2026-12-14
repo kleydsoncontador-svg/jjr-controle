@@ -155,7 +155,7 @@
   const imgs = {};
   async function img(nome) {
     if (imgs[nome] !== undefined) return imgs[nome];
-    try { const r = await fetch(nome + '?v=2'); if (!r.ok) throw 0; const b = await r.blob(); imgs[nome] = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(null); fr.readAsDataURL(b); }); } catch (e) { imgs[nome] = null; }
+    try { const r = await fetch(nome + '?v=3'); if (!r.ok) throw 0; const b = await r.blob(); imgs[nome] = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(null); fr.readAsDataURL(b); }); } catch (e) { imgs[nome] = null; }
     return imgs[nome];
   }
 
@@ -211,7 +211,7 @@
         doc.setDrawColor(60, 60, 60); doc.setLineWidth(0.2); doc.line(83, 280, 83, 293); doc.text(['(11) 3085-4990 | (11) 3085-5417', 'contato@jjrcontabil.com.br', 'jjrcontabil.com.br'], 86, 283);
         doc.line(130, 280, 130, 293); doc.setFont('helvetica', 'bold'); doc.text(P.contador || '', 133, 283); doc.setFont('helvetica', 'normal'); doc.text(P.crc || '', 133, 289); doc.setTextColor(20, 20, 20);
       };
-      if (im) { try { doc.addImage(im, 'PNG', 20, 7, 50, 19.96, undefined, 'NONE'); } catch (e) { /* segue sem */ } }
+      if (im) { try { doc.addImage(im, 'PNG', 20, 8, 50, 18.36, undefined, 'NONE'); } catch (e) { /* segue sem */ } }
       doc.setFillColor(...AZ); doc.roundedRect(-10, 29, 150, 20, 4, 4, 'F'); doc.setFillColor(255, 255, 255); doc.roundedRect(28, 33.5, 100, 11, 2, 2, 'F');
       doc.setTextColor(20, 20, 20); doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text('DECLARAÇÃO DE RENDIMENTOS', 78, 41, { align: 'center' });
       doc.setFontSize(10); doc.text(dataExt(P.data), 190, 57, { align: 'right' }); doc.setFont('helvetica', 'normal'); doc.text('Período: ' + periodoTxt(), 190, 62, { align: 'right' });
