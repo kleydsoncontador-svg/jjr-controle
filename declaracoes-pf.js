@@ -12,7 +12,7 @@
   const r2 = v => Math.round((Number(v) || 0) * 100) / 100;
   const fmt = v => (Number(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const rs = v => 'R$ ' + fmt(v);
-  const masc = s => { const d = dig(s); return d.length === 14 ? d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5') : d.length === 11 ? d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4') : String(s || ''); };
+  const masc = s => { let d = dig(s); if (d.length >= 9 && d.length < 11) d = d.padStart(11, '0'); return d.length === 14 ? d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5') : d.length === 11 ? d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4') : String(s || ''); };
   const hoje = () => new Date().toISOString().slice(0, 10);
   const slug = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
   const cfgGet = () => { const v = S.g('declpf_cfg'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
@@ -155,7 +155,7 @@
   const imgs = {};
   async function img(nome) {
     if (imgs[nome] !== undefined) return imgs[nome];
-    try { const r = await fetch(nome + '?v=1'); if (!r.ok) throw 0; const b = await r.blob(); imgs[nome] = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(null); fr.readAsDataURL(b); }); } catch (e) { imgs[nome] = null; }
+    try { const r = await fetch(nome + '?v=2'); if (!r.ok) throw 0; const b = await r.blob(); imgs[nome] = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(null); fr.readAsDataURL(b); }); } catch (e) { imgs[nome] = null; }
     return imgs[nome];
   }
 
@@ -200,47 +200,52 @@
   // ---------- Declaração (um PDF, várias empresas) ----------
   async function gerarDeclaracao(pes) {
     if (!window.jspdf) { toast('PDF indisponível.', 'err'); return; }
-    const sels = pes.vinculos.filter(v => P.sel[v.eid]), doc = new jspdf.jsPDF({ unit: 'mm', format: 'a4' }), im = await img('jjr-timbre.png');
+    const sels = pes.vinculos.filter(v => P.sel[v.eid]), im = await img('jjr-timbre.png');
     const AZ = [22, 33, 62], VE = [31, 138, 112], VC = [214, 238, 228], L = 22, W = 166;
-    const rodape = () => {
-      doc.setFillColor(...VC); doc.rect(0, 276, 210, 21, 'F'); doc.setFillColor(...VE); doc.rect(198, 276, 12, 21, 'F'); doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(60, 60, 60);
-      doc.text(['Rua das Clemates, 106 – Vila Lúcia,', 'CEP: 03144-070,', 'São Paulo - SP.'], 80, 283, { align: 'right' });
-      doc.setDrawColor(60, 60, 60); doc.setLineWidth(0.2); doc.line(83, 280, 83, 293); doc.text(['(11) 3085-4990 | (11) 3085-5417', 'contato@jjrcontabil.com.br', 'jjrcontabil.com.br'], 86, 283);
-      doc.line(130, 280, 130, 293); doc.setFont('helvetica', 'bold'); doc.text(P.contador || '', 133, 283); doc.setFont('helvetica', 'normal'); doc.text(P.crc || '', 133, 289); doc.setTextColor(20, 20, 20);
-    };
-    if (im) { try { doc.addImage(im, 'PNG', 20, 8, 46, 18.4, undefined, 'NONE'); } catch (e) { /* segue sem */ } }
-    doc.setFillColor(...AZ); doc.roundedRect(-10, 30, 150, 22, 4, 4, 'F'); doc.setFillColor(255, 255, 255); doc.roundedRect(28, 35, 100, 12, 2, 2, 'F');
-    doc.setTextColor(20, 20, 20); doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text('DECLARAÇÃO DE RENDIMENTOS', 78, 43, { align: 'center' });
-    doc.setFontSize(10); doc.text(dataExt(P.data), 190, 62, { align: 'right' }); doc.setFont('helvetica', 'normal'); doc.text('Período: ' + periodoTxt(), 190, 68, { align: 'right' });
-    doc.setFillColor(...VE); doc.rect(L - 4, 74, 1.2, 40, 'F'); doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text('Eu,', L, 79); doc.text((P.contador || '').toUpperCase() + ',', L, 87);
-    doc.setFontSize(10.5);
-    const partes = [['Contador Responsável do ', 0], ['Sr. ' + (pes.nome || '').toUpperCase(), 1], [', CPF ', 0], [masc(pes.cpf), 1], [(P.end ? ', domiciliado e residente ' + P.end : '') + ';', 0]];
-    let x = L, y = 94; const lh = 5.4;
-    partes.forEach(([tx, neg]) => { doc.setFont('helvetica', neg ? 'bold' : 'normal'); tx.split(/(\s+)/).forEach(w => { if (!w) return; const lw = doc.getTextWidth(w); if (x + lw > L + W && w.trim()) { x = L; y += lh; } if (!(x === L && !w.trim())) { doc.text(w, x, y); x += lw; } }); });
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text('DECLARO,', L - 4, 132); doc.setDrawColor(...VE); doc.setLineWidth(0.3); doc.line(L - 4, 134, L + W + 4, 134);
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); y = 141;
-    const nova = () => { rodape(); doc.addPage(); y = 25; doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(20, 20, 20); };
-    String(P.texto || '').split('\n').filter(s => s.trim()).forEach(par => {
-      const ls = doc.splitTextToSize(par, W + 8);
-      ls.forEach((ln, i) => { if (y > 262) nova(); if (i < ls.length - 1) doc.text(ln, L - 4, y, { align: 'justify', maxWidth: W + 8 }); else doc.text(ln, L - 4, y); y += 5.6; });
-      y += 2.5;
-    });
-    // totais por empresa e total geral
-    const corpo = sels.map(v => { const r = P.rows[v.eid] || {}; return [v.nomeEmp, masc(v.cnpj), fmt(r.luc), fmt(r.pro), fmt((r.luc || 0) + (r.pro || 0))]; });
-    const T = sels.reduce((a, v) => { const r = P.rows[v.eid] || {}; a.l += r.luc || 0; a.p += r.pro || 0; return a; }, { l: 0, p: 0 });
-    const bold = { fontStyle: 'bold', fillColor: VC };
-    if (y + 14 + (corpo.length + 1) * 9 > 262) nova(); // a tabela fica inteira na mesma folha
-    doc.autoTable({ startY: y + 2, head: [['Empresa', 'CNPJ', 'Lucros / dividendos (R$)', 'Pró-labore (R$)', 'Total (R$)']], body: corpo.concat([[{ content: 'TOTAL GERAL', colSpan: 2, styles: bold }, { content: fmt(T.l), styles: bold }, { content: fmt(T.p), styles: bold }, { content: fmt(T.l + T.p), styles: bold }]]),
-      margin: { left: L - 4, right: 210 - (L + W + 4), bottom: 40 }, theme: 'grid', styles: { fontSize: 8, cellPadding: 1.6, lineColor: [150, 150, 150], lineWidth: 0.15, textColor: [20, 20, 20] }, headStyles: { fillColor: VE, textColor: 255 },
-      columnStyles: { 1: { cellWidth: 34 }, 2: { halign: 'right', cellWidth: 30 }, 3: { halign: 'right', cellWidth: 26 }, 4: { halign: 'right', cellWidth: 26 } },
-      rowPageBreak: 'avoid', didDrawPage: () => rodape() });
-    y = doc.lastAutoTable.finalY;
-    let ys = Math.max(y + 24, 245); if (ys + 22 > 272) { rodape(); doc.addPage(); ys = 60; }
-    doc.setDrawColor(...VE); doc.setLineWidth(0.3); doc.line(65, ys, 145, ys); doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.text(P.contador || '', 105, ys + 6, { align: 'center' });
-    doc.text('Contador', 105, ys + 11, { align: 'center' }); doc.setFont('helvetica', 'normal'); doc.text((P.crc || '').replace(/^CRC:\s*/, 'CRC:'), 105, ys + 16, { align: 'center' });
-    rodape();
-    doc.save(slug(pes.nome) + '_Declaracao_de_Rendimentos_' + P.ano + '.pdf');
-    toast('Declaração gerada. A assinatura fica em branco. Confira os dados.', 'ok');
+    // tudo cabe numa página só: tenta a fonte 10,5 e vai diminuindo até caber
+    function montar(fs) {
+      const doc = new jspdf.jsPDF({ unit: 'mm', format: 'a4' }), lh = fs * 0.52; let estourou = false;
+      const rodape = () => {
+        doc.setFillColor(...VC); doc.rect(0, 276, 210, 21, 'F'); doc.setFillColor(...VE); doc.rect(198, 276, 12, 21, 'F'); doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(60, 60, 60);
+        doc.text(['Rua das Clemates, 106 – Vila Lúcia,', 'CEP: 03144-070,', 'São Paulo - SP.'], 80, 283, { align: 'right' });
+        doc.setDrawColor(60, 60, 60); doc.setLineWidth(0.2); doc.line(83, 280, 83, 293); doc.text(['(11) 3085-4990 | (11) 3085-5417', 'contato@jjrcontabil.com.br', 'jjrcontabil.com.br'], 86, 283);
+        doc.line(130, 280, 130, 293); doc.setFont('helvetica', 'bold'); doc.text(P.contador || '', 133, 283); doc.setFont('helvetica', 'normal'); doc.text(P.crc || '', 133, 289); doc.setTextColor(20, 20, 20);
+      };
+      if (im) { try { doc.addImage(im, 'PNG', 20, 7, 50, 19.96, undefined, 'NONE'); } catch (e) { /* segue sem */ } }
+      doc.setFillColor(...AZ); doc.roundedRect(-10, 29, 150, 20, 4, 4, 'F'); doc.setFillColor(255, 255, 255); doc.roundedRect(28, 33.5, 100, 11, 2, 2, 'F');
+      doc.setTextColor(20, 20, 20); doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text('DECLARAÇÃO DE RENDIMENTOS', 78, 41, { align: 'center' });
+      doc.setFontSize(10); doc.text(dataExt(P.data), 190, 57, { align: 'right' }); doc.setFont('helvetica', 'normal'); doc.text('Período: ' + periodoTxt(), 190, 62, { align: 'right' });
+      const yEu = 70; doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text('Eu,', L, yEu + 5); doc.text((P.contador || '').toUpperCase() + ',', L, yEu + 12);
+      doc.setFontSize(fs);
+      const partes = [['Contador Responsável do ', 0], ['Sr. ' + (pes.nome || '').toUpperCase(), 1], [', CPF ', 0], [masc(pes.cpf), 1], [(P.end ? ', domiciliado e residente ' + P.end : '') + ';', 0]];
+      let x = L, y = yEu + 19;
+      partes.forEach(([tx, neg]) => { doc.setFont('helvetica', neg ? 'bold' : 'normal'); tx.split(/(\s+)/).forEach(w => { if (!w) return; const lw = doc.getTextWidth(w); if (x + lw > L + W && w.trim()) { x = L; y += lh; } if (!(x === L && !w.trim())) { doc.text(w, x, y); x += lw; } }); });
+      doc.setFillColor(...VE); doc.rect(L - 4, yEu, 1.2, y - yEu + 2.5, 'F');
+      y += 11; doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text('DECLARO,', L - 4, y); doc.setDrawColor(...VE); doc.setLineWidth(0.3); doc.line(L - 4, y + 2, L + W + 4, y + 2);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(fs); y += 9;
+      String(P.texto || '').split('\n').filter(s => s.trim()).forEach(par => {
+        const ls = doc.splitTextToSize(par, W + 8);
+        ls.forEach((ln, i) => { if (i < ls.length - 1) doc.text(ln, L - 4, y, { align: 'justify', maxWidth: W + 8 }); else doc.text(ln, L - 4, y); y += lh; });
+        y += 1.8;
+      });
+      // totais por empresa e total geral
+      const corpo = sels.map(v => { const r = P.rows[v.eid] || {}; return [v.nomeEmp, masc(v.cnpj), fmt(r.luc), fmt(r.pro), fmt((r.luc || 0) + (r.pro || 0))]; });
+      const T = sels.reduce((a, v) => { const r = P.rows[v.eid] || {}; a.l += r.luc || 0; a.p += r.pro || 0; return a; }, { l: 0, p: 0 });
+      const bold = { fontStyle: 'bold', fillColor: VC };
+      doc.autoTable({ startY: y + 1, head: [['Empresa', 'CNPJ', 'Lucros e dividendos (R$)', 'Pró-labore (R$)', 'Total (R$)']], body: corpo.concat([[{ content: 'TOTAL GERAL', colSpan: 2, styles: bold }, { content: fmt(T.l), styles: bold }, { content: fmt(T.p), styles: bold }, { content: fmt(T.l + T.p), styles: bold }]]),
+        margin: { left: L - 4, right: 210 - (L + W + 4) }, theme: 'grid', styles: { fontSize: Math.min(8, fs - 2), cellPadding: 1.1, lineColor: [150, 150, 150], lineWidth: 0.15, textColor: [20, 20, 20] }, headStyles: { fillColor: VE, textColor: 255, fontSize: Math.min(7.5, fs - 2.5), overflow: 'visible' },
+        columnStyles: { 1: { cellWidth: 29 }, 2: { halign: 'right', cellWidth: 38 }, 3: { halign: 'right', cellWidth: 28 }, 4: { halign: 'right', cellWidth: 26 } }, didDrawPage: () => rodape() });
+      const yf = doc.lastAutoTable.finalY, ys = yf + 14;
+      if (doc.getNumberOfPages() > 1 || ys + 17 > 273) estourou = true;
+      doc.setPage(1); doc.setDrawColor(...VE); doc.setLineWidth(0.3); doc.line(65, ys, 145, ys); doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.text(P.contador || '', 105, ys + 6, { align: 'center' });
+      doc.text('Contador', 105, ys + 11, { align: 'center' }); doc.setFont('helvetica', 'normal'); doc.text((P.crc || '').replace(/^CRC:\s*/, 'CRC:'), 105, ys + 16, { align: 'center' });
+      rodape();
+      return { doc, estourou };
+    }
+    let r = null; for (const fs of [10.5, 10, 9.5, 9, 8.5, 8, 7.5]) { r = montar(fs); if (!r.estourou) break; }
+    const slugs = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    r.doc.save(slugs(pes.nome) + '_Declaracao_de_Rendimentos_' + P.ano + '.pdf');
+    toast(r.estourou ? 'Declaração gerada, mas ficou em mais de uma página (muitas empresas). Confira.' : 'Declaração gerada em uma página. A assinatura fica em branco. Confira os dados.', r.estourou ? 'err' : 'ok');
   }
 
   root.DeclPF = { render, ir, abrir, barraDirpf };
