@@ -177,6 +177,25 @@
   async function fluxo(eid, mes, itens) {
     const { meus, semArquivo } = await arquivosDaEmpresa('fluxo', mes, eid, itens);
     if (!meus.length) { toast('Fluxo de caixa: ' + (semArquivo.join('; ') || 'nenhum arquivo em ' + mmaa(mes)), 'err'); return; }
+    // Rufato (fluxo no layout de lançamento contábil, um ou vários arquivos por banco — o Bradesco vem em 4, 5, 6… conforme o movimento do mês): rotina própria, sobe todos os arquivos da pasta (13/12/2026)
+    if (typeof _flFluxoLancamento === 'function' && _flFluxoLancamento(eid) && typeof _flImportarFluxoRufatoArquivos === 'function') {
+      const antes0 = _lancctbEidAtual; _lancctbEidAtual = eid;
+      const probs = [], partes = [];
+      try {
+        const r = await _flImportarFluxoRufatoArquivos(eid, meus);
+        r.porBanco.forEach(x => partes.push('Importado: ' + x));
+        r.erros.forEach(x => probs.push(x));
+        if (r.semBanco.length) probs.push('arquivo(s) sem banco reconhecido pelo nome: ' + r.semBanco.join('; '));
+        let levadas = null;
+        try { levadas = await _flAposImportarFluxo(); } catch (e) { probs.push('levar o fluxo ao Registro Contábil: ' + (e.message || e)); }
+        if (levadas) partes.push('Levado ao Registro Contábil: ' + (levadas.criadas || 0) + ' linha(s)');
+      } catch (e) { probs.push(e.message || String(e)); }
+      if (semArquivo.length) probs.push(semArquivo.join('; '));
+      if (window.AutomacaoTotal) await AutomacaoTotal.anotar('fluxo', { [mes]: { [eid]: { st: probs.length ? 'falha' : 'ok', msg: partes.concat(probs.map(x => '✗ ' + x)).join('\n'), tipo: probs.length ? 'leitura' : '' } } });
+      else toast('Fluxo: ' + partes.concat(probs).join(' · '), probs.length ? 'err' : 'ok');
+      if (antes0 && antes0 !== eid) setTimeout(() => { if (_lancctbEidAtual === eid) _lancctbEidAtual = antes0; }, 30000);
+      return;
+    }
     const [a, m] = mes.split('-').map(Number), prox = m === 12 ? (a + 1) + '-01-01' : a + '-' + String(m + 1).padStart(2, '0') + '-01';
     const contas = await contasDaEmpresa(eid), antes = _lancctbEidAtual, feitos = [], jaTinha = [], problemas = [];
     // conta uma vez só, ANTES de importar: com 2 arquivos no mês (ex.: Karater, pagamentos e recebimentos) o 1º não pode fazer o 2º parecer "já importado"

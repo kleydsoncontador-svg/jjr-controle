@@ -238,9 +238,10 @@
   // ───────── RUFATO: Fluxo de Caixa em layout de lançamento contábil (dtpgto | pladeb | placre | vlliq | plahis | descr ...), um arquivo por banco (EXCLUSIVO da Rufato).
   // Conta do banco no CRÉDITO = saída; no DÉBITO = entrada. Se o arquivo (subido dentro de UM banco) traz outro banco no lugar do banco certo (ela errou a conta), corrige para o banco aberto.
   // Banco deste lado + outro banco do outro lado = transferência entre contas (fica como está; você classifica). Sem nenhum banco = não faz parte: ignora e avisa.
-  async function importarFluxoRufato(conta, files) {
-    if (!files.length) return;
-    if (typeof XLSX === 'undefined') { toast('Leitor de Excel não carregado.', 'err'); return; }
+  async function importarFluxoRufato(conta, files, opts) {
+    const sil = !!(opts && opts.silencioso), res = { novas: 0, dup: 0, fora: 0, erros: [] };
+    if (!files.length) return res;
+    if (typeof XLSX === 'undefined') { toast('Leitor de Excel não carregado.', 'err'); res.erros.push('leitor de Excel não carregado'); return res; }
     const eid = EID();
     const ags = (await _supaClient.from('agencias_bancarias').select('id,banco_nome,conta_contabil_id').eq('empresa_eid', eid)).data || [];
     const idsCtb = ags.map(a => a.conta_contabil_id).filter(Boolean);
@@ -248,7 +249,7 @@
     const numPorId = new Map(pc.map(p => [p.id, String(p.numero_conta).trim()]));
     const bancos = new Set(); ags.forEach(a => { const n = numPorId.get(a.conta_contabil_id); if (n) bancos.add(n); });
     const ag = ags.find(a => String(a.id) === String(conta)), cur = ag && numPorId.get(ag.conta_contabil_id);
-    if (!cur) { toast('Esta conta bancária não tem conta contábil cadastrada em Agência Bancária.', 'err'); return; }
+    if (!cur) { toast('Esta conta bancária não tem conta contábil cadastrada em Agência Bancária.', 'err'); res.erros.push('a conta bancária não tem conta contábil cadastrada em Agência Bancária'); return res; }
     const nomeBanco = cfg().nomes[String(conta)] || '', d0 = desde();
     const pad = n => String(n).padStart(2, '0');
     const diaIso = v => {
@@ -270,7 +271,7 @@
       const aoa = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' });
       // o relatório vem com quebras de nível (linha "SALDO" no topo, subtotais "CRÉDITO"/"DÉBITO" entre os blocos): o cabeçalho pode estar em qualquer linha do começo; só entram as linhas com data na coluna dtpgto
       let hi = aoa.findIndex(row => { const t = row.map(x => norm(x)); return t.includes('DTPGTO') && t.includes('PLADEB') && t.includes('PLACRE') && t.includes('VLLIQ'); });
-      if (hi < 0) { toast('"' + f.name + '": não é o layout de Fluxo da Rufato (faltam dtpgto, pladeb, placre ou vlliq).', 'err'); return; }
+      if (hi < 0) { res.erros.push(f.name + ': não é o layout de Fluxo da Rufato (faltam dtpgto, pladeb, placre ou vlliq)'); if (sil) continue; toast('"' + f.name + '": não é o layout de Fluxo da Rufato (faltam dtpgto, pladeb, placre ou vlliq).', 'err'); return res; }
       const h = aoa[hi].map(x => norm(x));
       const ix = n => h.indexOf(n), cD = ix('DTPGTO'), cDeb = ix('PLADEB'), cCre = ix('PLACRE'), cV = ix('VLLIQ'), cH = ix('DESCR');
       for (let i = hi + 1; i < aoa.length; i++) {
@@ -312,15 +313,32 @@
     for (let i = 0; i < novas.length; i += 400) {
       barra('Fluxo ' + nomeBanco + ': gravando ' + Math.min(i + 400, novas.length) + '/' + novas.length);
       const e = await _supaClient.from('fluxo_caixa_lancamentos').insert(novas.slice(i, i + 400));
-      if (e.error) { toast('Erro ao importar o Fluxo: ' + e.error.message, 'err'); return; }
+      if (e.error) { toast('Erro ao importar o Fluxo: ' + e.error.message, 'err'); res.erros.push('erro ao gravar: ' + e.error.message); return res; }
     }
+    res.novas = novas.length; res.dup = dup; res.fora = foraL.length;
     try { if (corrigidas) S.s('fl_fluxo_banco_corrigido_' + eid, [{ em: new Date().toISOString(), banco: nomeBanco, arquivos: files.map(f => f.name), n: corrigidas }].concat(S.g('fl_fluxo_banco_corrigido_' + eid) || []).slice(0, 200)); } catch (e) {}
-    toast('Fluxo ' + nomeBanco + ': ' + novas.length + ' linha(s) importada(s)' + (dup ? ' · ' + dup + ' já existiam' : '') + (corrigidas ? ' · ' + corrigidas + ' com banco/sentido corrigidos' : '') + (foraL.length ? ' · ' + foraL.length + ' sem relação com o banco (entram como Ignoradas)' : '') + (anteriores ? ' · ' + anteriores + ' anteriores a ' + brData(d0) + ' (não mexo)' : '') + '.', 'ok');
-    if (foraL.length) janela('Linhas do Fluxo sem relação clara com este banco (' + foraL.length + ')', '<div style="font-size:12.5px;margin-bottom:8px">Entraram como <b>Ignoradas</b> (nada foi perdido): veja em 🚫 Ignorados e resgate para o banco certo, se for o caso.</div><table style="width:100%;border-collapse:collapse;font-size:12px">' + foraL.slice(0, 200).map(x => '<tr style="border-bottom:1px solid var(--border)"><td style="padding:4px 6px;white-space:nowrap">' + brData(x.dia) + '</td><td style="padding:4px 6px;text-align:right;white-space:nowrap">' + fmt(x.v) + '</td><td style="padding:4px 6px">' + E(x.descr).slice(0, 120) + '</td><td style="padding:4px 6px;color:var(--slate)">' + E(x.motivo) + '</td></tr>').join('') + '</table>', 900);
+    if (!sil) toast('Fluxo ' + nomeBanco + ': ' + novas.length + ' linha(s) importada(s)' + (dup ? ' · ' + dup + ' já existiam' : '') + (corrigidas ? ' · ' + corrigidas + ' com banco/sentido corrigidos' : '') + (foraL.length ? ' · ' + foraL.length + ' sem relação com o banco (entram como Ignoradas)' : '') + (anteriores ? ' · ' + anteriores + ' anteriores a ' + brData(d0) + ' (não mexo)' : '') + '.', 'ok');
+    if (foraL.length && !sil) janela('Linhas do Fluxo sem relação clara com este banco (' + foraL.length + ')', '<div style="font-size:12.5px;margin-bottom:8px">Entraram como <b>Ignoradas</b> (nada foi perdido): veja em 🚫 Ignorados e resgate para o banco certo, se for o caso.</div><table style="width:100%;border-collapse:collapse;font-size:12px">' + foraL.slice(0, 200).map(x => '<tr style="border-bottom:1px solid var(--border)"><td style="padding:4px 6px;white-space:nowrap">' + brData(x.dia) + '</td><td style="padding:4px 6px;text-align:right;white-space:nowrap">' + fmt(x.v) + '</td><td style="padding:4px 6px">' + E(x.descr).slice(0, 120) + '</td><td style="padding:4px 6px;color:var(--slate)">' + E(x.motivo) + '</td></tr>').join('') + '</table>', 900);
     barra('Fluxo ' + nomeBanco + ': levando ao Registro Contábil…'); await ceda();
-    await root._flAposImportarFluxo();
+    if (!sil) await root._flAposImportarFluxo();
     } finally { barra(''); }
+    return res;
   }
+  // Automação Total: sobe TODOS os arquivos do mês (o Bradesco vem em 4, 5, 6… pedaços), agrupando por banco pelo nome do arquivo
+  root._flFluxoLancamento = eid => !!(CFG[String(eid)] && CFG[String(eid)].fluxoLancamento);
+  root._flImportarFluxoRufatoArquivos = async function (eid, arqs) {
+    const ch = tx => { const n = norm(tx); return n.indexOf('BRADESCO') >= 0 ? 'BRADESCO' : n.indexOf('ITAU') >= 0 ? 'ITAU' : (n.indexOf('BRASIL') >= 0 || /\bBB\b/.test(n)) ? 'BRASIL' : n.indexOf('MERC') >= 0 ? 'MERCADO' : ''; };
+    const nomes = CFG[String(eid)].nomes, grupos = new Map(), semBanco = [];
+    for (const a of arqs) { const k = ch(a.name), conta = Object.keys(nomes).find(id => ch(nomes[id]) === k); if (!k || !conta) { semBanco.push(a.name); continue; } if (!grupos.has(conta)) grupos.set(conta, []); grupos.get(conta).push(a); }
+    const out = { novas: 0, dup: 0, fora: 0, erros: [], porBanco: [], semBanco };
+    for (const [conta, lista] of grupos) {
+      const files = []; for (const a of lista) files.push(await a.getFile());
+      const r = await importarFluxoRufato(conta, files, { silencioso: true });
+      out.novas += r.novas; out.dup += r.dup; out.fora += r.fora; out.erros.push(...r.erros);
+      out.porBanco.push(nomes[conta] + ': ' + lista.length + ' arquivo(s), ' + r.novas + ' linha(s) nova(s)' + (r.dup ? ', ' + r.dup + ' já existiam' : '') + (r.fora ? ', ' + r.fora + ' sem relação com o banco (entram como Ignoradas)' : ''));
+    }
+    return out;
+  };
   root._flSubirFluxo = async function () {
     if (cfg().fluxoLancamento) {
       const conta = contaAtual(), inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.xlsx,.xls'; inp.multiple = true;
