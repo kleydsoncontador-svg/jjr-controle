@@ -232,11 +232,17 @@
     telaCheia('apuracaoFormMelhor','🏆','Melhor opção — Lucro Real Anual — '+M.ano,corpo,'<button class="btn bo bsm" onclick="_apMelhorMarcarMenor()">Marcar a menor em todos os meses</button><button class="btn bo bsm" onclick="_apMelhorLimpar()">Limpar escolhas</button><button class="btn bo bsm" onclick="_apMelhorCopiarTeams()" title="Copia a mensagem pronta para colar no Teams">Copiar p/ Teams</button>');
   };
   // Mensagem pronta para o Teams: mês do Fechamento Atual, valores das duas opções e a opção escolhida para o DARF
-  root._apMelhorCopiarTeams=function(){
-    var M=null; try{ M=melhorDados(); }catch(e){}
-    var W=window._apMelhor; // tela "Melhor opção" aberta: usa os mesmos números que ela mostra
-    if(W&&(!M||!M.eid||String(W.eid)===String(M.eid))&&W.real&&W.rb) M={eid:W.eid,ano:W.ano,real:W.real,rb:W.rb,escolha:(M&&M.escolha&&Object.keys(M.escolha).length)?M.escolha:W.escolha};
-    if(!M||!M.eid) M=W; if(!M) return;
+  root._apMelhorCopiarTeams=async function(){
+    var M=null, W=window._apMelhor, el=document.getElementById('apuracaoFormMelhor');
+    var telaAberta=!!(W&&el&&el.style.display!=='none'&&el.innerHTML);
+    if(telaAberta){ M=W; } // tela "Melhor opção" aberta: os mesmos números que ela mostra
+    else{
+      // da barra da apuração: mesmo caminho da tela "Melhor opção" (aplica o já pago/anexado antes de ler o valor a recolher)
+      var c=ctx();
+      try{ if(typeof _apAplicarPagoAnteriores==='function'){ await _apAplicarPagoAnteriores(c.eid,c.ano); await new Promise(function(r){ setTimeout(r,250); }); } }catch(e){ console.warn('Teams: pago anteriores',e); }
+      try{ M=melhorDados(); }catch(e){}
+    }
+    if(!M) return;
     var fa=''; try{ fa=S.fechAtual()||''; }catch(e){}
     var m=String(fa).match(/^(\d{4})-(\d{2})$/);
     if(!m){ toast('Não consegui ler o mês do Fechamento Atual.','err'); return; }
