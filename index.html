@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-14-42">
+<meta name="app-build" content="2026-12-14-43">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -30121,7 +30121,7 @@ function _lancctbOcrValorGuiaMunicipal(itens){
 // lia as mesmas guias 2-3x; o modal "Cadastrar regra" refazia tudo a cada abertura). Guarda só o resultado BRUTO do OCR (palavras+posição e texto por página),
 // nunca o valor final: o parser continua rodando em cima dele a cada vez, então melhorar o parser vale na hora, sem cache velho. A chave inclui nome+tamanho+data
 // do arquivo (guia trocada = lê de novo) e uma versão — SUBIR a versão se mudar a renderização/resolução do OCR abaixo. Persiste no IndexedDB do navegador.
-const _LANCCTB_OCR_CACHE_VERSAO='v3';
+const _LANCCTB_OCR_CACHE_VERSAO='v4';
 const _lancctbOcrCacheMem=new Map();
 let _lancctbOcrCacheDbPromise=null;
 function _lancctbOcrCacheDb(){
@@ -30225,7 +30225,26 @@ async function _lancctbExtrairViaOcrTributo(pdf,statusCb){
   // glyph nativo do pdf.js (achado real 22/09/2026: numa linha real da CLD
   // a parte do texto e a dos números da MESMA linha ficaram 14px
   // desalinhadas entre si, quebrando o agrupamento com tol=10).
-  const darf=_lancctbComposicaoDarfMultiPagina(porPagina.map(p=>p.itens),18);
+  let darf=_lancctbComposicaoDarfMultiPagina(porPagina.map(p=>p.itens),18);
+  // Guia aglutinada (várias receitas) cuja soma dos códigos não fechou com o total: refaz a leitura em resolução maior (4 e 5), uma só vez, e fica com a que fechar (Rufato, INSS+IRRF+retenções 10/2026).
+  if(darf&&darf.incompleta){
+    for(const esc of [4,5]){
+      let w2=null;
+      try{
+        w2=await _lancctbOcrEmprestar();
+        const pp=[];
+        for(let p=1;p<=pdf.numPages;p++){
+          if(statusCb) statusCb('Guia com muitos códigos: relendo em maior resolução ('+p+'/'+pdf.numPages+')…');
+          const pg=await pdf.getPage(p); const cv=await _ganhoItauFundoRenderizarPagina(pg,0,esc);
+          const { data } = await w2.recognize(cv);
+          pp.push({ itens:_lancctbOcrDataParaItens(data), texto:String(data.text||'').replace(/\s+/g,' ') });
+        }
+        const d2=_lancctbComposicaoDarfMultiPagina(pp.map(x=>x.itens),18);
+        if(d2&&!d2.incompleta&&d2.itens&&d2.itens.length){ darf=d2; porPagina=pp; await _lancctbOcrCachePut(chaveOcr,pp); break; }
+      }catch(e){ console.warn('OCR em maior resolução falhou:',e); }
+      finally{ if(w2) _lancctbOcrDevolver(w2); }
+    }
+  }
   if(darf) return { valor:darf.valorTotal, composicao:darf.itens, competencia:darf.competencia, viaOcr:true };
   // Não é layout de composição (GNRE/DAS/FGTS sem tabela por código) — tenta
   // achar um total pelo mesmo rótulo genérico usado no texto nativo
