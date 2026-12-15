@@ -770,6 +770,31 @@
       l.via = 'data do Fluxo corrigida'; movidas.push({ id: f.id, v: f.c, h: f.h, n: f.nome, de: d0, para: d });
     }
     if (!simular && movidas.length) { try { gravarLogData(movidas.map(m => ({ id: m.id, em: new Date().toISOString(), por: quemFez(), conta, fonte: 'fluxo', v: -m.v / 100, h: String(m.h || '').slice(0, 200), de: m.de, para: m.para, via: 'Trazer pagamentos: o banco pagou neste dia (valor exato)' }))); } catch (e) {} }
+    // passada D2 (15/12/2026, pedido do dono — Super Troca 166, Sabesp R$ 163,96: o Fluxo lançou no dia 16, o banco pagou no dia 4): quando o extrato tem uma saída SEM explicação e existe, no MESMO MÊS e em OUTRO dia, uma linha
+    // livre do Fluxo com o MESMO valor exato e o MESMO favorecido (palavra do nome em comum), sendo UMA só de cada lado, a data da linha do Fluxo passa para o dia do banco — em vez de trazer a linha do extrato e depois lançar
+    // uma "Conciliação" de ajuste no dia do Fluxo. Se a linha do Fluxo já estava classificada, a classificação é desfeita antes (o Processar Pagamentos classifica de novo). Nunca mexe em dia conciliado/fechado. Fica em 📅 Datas alteradas.
+    const movidasD2 = [];
+    try {
+      const mesDe = s => String(s).slice(0, 7), diasFx = Object.keys(fluxoDia);
+      for (const d of dias) {
+        if (diasFechados.has(d) || (diasSel && !diasSel.has(d)) || (DESDE_ALT() && d < DESDE_ALT())) continue;
+        for (const l of extDia[d].filter(z => !z.explicada && casavel(z))) {
+          const tl = toksNome(l.r.historico_bancario); if (!tl.size) continue;
+          const cands = []; diasFx.forEach(d2 => { if (d2 === d || mesDe(d2) !== mesDe(d) || diasFechados.has(d2) || (diasSel && !diasSel.has(d2)) || (p.de && d2 < p.de) || (p.ate && d2 > p.ate) || (DESDE_ALT() && d2 < DESDE_ALT())) return; livres(d2).forEach(x => { if (x.c === l.c && !icmsOk.has(x.id) && compartilha(tl, toksNome(x.nome))) cands.push({ x, d2 }); }); });
+          if (cands.length !== 1) continue; const { x, d2 } = cands[0];
+          // o pagamento também tem que ser único: outro pagamento sem explicação, de outro dia do mês, com o mesmo valor e favorecido, deixa em dúvida
+          const outroPag = []; dias.forEach(dx => { if (dx === d || mesDe(dx) !== mesDe(d)) return; extDia[dx].forEach(z => { if (!z.explicada && casavel(z) && z.c === l.c && compartilha(toksNome(z.r.historico_bancario), toksNome(x.nome))) outroPag.push(z); }); });
+          if (outroPag.length) continue;
+          if (!simular) {
+            if (x.cls && typeof _lancctbDesconciliarPorId === 'function') { try { await _lancctbDesconciliarPorId(x.id, true); } catch (e) { console.warn('desfazer classificação antes de corrigir a data', e); continue; } }
+            const u = await _supaClient.from('lancamentos_extrato').update({ data_pagamento: d }).eq('id', x.id).eq('fonte', 'fluxo').eq('status_conciliacao', 'pendente').select('id'); if (u.error || !(u.data || []).length) continue;
+          }
+          fluxoDia[d2] = (fluxoDia[d2] || []).filter(k => k !== x); (fluxoDia[d] = fluxoDia[d] || []).push(x); x.usado = true; x.cls = false;
+          l.explicada = true; l.via = 'data do Fluxo corrigida (favorecido único)'; movidasD2.push({ id: x.id, v: x.c, h: x.h, n: x.nome, de: d2, para: d });
+        }
+      }
+    } catch (e) { console.warn('Passada D2 (data do Fluxo por favorecido único):', e); }
+    if (!simular && movidasD2.length) { try { gravarLogData(movidasD2.map(m => ({ id: m.id, em: new Date().toISOString(), por: quemFez(), conta, fonte: 'fluxo', v: -m.v / 100, h: String(m.h || '').slice(0, 200), de: m.de, para: m.para, via: 'Trazer pagamentos: o extrato mostra este pagamento em outro dia do mês (mesmo valor e favorecido)' }))); } catch (e) {} }
     // passada E (pedidos do usuário 18/11/2026, Fast Lube Itaú × BB; vale por dia ou pelo mês inteiro): ANTES de justificar uma sobra do Fluxo, procura onde o pagamento realmente está no extrato:
     //  1º o mesmo dia no OUTRO banco; 2º dias vizinhos (±1, ±2, ±3) no PRÓPRIO banco; 3º dias vizinhos no OUTRO banco. Só vale se aquele dia/banco AINDA FAZ FALTA do valor exato (o extrato tem a saída e nenhuma linha do Registro a cobre).
     // Mesmo banco = corrige a DATA da linha (só linha não classificada); outro banco = manda a linha para lá (classificada também; a conta do banco na classificação vai junto) e acerta a data se for outro dia.
