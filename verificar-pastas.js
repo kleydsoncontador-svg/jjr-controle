@@ -75,7 +75,7 @@
     const mesma=doCliente.filter(f=>f.pastas.some(p=>sem(p)===ns||String(p).split(/\s+-\s+/).some(q=>sem(q)===ns))); // pasta com 2 itens no nome ("Arquivo de Juros Recebidos - Arquivo de Multas Recebidas")
     if(mesma.length) return {arquivos:mesma};
     // item com o banco no nome e pasta sem ("Fatura Cartão de Crédito Banco Itaú" × pasta "Fatura de Cartão de Crédito", arquivo "...Itaú...") — Peixoto Auto Peças, 07/12/2026
-    if(banco){ const nsb=ns.replace(banco.replace(/ /g,''),''); const semBanco=doCliente.filter(f=>f.pastas.some(p=>sem(p)===nsb)&&norm(f.nome).includes(banco)); if(semBanco.length) return {arquivos:semBanco}; }
+    if(banco){ const nsb=ns.replace(banco.replace(/ /g,''),''); const semBanco=doCliente.filter(f=>f.pastas.some(p=>sem(p)===nsb)&&(norm(f.nome).includes(banco)||(/comprovante/.test(n)&&/pagamento/.test(n)&&/salario/.test(norm(f.nome))))); if(semBanco.length) return {arquivos:semBanco}; }
     if(/^aplic /.test(n)){
       const prod=n.replace(/^aplic /,'').split(' ').filter(t=>t&&t!==banco&&!['banco','de','do'].includes(t));
       const proprios=doCliente.filter(f=>{ const nf=norm(f.nome); return f.pastas.some(p=>norm(p).includes('aplicac'))&&prod.length&&prod.every(t=>(' '+nf+' ').includes(' '+t+' '))&&(!banco||!bancoDe(nf)||bancoDe(nf)===banco); });
