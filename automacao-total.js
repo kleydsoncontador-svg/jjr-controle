@@ -1418,6 +1418,17 @@
           const ped = pedidosDe(['fluxo'], x, m);
           if ((ped.fluxo || []).length) p.push(() => AutoImportar.rodar(['fluxo'], x, m, ped));
         }
+        // 15/12/2026: empresa no modelo Fluxo SEM Fluxo de Caixa no mês (nem já importado, nem arquivo na pasta): não roda os lançamentos — sem o fluxo não há pagamentos nem recebimentos para trazer
+        if (tem('lanc') && !excluidaLinha(x, 'fluxo') && typeof _flModelo === 'function' && _flModelo(x) && acharLinha('fluxo') && window.AutoImportar && AutoImportar.TIPOS.fluxo) {
+          const lf = acharLinha('fluxo');
+          let temFluxo = fluxoJaFeito;
+          try { if (!temFluxo) temFluxo = ((situacaoReal(lf, x, m, AT.run[m] && AT.run[m].linhas.fluxo) || {}).st === 'ok') || ((pedidosDe(['fluxo'], x, m).fluxo || []).length > 0); } catch (e) { temFluxo = true; } // na dúvida não bloqueia
+          if (!temFluxo) {
+            const em = S.emps().find(y => String(y.eid) === String(x));
+            p.push(() => { toast('⛔ ' + x + ' - ' + (em ? em.nome : '') + ': sem Fluxo de Caixa em ' + mmaa(m) + '. Esta empresa registra pelo fluxo — coloque o arquivo na pasta "Fluxo de Caixa em Excel" e rode de novo. Não processei os lançamentos.', 'err'); });
+            return;
+          }
+        }
         p.push(parte => rodarLancSilencioso(m, x, !tem('lanc'), !eid, parte));
       });
     }
