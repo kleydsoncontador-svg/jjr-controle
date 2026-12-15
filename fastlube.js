@@ -775,12 +775,14 @@
     // uma "Conciliação" de ajuste no dia do Fluxo. Se a linha do Fluxo já estava classificada, a classificação é desfeita antes (o Processar Pagamentos classifica de novo). Nunca mexe em dia conciliado/fechado. Fica em 📅 Datas alteradas.
     const movidasD2 = [];
     try {
+      // "dia fechado" aqui = só o dia que já recebeu uma Conciliação (ajuste) classificada. Dia que apenas tem aplicação/tarifa classificada ainda aceita a correção de uma linha PENDENTE do Fluxo (teste real: Sabesp, Super Troca 11/2026)
+      const diasComAjuste = new Set((ant.data || []).filter(x => x.fonte === 'conciliacao' && (x.status_conciliacao === 'conciliado' || x.status_conciliacao === 'parcial')).map(x => x.data_pagamento));
       const mesDe = s => String(s).slice(0, 7), diasFx = Object.keys(fluxoDia);
       for (const d of dias) {
-        if (diasFechados.has(d) || (diasSel && !diasSel.has(d)) || (DESDE_ALT() && d < DESDE_ALT())) continue;
+        if (diasComAjuste.has(d) || (diasSel && !diasSel.has(d)) || (DESDE_ALT() && d < DESDE_ALT())) continue;
         for (const l of extDia[d].filter(z => !z.explicada && casavel(z))) {
           const tl = toksNome(l.r.historico_bancario); if (!tl.size) continue;
-          const cands = []; diasFx.forEach(d2 => { if (d2 === d || mesDe(d2) !== mesDe(d) || diasFechados.has(d2) || (diasSel && !diasSel.has(d2)) || (p.de && d2 < p.de) || (p.ate && d2 > p.ate) || (DESDE_ALT() && d2 < DESDE_ALT())) return; livres(d2).forEach(x => { if (x.c === l.c && !icmsOk.has(x.id) && compartilha(tl, toksNome(x.nome))) cands.push({ x, d2 }); }); });
+          const cands = []; diasFx.forEach(d2 => { if (d2 === d || mesDe(d2) !== mesDe(d) || diasComAjuste.has(d2) || (diasSel && !diasSel.has(d2)) || (p.de && d2 < p.de) || (p.ate && d2 > p.ate) || (DESDE_ALT() && d2 < DESDE_ALT())) return; livres(d2).forEach(x => { if (x.c === l.c && !icmsOk.has(x.id) && compartilha(tl, toksNome(x.nome))) cands.push({ x, d2 }); }); });
           if (cands.length !== 1) continue; const { x, d2 } = cands[0];
           // o pagamento também tem que ser único: outro pagamento sem explicação, de outro dia do mês, com o mesmo valor e favorecido, deixa em dúvida
           const outroPag = []; dias.forEach(dx => { if (dx === d || mesDe(dx) !== mesDe(d)) return; extDia[dx].forEach(z => { if (!z.explicada && casavel(z) && z.c === l.c && compartilha(toksNome(z.r.historico_bancario), toksNome(x.nome))) outroPag.push(z); }); });
