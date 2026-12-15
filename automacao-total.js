@@ -499,7 +499,7 @@
       + '<b style="font-size:20px">⚡ Automação Total</b>'
       + '<div style="display:flex;gap:2px;margin-left:18px">' + MES3.map((m, k) => '<div style="min-width:38px;text-align:center;font-size:10.5px;color:var(--slate);letter-spacing:.04em;text-transform:uppercase">' + m + pctMesHtml(AT.ano + '-' + String(k + 1).padStart(2, '0')) + '</div>').join('') + '</div><span style="flex:1"></span>'
       + b('ano', '‹', 'data-n="-1"') + '<b>' + AT.ano + '</b>' + b('ano', '›', 'data-n="1"')
-      + b('todos', 'Expandir tudo', 'data-v="1"') + b('todos', 'Recolher tudo', 'data-v=""') + b('atualizar', '🔄 Atualizar') + b('pdf', 'PDF', '', 'bsm" style="background:#dc2626;color:#fff;border:0') + b('porEmpresa', '▶ Processar por empresa', '', 'bp') + (empSel() ? '' : b('processar', '▶ Processar tudo', 'data-c=""', 'bo bsm')) + '</div>'
+      + b('todos', 'Expandir tudo', 'data-v="1"') + b('todos', 'Recolher tudo', 'data-v=""') + b('atualizar', '🔄 Atualizar') + b('falhas', '⚠ Falhas e pendências') + b('pdf', 'PDF', '', 'bsm" style="background:#dc2626;color:#fff;border:0') + b('porEmpresa', '▶ Processar por empresa', '', 'bp') + (empSel() ? '' : b('processar', '▶ Processar tudo', 'data-c=""', 'bo bsm')) + '</div>'
       + (empSel() ? '<div style="margin:0 0 8px;padding:7px 12px;border:2px solid var(--teal);border-radius:8px;font-size:13px">🏢 Mostrando só <b>' + E(empSel() + ' - ' + nomeEmp(empSel())) + '</b> · para ver todas as empresas, limpe o campo “Empresa” lá no topo.</div>' : '')
       + '<div style="font-size:12px;color:var(--slate);margin-bottom:14px">Cada caixinha é a linha × mês: verde concluído · vermelho falhou · amarelo parcial · vazio não processado · “—” fora da periodicidade. Clique nela para ver o relatório por empresa.</div>';
     AT.cfg.cadeias.forEach(c => {
@@ -1434,6 +1434,40 @@
     }
     return p;
   }
+  // 15/12/2026: lista as empresas com falha ou pendência no mês e gera um texto pronto para copiar (e colar na conversa com o Claude)
+  function relatorioFalhas() {
+    const w = janela('⚠ Falhas e pendências', '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><label>Mês <input type="month" class="fi" data-mes value="' + fechAtual() + '"></label>'
+      + '<label style="display:flex;gap:5px;align-items:center"><input type="checkbox" data-nao> incluir também o que ainda não foi processado</label>'
+      + '<button class="btn bp bsm" data-copiar>📋 Copiar texto</button><span data-n style="color:var(--slate)"></span></div>'
+      + '<textarea data-txt readonly style="width:100%;height:60vh;font-family:Consolas,monospace;font-size:12px;background:var(--white);color:var(--ink);border:1px solid var(--border);border-radius:6px;padding:8px;box-sizing:border-box"></textarea>');
+    const gerar = async () => {
+      const m = w.querySelector('[data-mes]').value; if (!m) return;
+      try { if (!AT.run[m]) { AT.ano = +m.slice(0, 4); await carregar(); } await AT.importando; } catch (e) { erro(e); return; }
+      const so = empSel(), nao = w.querySelector('[data-nao]').checked, porEmp = new Map();
+      AT.cfg.cadeias.filter(c => !c.geral).forEach(c => c.linhas.forEach(l => {
+        if (!l.meses.includes(+m.slice(5))) return;
+        aplicaveis(l, m).forEach(e => {
+          if (so && String(e.eid) !== so) return;
+          let r = null; try { r = situacaoReal(l, e.eid, m, AT.run[m] && AT.run[m].linhas[l.id]); } catch (x) { return; }
+          if (!r || r.st === 'ok' || r.st === 'fora') return;
+          if (!r.st && !nao) return;
+          const rot = r.st === 'falha' ? 'FALHOU' : (r.st === 'parcial' ? 'PARCIAL' : 'NÃO PROCESSADO');
+          const k = String(e.eid); if (!porEmp.has(k)) porEmp.set(k, []);
+          porEmp.get(k).push('  • ' + titulo(c).replace(/ — .*/, '') + ' › ' + l.nome + ' [' + rot + ']' + (r.msg ? '\n      ' + String(r.msg).replace(/\n/g, '\n      ') : ''));
+        });
+      }));
+      const ids = [...porEmp.keys()].sort((x, y) => Number(x) - Number(y));
+      const txt = ids.length ? 'AUTOMAÇÃO TOTAL — falhas e pendências de ' + mmaa(m) + ' (' + ids.length + ' empresa(s))\n\n' + ids.map(i => i + ' - ' + nomeEmp(i) + '\n' + porEmp.get(i).join('\n')).join('\n\n') : 'Nenhuma falha ou pendência em ' + mmaa(m) + (so ? ' para esta empresa' : '') + '. ✓';
+      w.querySelector('[data-txt]').value = txt; w.querySelector('[data-n]').textContent = ids.length + ' empresa(s)';
+    };
+    w.querySelector('[data-mes]').onchange = gerar; w.querySelector('[data-nao]').onchange = gerar;
+    w.querySelector('[data-copiar]').onclick = () => {
+      const t = w.querySelector('[data-txt]'); t.select();
+      const ok = () => toast('Texto copiado. É só colar na conversa com o Claude.', 'ok');
+      try { navigator.clipboard.writeText(t.value).then(ok, () => { document.execCommand('copy'); ok(); }); } catch (e) { document.execCommand('copy'); ok(); }
+    };
+    gerar();
+  }
   // 15/12/2026: “Processar por empresa” sem empresa escolhida abre a lista; ao escolher, a empresa vai para o topo, a Evolução inicia (ou volta, se pausada) e abre a lista de tarefas dela
   function escolherEmpresa() {
     const mes = fechAtual();
@@ -1551,6 +1585,7 @@
       if (a === 'fechar') { fechar(); if (typeof _atotRecarregar === 'function') _atotRecarregar(); }
       else if (a === 'ano') { AT.ano += +n; await carregar(); desenhar(); }
       else if (a === 'atualizar') { IMP.anos = {}; await carregar(); desenhar(); await AT.importando; await marcarTarefas(); if (document.getElementById('atModal')) desenhar(); toast('Atualizado ✓', 'ok'); }
+      else if (a === 'falhas') relatorioFalhas();
       else if (a === 'pdf') pdfPainel();
       else if (a === 'porEmpresa') porEmpresa('');
       else if (a === 'processar') {
