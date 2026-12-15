@@ -932,6 +932,11 @@
   function linkRobos(de, ate, robos, emp) {
     let u = 'jjrnibo://rodar?mes=' + mesesEntre(de, ate).join(',') + '&robos=' + robos.join(',');
     ['nome', 'eid', 'cnpj'].forEach(k => { if (emp && emp[k]) u += '&' + k + '=' + encodeURIComponent(emp[k]); });
+    // 15/12/2026: a base de empresas dos robôs é o SITE — sem empresa escolhida, vai junto a lista das ATIVAS nos meses pedidos (o Open Finance só baixa essas)
+    if (!(emp && (emp.eid || emp.nome)) && robos.includes('mister')) {
+      const ids = new Set(); mesesEntre(de, ate).forEach(m => empresas(m).forEach(e => ids.add(String(e.eid).replace(/\D/g, ''))));
+      ids.delete(''); if (ids.size) u += '&ativas=' + [...ids].join(',');
+    }
     return u;
   }
   // trecho do nome que a NIBO e o Ottimizza procuram
