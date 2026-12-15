@@ -1107,6 +1107,15 @@
   }
   root._flAbrirLotePorComprovantes = abrirLotePorComprovantes;
   root._flTrazerExtrato = async function (modo) {
+    // 15/12/2026: sem o Fluxo de Caixa do mês, nada do extrato entra no registro (o extrato só complementa o fluxo)
+    try {
+      const m = /^\d{4}-\d{2}$/.test(String(window._lancctbRegistroMes || '')) ? String(window._lancctbRegistroMes) : '';
+      if (m && root._flModelo(EID()) && (!(root._flDesdeRef(EID())) || m >= root._flDesdeRef(EID()).slice(0, 7))) {
+        const [a2, n2] = m.split('-').map(Number), prox = n2 === 12 ? (a2 + 1) + '-01-01' : a2 + '-' + String(n2 + 1).padStart(2, '0') + '-01';
+        const { count } = await _supaClient.from('fluxo_caixa_lancamentos').select('id', { count: 'exact', head: true }).eq('empresa_eid', EID()).gte('data', m + '-01').lt('data', prox);
+        if (count === 0) { alert('Esta empresa registra pelo Fluxo de Caixa e ainda não tem o fluxo de ' + m.slice(5) + '/' + m.slice(0, 4) + ' no site.\n\nSuba primeiro o fluxo ("Subir Fluxo de Caixa"). Enquanto não houver fluxo, nada do extrato entra no registro.'); return; }
+      }
+    } catch (e) { console.warn('trava do fluxo (trazer do extrato)', e); }
     const el = () => document.getElementById('lancctbRegistroProcessarStatus'), t0 = Date.now(), nome = modo === 'pag' ? 'Trazendo pagamentos do extrato' : 'Trazendo recebimentos do extrato';
     root.__flEtapa = 'aguardando a escolha dos dias';
     const tick = () => { const e = el(); if (e && root.__flEtapa) e.textContent = nome + ': ' + root.__flEtapa + ' — ' + Math.round((Date.now() - t0) / 1000) + ' s'; };
