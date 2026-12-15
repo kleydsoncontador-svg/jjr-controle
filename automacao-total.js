@@ -362,6 +362,8 @@
   // lançamentos: quantas linhas do extrato do mês ainda estão sem classificação (pedido do dono 10/12/2026)
   function situacaoLanc(eid, mes, x) {
     const l = (IMP.linhas.get('lanc|' + eid + '|' + mes) || [])[0];
+    // TXT do mês já gerado (feito à mão ou aqui) = tudo que vem antes dele está cumprido (pedido do dono 15/12/2026)
+    try { if ((typeof getMenuFinalizado === 'function' && (getMenuFinalizado('lancctb', eid) || '').slice(0, 7) >= mes) || ((S.g('lancctb_txts_gerados_' + eid) || {})[mes] || []).length) return { st: 'ok', conta: 'TXT do mês já gerado', msg: 'TXT do mês já gerado: lançamentos considerados cumpridos' }; } catch (e) {}
     if (!l) return null;                                   // sem extrato no site: segue a anotação / marcação à mão
     const tot = +l.total, falta = +l.pendentes;
     if (!falta) return { st: 'ok', conta: 'Todos os ' + tot + ' lançamentos classificados', msg: 'Todos os ' + tot + ' lançamentos do extrato estão classificados' };
