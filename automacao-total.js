@@ -1419,7 +1419,7 @@
           if ((ped.fluxo || []).length) p.push(() => AutoImportar.rodar(['fluxo'], x, m, ped));
         }
         // 15/12/2026: empresa no modelo Fluxo SEM Fluxo de Caixa no mês (nem já importado, nem arquivo na pasta): não roda os lançamentos — sem o fluxo não há pagamentos nem recebimentos para trazer
-        if (tem('lanc') && !excluidaLinha(x, 'fluxo') && typeof _flModelo === 'function' && _flModelo(x) && acharLinha('fluxo') && window.AutoImportar && AutoImportar.TIPOS.fluxo) {
+        if (tem('lanc') && !excluidaLinha(x, 'fluxo') && typeof _empRegistroPeloFluxo === 'function' && _empRegistroPeloFluxo(x) && acharLinha('fluxo') && window.AutoImportar && AutoImportar.TIPOS.fluxo) {
           const lf = acharLinha('fluxo');
           let temFluxo = fluxoJaFeito;
           try { if (!temFluxo) temFluxo = ((situacaoReal(lf, x, m, AT.run[m] && AT.run[m].linhas.fluxo) || {}).st === 'ok') || ((pedidosDe(['fluxo'], x, m).fluxo || []).length > 0); } catch (e) { temFluxo = true; } // na dúvida não bloqueia
