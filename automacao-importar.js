@@ -229,7 +229,11 @@
     // empresa no modelo Fluxo (Fast Lube/Karater...): o fluxo vai direto para o Registro Contábil, mesmo quando o arquivo já estava no site (14/12/2026)
     let levadas = null;
     try {
-      if (typeof _flContaRef === 'function' && typeof _flAposImportarFluxo === 'function' && contas.some(c => _flContaRef(eid, c.id))) { _lancctbEidAtual = eid; levadas = await _flAposImportarFluxo(); }
+      if (typeof _flContaRef === 'function' && typeof _flAposImportarFluxo === 'function' && contas.some(c => _flContaRef(eid, c.id))) {
+        // 15/12/2026: não leva de novo o que já está no Registro Contábil — só quando sobrou linha do fluxo do mês sem ligação com o Registro
+        const sobra = await _supaClient.from('fluxo_caixa_lancamentos').select('id', { count: 'exact', head: true }).eq('empresa_eid', eid).gte('data', mes + '-01').lt('data', prox).is('lancamento_extrato_id', null);
+        if (feitos.length || sobra.error || (sobra.count || 0) > 0) { _lancctbEidAtual = eid; levadas = await _flAposImportarFluxo(); }
+      }
     } catch (e) { problemas.push('levar o fluxo ao Registro Contábil: ' + (e.message || e)); }
     if (window.AutomacaoTotal) {
       const ok = !problemas.length, partes = feitos.map(x => 'Importado: ' + x).concat(levadas ? ['Levado ao Registro Contábil: ' + (levadas.criadas || 0) + ' linha(s)'] : []).concat(jaTinha.map(x => 'Já estava: ' + x), problemas.map(x => '✗ ' + x));

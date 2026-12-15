@@ -729,12 +729,12 @@
       const pend = extDia[d].filter(l => !l.explicada && casavel(l));
       pend.forEach(l => {
         if (l.explicada) return; const tl = toksNome(l.r.historico_bancario); if (!tl.size) return;
-        const cand = livres(d).filter(x => !x.cls && x.c !== l.c && compartilha(tl, toksNome(x.nome)));
+        const cand = livres(d).filter(x => x.c !== l.c && compartilha(tl, toksNome(x.nome)));   // inclui linha já classificada: nesse caso o lançamento é desfeito (estornado) e a linha volta a pendente com o valor certo; o Processar Pagamentos classifica de novo
         if (cand.length !== 1) return; const x = cand[0];
         if (pend.filter(o => o !== l && !o.explicada && compartilha(toksNome(o.r.historico_bancario), toksNome(x.nome))).length) return;   // mais de um pagamento do mesmo favorecido no dia: ambíguo, fica para o dono
         if (livres(d).some(o => o !== x && o.c === l.c)) return;   // existe outra linha do Fluxo com o valor exato: não é erro de digitação
         x.usado = true; l.explicada = true; l.via = 'valor do Fluxo corrigido pelo extrato';
-        ajustesCent.push({ id: x.id, dia: d, de: x.c, para: l.c, nome: x.nome, chave: chavePag(x.h), h: x.h, nomeUnico: true });
+        ajustesCent.push({ id: x.id, dia: d, de: x.c, para: l.c, nome: x.nome, chave: chavePag(x.h), h: x.h, nomeUnico: true, desclassificar: !!x.cls });
         x.c = l.c;   // o fechamento do dia (logo abaixo) já enxerga o valor corrigido: não lança Conciliação de diferença
       });
     });
@@ -940,6 +940,7 @@
     if (!simular && ajustesCent.some(a => !root.__flAuto || a.nomeUnico)) { // no automático só vale o ajuste "nome único no dia" (pedido do dono 15/12/2026); o de centavos de tributo continua só no manual
       const log = []; let ok = 0;
       for (const a of ajustesCent.filter(a => !root.__flAuto || a.nomeUnico)) {
+        if (a.desclassificar && typeof _lancctbDesconciliarPorId === 'function') { try { await _lancctbDesconciliarPorId(a.id, true); } catch (e) { console.warn('desfazer classificação antes de corrigir o valor', e); continue; } }
         const r = await _supaClient.from('lancamentos_extrato').update({ valor_saida: a.para / 100 }).eq('id', a.id).eq('fonte', 'fluxo').in('status_conciliacao', ['pendente']);
         if (!r.error) { ok++; log.push({ id: a.id, em: new Date().toISOString(), por: quemFez(), dia: a.dia, nome: a.nome, de: a.de / 100, para: a.para / 100, via: a.nomeUnico ? 'valor do Fluxo corrigido pelo extrato (favorecido único no dia)' : 'tributo: ajuste de centavos pelo extrato' }); if (!a.nomeUnico) tolMem[a.chave] = (tolMem[a.chave] || 0) + 1; }
       }
