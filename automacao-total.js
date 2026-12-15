@@ -187,6 +187,17 @@
   const cadeiaDaLinha = id => AT.cfg && AT.cfg.cadeias && AT.cfg.cadeias.find(c => c.linhas.some(x => x.id === id));
   const excluidaLinha = (eid, id) => { const c = cadeiaDaLinha(id); return !!(c && (c.fora || []).map(String).includes(String(eid))); };
   window._atPula = (eid, id) => !!andando && excluidaLinha(eid, id);   // usado pelos importadores em lote (só enquanto a Automação roda; no uso manual nada muda)
+  // 15/12/2026: empresa que registra pelo Fluxo de Caixa (★) sem NENHUM fluxo no mês: tudo o que vem depois do fluxo no Processo 4 (comprovantes, lançamentos, TXT) fica parado
+  async function semFluxoNoMes(eid, mes) {
+    try {
+      if (typeof _empRegistroPeloFluxo !== 'function' || !_empRegistroPeloFluxo(eid)) return false;
+      const desde = (typeof _flDesdeRef === 'function' && _flDesdeRef(eid)) || ''; if (desde && mes < desde.slice(0, 7)) return false;
+      const [a, n] = mes.split('-').map(Number), prox = n === 12 ? (a + 1) + '-01-01' : a + '-' + String(n + 1).padStart(2, '0') + '-01';
+      const { count, error } = await _supaClient.from('fluxo_caixa_lancamentos').select('id', { count: 'exact', head: true }).eq('empresa_eid', String(eid)).gte('data', mes + '-01').lt('data', prox);
+      return !error && count === 0;
+    } catch (e) { return false; }   // na dúvida não bloqueia
+  }
+  const avisoSemFluxo = (eid, mes) => { const em = S.emps().find(y => String(y.eid) === String(eid)); toast('⛔ ' + eid + ' - ' + (em ? em.nome : '') + ': sem Fluxo de Caixa em ' + mmaa(mes) + ' — parei as etapas seguintes (comprovantes, lançamentos, TXT). Suba o fluxo e rode de novo.', 'err'); };
   function aplicaveis(linha, mes) {
     const cd = cadeiaDaLinha(linha.id), fora = new Set(((cd && cd.fora) || []).map(String));
     const es = empresas(mes).filter(e => !fora.has(String(e.eid)));
@@ -1405,7 +1416,13 @@
     ['parcel', 'emprest'].forEach(id => { if (tem(id)) p.push(() => jurosTxt(id, m, eid)); }); // juros de parcelamentos/empréstimos: só gerar o TXT do mês na pasta padrão (a Selic já atualiza sozinha)
     // depois do extrato: comprovantes (sozinhos), fluxo e aplicações (conferindo arquivo por arquivo) — só com empresa escolhida
     const dasPastas = ids.filter(x => window.AutoImportar && AutoImportar.TIPOS[x]);
-    if (dasPastas.length && eid) p.push(() => AutoImportar.rodar(dasPastas, eid, m, pedidosDe(dasPastas, eid, m)));
+    if (dasPastas.length && eid) {
+      const POS = ['comp_pag', 'comp_rec'], antesIds = dasPastas.filter(x => !POS.includes(x)), posIds = dasPastas.filter(x => POS.includes(x));
+      if (posIds.length && typeof _empRegistroPeloFluxo === 'function' && _empRegistroPeloFluxo(eid)) {
+        if (antesIds.length) p.push(() => AutoImportar.rodar(antesIds, eid, m, pedidosDe(antesIds, eid, m)));
+        p.push(async () => { if (await semFluxoNoMes(eid, m)) { avisoSemFluxo(eid, m); return; } return AutoImportar.rodar(posIds, eid, m, pedidosDe(posIds, eid, m)); });
+      } else p.push(() => AutoImportar.rodar(dasPastas, eid, m, pedidosDe(dasPastas, eid, m)));
+    }
     else if (dasPastas.some(x => !(x === 'fluxo' && (tem('lanc') || tem('txt'))))) toast('Fluxo, comprovantes e aplicações importam uma empresa por vez: escolha a empresa no topo.', 'err');   // o fluxo das empresas no modelo Fluxo sobe sozinho, uma a uma, antes dos lançamentos (abaixo)
     const conv = ids.map(acharLinha).filter(ehConv);
     if (conv.length) p.push(parte => converter(conv, eid, m, parte).catch(erro));
@@ -1431,7 +1448,7 @@
             return;
           }
         }
-        p.push(parte => rodarLancSilencioso(m, x, !tem('lanc'), !eid, parte));
+        p.push(async parte => { if (await semFluxoNoMes(x, m)) { avisoSemFluxo(x, m); return null; } return rodarLancSilencioso(m, x, !tem('lanc'), !eid, parte); });
       });
     }
     return p;
