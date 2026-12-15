@@ -1,0 +1,90 @@
+// Módulo "Aplicações Financeiras" (15/12/2026, pedido do dono): lista as empresas que JÁ usam a aba "Aplic. Financeiras" do Lançamentos Contábeis e,
+// daqui, leva os lançamentos de APLICAÇÃO e RESGATE para o Extrato Bancário Oficial quando for preciso.
+// Nada é apagado nem alterado nas empresas: só LÊ as aplicações e os movimentos e, no botão "Gerar no extrato", cria os lançamentos que ainda NÃO têm extrato
+// (mesma regra do botão da aba da empresa: movimento que já gerou lançamento não gera de novo).
+(function (root) {
+  'use strict';
+  const E = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fm = v => typeof _fmt === 'function' ? _fmt(v) : String(v);
+  let linhas = [], busca = '';
+  const mesAtual = () => { try { return String(S.fechAtual()); } catch (e) { return new Date().toISOString().slice(0, 7); } };
+  const ate = m => { const [a, n] = m.split('-').map(Number); return n === 12 ? (a + 1) + '-01-01' : a + '-' + String(n + 1).padStart(2, '0') + '-01'; };
+  const empNome = eid => { try { const e = S.emps().find(x => String(x.eid) === String(eid)); return e ? e.nome : ''; } catch (e) { return ''; } };
+
+  async function carregar(mes) {
+    const { data: aps, error } = await _supaClient.from('aplicacoes_financeiras')
+      .select('id,empresa_eid,nome,conta_bancaria_id,levar_aplicacao_para_extrato,levar_resgate_para_extrato,valor_usar_extrato,agencias_bancarias(banco_nome,agencia,conta_corrente)')
+      .eq('ativo', true).order('nome');
+    if (error) throw error;
+    const ids = (aps || []).map(a => a.id);
+    let movs = [];
+    for (let i = 0; i < ids.length; i += 100) {
+      const r = await _supaClient.from('aplicacoes_financeiras_movimentos').select('id,aplicacao_id,tipo,data,lancamento_extrato_id')
+        .in('aplicacao_id', ids.slice(i, i + 100)).in('tipo', ['aplicacao', 'resgate']).gte('data', mes + '-01').lt('data', ate(mes));
+      if (r.error) throw r.error; movs = movs.concat(r.data || []);
+    }
+    const porEmp = {};
+    (aps || []).forEach(a => { (porEmp[a.empresa_eid] = porEmp[a.empresa_eid] || { eid: a.empresa_eid, aps: [], mov: 0, pend: 0, ok: 0 }).aps.push(a); });
+    movs.forEach(m => { const a = (aps || []).find(x => x.id === m.aplicacao_id); if (!a) return; const L = porEmp[a.empresa_eid]; L.mov++; if (m.lancamento_extrato_id) L.ok++; else L.pend++; });
+    linhas = Object.values(porEmp).sort((x, y) => empNome(x.eid).localeCompare(empNome(y.eid), 'pt-BR'));
+  }
+
+  async function render() {
+    const el = document.getElementById('aplicfinModConteudo'); if (!el) return;
+    const mes = (document.getElementById('aplicfinModMes') || {}).value || mesAtual();
+    el.innerHTML = '<div style="padding:20px;color:var(--slate)">Carregando…</div>';
+    try { await carregar(mes); } catch (e) { el.innerHTML = '<div style="padding:20px;color:var(--red)">Erro ao carregar: ' + E(e.message || e) + '</div>'; return; }
+    const t = busca.trim().toLowerCase();
+    const L = linhas.filter(l => !t || (String(l.eid) + ' ' + empNome(l.eid) + ' ' + l.aps.map(a => a.nome).join(' ')).toLowerCase().includes(t));
+    el.innerHTML = '<div style="font-size:12px;color:var(--slate);margin:6px 0 10px">' + L.length + ' empresa(s) usam Aplicações Financeiras. "Pendente" = aplicação ou resgate do mês que ainda não foi levado ao Extrato Bancário.</div>'
+      + '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="text-align:left;border-bottom:2px solid var(--border)">'
+      + '<th style="padding:8px">Empresa</th><th style="padding:8px">Aplicações</th><th style="padding:8px;text-align:right">Movimentos no mês</th><th style="padding:8px;text-align:right">Já no extrato</th><th style="padding:8px;text-align:right">Pendentes</th><th style="padding:8px"></th></tr></thead><tbody>'
+      + L.map(l => '<tr style="border-bottom:1px solid var(--border)"><td style="padding:8px;font-weight:600">' + E(l.eid) + ' - ' + E(empNome(l.eid)) + '</td>'
+        + '<td style="padding:8px;font-size:12px">' + l.aps.map(a => E(a.nome) + (a.agencias_bancarias ? ' <span style="color:var(--slate)">(' + E(a.agencias_bancarias.banco_nome || '') + ')</span>' : '')).join('<br>') + '</td>'
+        + '<td style="padding:8px;text-align:right">' + l.mov + '</td><td style="padding:8px;text-align:right">' + l.ok + '</td>'
+        + '<td style="padding:8px;text-align:right;font-weight:700;color:' + (l.pend ? '#b45309' : 'var(--teal)') + '">' + l.pend + '</td>'
+        + '<td style="padding:8px;white-space:nowrap"><button class="btn bo bsm" onclick="AplicFinMod.abrir(\'' + E(l.eid) + '\')">Abrir na empresa</button> '
+        + '<button class="btn bsm" style="background:#ca8a04;color:#fff;border-color:#ca8a04" ' + (l.pend ? '' : 'disabled title="Nada pendente neste mês"') + ' onclick="AplicFinMod.gerar(\'' + E(l.eid) + '\')">🏦 Gerar no extrato</button></td></tr>').join('')
+      + '</tbody></table></div>';
+  }
+
+  function abrir(eid) { if (typeof _voltarParaAplicFinanceiras === 'function') _voltarParaAplicFinanceiras(String(eid)); }
+
+  // gera, para UMA empresa e UM mês, os lançamentos de aplicação/resgate que ainda não têm extrato (nunca mexe no que já foi gerado)
+  async function gerar(eid) {
+    const mes = (document.getElementById('aplicfinModMes') || {}).value || mesAtual();
+    const l = linhas.find(x => String(x.eid) === String(eid)); if (!l) return;
+    const valor = (l.aps[0] && l.aps[0].valor_usar_extrato) || 'principal';
+    const nomes = { principal: 'Principal', bruto: 'Bruto', liquido: 'Líquido' };
+    const esc = prompt('Gerar no Extrato Bancário Oficial — ' + empNome(eid) + ' — ' + mes.slice(5) + '/' + mes.slice(0, 4) + '\n\nQual valor usar nos RESGATES? Digite: principal, bruto ou liquido\n(Aplicações sempre vão pelo valor aplicado.)\n\nSó são gerados os movimentos que ainda não têm lançamento no extrato.', valor);
+    if (esc === null) return;
+    const v = String(esc).trim().toLowerCase().replace('líquido', 'liquido');
+    if (!nomes[v]) { toast('Valor inválido. Use principal, bruto ou liquido.', 'err'); return; }
+    let gerados = 0, pulados = 0, erros = 0;
+    for (const a of l.aps) {
+      const { data: movs, error } = await _supaClient.from('aplicacoes_financeiras_movimentos').select('id,tipo,data,valor_bruto,valor_liquido,valor_principal')
+        .eq('aplicacao_id', a.id).in('tipo', ['aplicacao', 'resgate']).is('lancamento_extrato_id', null).gte('data', mes + '-01').lt('data', ate(mes));
+      if (error) { toast('Erro ao buscar movimentos: ' + error.message, 'err'); return; }
+      for (const m of movs || []) {
+        if (!_lancctbAplicDeveIrParaExtrato(a, m.tipo)) { pulados++; continue; }
+        const vx = _lancctbAplicValorParaExtrato(m.tipo, m.valor_principal, m.valor_bruto, m.valor_liquido, v), ehA = m.tipo === 'aplicacao';
+        const ref = (typeof _flContaRef === 'function' && _flContaRef(eid, a.conta_bancaria_id) && !(typeof _flDesdeRef === 'function' && _flDesdeRef(eid) && String(m.data || '') < _flDesdeRef(eid))) ? { status_conciliacao: 'referencia' } : {};
+        const ins = await _supaClient.from('lancamentos_extrato').insert(Object.assign({
+          empresa_eid: String(eid), conta_bancaria_id: a.conta_bancaria_id, data_pagamento: m.data, valor_saida: ehA ? vx : 0, valor_entrada: ehA ? 0 : vx,
+          historico_bancario: (ehA ? 'Aplicação Financeira' : 'Resgate Financeiro') + ' - ' + a.nome, origem_importacao: 'aplicacao_financeira', hash_dedup: 'aplicacao_financeira_mov_' + m.id
+        }, ref)).select().single();
+        if (ins.error) { console.error(ins.error); erros++; continue; }
+        await _supaClient.from('aplicacoes_financeiras_movimentos').update({ lancamento_extrato_id: ins.data.id }).eq('id', m.id);
+        gerados++;
+      }
+    }
+    toast((gerados ? gerados + ' lançamento(s) gerado(s)' : 'Nada novo para gerar') + (pulados ? ', ' + pulados + ' pulado(s) (tipo desmarcado na aplicação)' : '') + (erros ? ', ' + erros + ' erro(s)' : '') + '.', erros ? 'err' : 'ok');
+    render();
+  }
+
+  function iniciar() {
+    const m = document.getElementById('aplicfinModMes'); if (m && !m.value) m.value = mesAtual();
+    render();
+  }
+  root.AplicFinMod = { iniciar, render, abrir, gerar, busca: v => { busca = v; render(); } };
+})(window);
