@@ -1224,7 +1224,9 @@
     // empresa que tem o botão "só Regras" usa ele (não amarra em comprovante nem nota)
     ['lancctbProcessarComprovRecebBtn', () => _lancctbRodarBotao('_lancctbProcessarFonteRegistro', [document.getElementById('lancctbProcessarRecebSoRegrasBtn') ? 'recebimentos_so_regras' : 'comprovantes_recebimento'])],
     ['lancctbProcessarFopagBtn', () => _lancctbRodarBotao('_lancctbProcessarFopag', [])],
-    ['lancctbProcessarTributosBtn', () => _lancctbRodarBotao('_lancctbProcessarTributos', [])]
+    ['lancctbProcessarTributosBtn', () => _lancctbRodarBotao('_lancctbProcessarTributos', [])],
+    // CT-e (Rufato): por último, depois de tributos — só existe o botão nessa empresa (15/12/2026); falha dele não derruba o resto
+    ['lancctbProcessarCtesBtn', async () => { try { await _lancctbProcessarCtesRufato(); } catch (e) { console.warn('CT-e', e); } }]
   ];
   async function extratoDoMes(eid, de, ate) {
     const r = await _lancctbFetchTudo(() => _supaClient.from('lancamentos_extrato').select('id,conta_bancaria_id,status_conciliacao').eq('empresa_eid', eid).gte('data_pagamento', de).lte('data_pagamento', ate).order('id'));
@@ -1284,7 +1286,7 @@
             await abrirConta(c);
             if (!document.getElementById(botao)) { andou(); continue; }   // botão que não existe nesta conta (ex.: sem Fluxo)
             await rodar(); andou();
-            if (botao === 'lancctbTransfBtn') { andou(contas.length - 1); break; }   // a transferência já olha todas as contas
+            if (botao === 'lancctbTransfBtn' || botao === 'lancctbProcessarCtesBtn') { andou(contas.length - 1); break; }   // a transferência já olha todas as contas
           }
         }
       }
