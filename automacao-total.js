@@ -1291,7 +1291,8 @@
         _lancctbRegistroTodas = false; _lancctbExtratoContaSel = c; await renderLancctbRegistroContabil();
       };
       await abrirConta(contas[0]);
-      if (!soTxt) {
+      // uma rodada = a ordem do dono (15/12/2026): trazer recebimentos, trazer pagamentos, processar pagamentos, recebimentos, FOPAG, tributos
+      const rodada = async () => {
         // empresas com o Fluxo como base: traz do extrato os recebimentos e depois os pagamentos (sem ajustar valor nenhum)
         for (const c of contas.filter(comFluxo)) {
           await abrirConta(c);
@@ -1309,6 +1310,12 @@
             if (botao === 'lancctbTransfBtn' || botao === 'lancctbProcessarCtesBtn') { andou(contas.length - 1); break; }   // a transferência já olha todas as contas
           }
         }
+      };
+      if (!soTxt) {
+        await rodada();
+        // sobrou pendente: processa tudo de novo uma vez (o que a 1ª rodada trouxe/corrigiu pode agora casar e classificar)
+        const meio = await extratoDoMes(eid, de, ate);
+        if (meio.some(x => x.status_conciliacao === 'pendente')) await rodada();
       }
       const depois = await extratoDoMes(eid, de, ate);
       falta = depois.filter(x => x.status_conciliacao === 'pendente').length;
