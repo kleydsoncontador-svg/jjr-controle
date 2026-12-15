@@ -56,7 +56,10 @@
         const doCliente=await listar(dirs[Number(emp.eid)],[],1,[]);
         for(const [pid,g] of aplics){
           const r=VerificarPastas._candidatos({nome:g.nome},emp,[],[],doCliente,[]);
-          const arqs=(r.arquivos||[]).filter(a=>VerificarPastas._mesDoArquivo(a)===fech&&a.pastas.some(p=>norm(p).includes('aplicac')));
+          const doMes=(r.arquivos||[]).filter(a=>VerificarPastas._mesDoArquivo(a)===fech);
+          let arqs=doMes.filter(a=>a.pastas.some(p=>norm(p).includes('aplicac')));
+          // Regra padrão (todas as empresas, 15/12/2026): Aplic. Aut Mais do Itaú sem extrato próprio → os dados estão no extrato CONSOLIDADO da conta corrente (seção "Aplicações Automáticas")
+          if(!arqs.length&&/aut\s*mais/i.test(String(g.nome||''))) arqs=doMes.filter(a=>/consolidado/.test(norm(a.nome))&&a.pastas.some(p=>/extrato/.test(norm(p))));
           if(!arqs.length){ semArq.push({emp,nome:g.nome,motivo:r.motivo||('sem extrato de '+brm(fech)+' na pasta Aplicações')}); continue; }
           for(const a of arqs){
             prog.textContent=(i+1)+' de '+emps.length+' — '+emp.nome+' · '+g.nome;
