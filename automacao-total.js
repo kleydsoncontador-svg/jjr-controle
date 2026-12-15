@@ -1434,10 +1434,32 @@
     }
     return p;
   }
+  // 15/12/2026: “Processar por empresa” sem empresa escolhida abre a lista; ao escolher, a empresa vai para o topo, a Evolução inicia (ou volta, se pausada) e abre a lista de tarefas dela
+  function escolherEmpresa() {
+    const mes = fechAtual();
+    const todas = (S.emps() || []).filter(e => !e.fechamentoStatus || !e.fechamentoStatus.tipo || e.fechamentoStatus.tipo === 'ativo').sort((a, b) => Number(a.eid) - Number(b.eid));
+    const w = janela('Processar por empresa — escolha a empresa (' + mmaa(mes) + ')', '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><input class="fi" data-f placeholder="Buscar por nome ou ID…" style="flex:1;min-width:220px"><label style="display:flex;gap:5px;align-items:center"><input type="checkbox" data-t> mostrar também as que já têm balancete</label></div><div data-l></div>');
+    const desenhar = () => {
+      const q = (w.querySelector('[data-f]').value || '').toLowerCase().trim(), tudo = w.querySelector('[data-t]').checked;
+      const ls = todas.filter(e => (tudo || semBal(e.eid, mes)) && (!q || (e.eid + ' ' + e.nome).toLowerCase().includes(q)));
+      w.querySelector('[data-l]').innerHTML = ls.length ? ls.map(e => '<div data-e="' + E(e.eid) + '" style="padding:6px 8px;border-bottom:1px solid var(--border);cursor:pointer">' + E(e.eid) + ' - ' + E(e.nome) + (semBal(e.eid, mes) ? '' : ' <span style="color:var(--slate);font-size:11px">(balancete publicado)</span>') + '</div>').join('') : '<p style="color:var(--slate)">Nenhuma empresa encontrada.</p>';
+    };
+    w.querySelector('[data-f]').oninput = desenhar; w.querySelector('[data-t]').onchange = desenhar; desenhar();
+    w.querySelector('[data-f]').focus();
+    w.querySelector('[data-l]').onclick = async ev => {
+      const d = ev.target.closest('[data-e]'); if (!d) return;
+      const id = d.dataset.e;
+      if (window.Timesheet && Timesheet.travada() && String(Timesheet.travada()) !== String(id)) { Timesheet.avisoTrava(); return; }
+      w.remove();
+      selecionarEmpresaGlobal(id);
+      if (window.Timesheet && Timesheet.iniciarAuto) await Timesheet.iniciarAuto(id, mes);
+      porEmpresa('');
+    };
+  }
   // “▶ Processar por empresa” (sem cid) ou o “▶ Processar” de um processo (cid). Só aparece o que ainda falta (pedido de 11/12/2026).
   function porEmpresa(cid) {
     const eid = empSel(), proc = cid && AT.cfg.cadeias.find(c => c.id === cid);
-    if (!eid && !proc && cid !== '*') { toast('Escolha a empresa no campo “Empresa” lá no topo e clique de novo.', 'err'); return; }
+    if (!eid && !proc && cid !== '*') { escolherEmpresa(); return; }
     const e = eid ? S.emps().find(x => String(x.eid) === eid) : null;
     if (eid && !e) { toast('Empresa não encontrada.', 'err'); return; }
     const aberta = (l, mes) => !['ok', 'fora'].includes(situacao(l, mes).st);
