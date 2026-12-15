@@ -42,7 +42,7 @@
     const card=cartao(), prog=card.querySelector('[data-prog]');
     const alertOrig=window.alert, avisos=[];
     window.alert=m=>avisos.push(String(m)); // alertas de "confira" do leitor entram no resultado, sem travar a fila
-    const ok=[], mapear=[], naoRec=[], semArq=[];
+    const ok=[], mapear=[], naoRec=[], semArq=[], jaPreench=[];
     try{
       const dirs={}; for await (const e of clientes.values()){ const m=e.kind==='directory'&&e.name.match(/(\d+)\s*$/); if(m) dirs[Number(m[1])]=e; }
       const adic=ensureMenuAdicionadasMigrado('ganhos');
@@ -55,6 +55,8 @@
         if(!dirs[Number(emp.eid)]){ aplics.forEach(([pid,g])=>semArq.push({emp,nome:g.nome,motivo:'pasta da empresa não encontrada na rede'})); continue; }
         const doCliente=await listar(dirs[Number(emp.eid)],[],1,[]);
         for(const [pid,g] of aplics){
+          // Já preenchida neste mês (algum valor diferente de zero)? Não lê de novo nem mexe em nada (pedido do dono 15/12/2026)
+          { const dm=(g.dados||{})[fech.slice(5)+'/'+fech.slice(0,4)]; if(dm&&Object.values(dm).some(v=>typeof v==='number'&&Math.abs(v)>0.004)){ jaPreench.push({emp,nome:g.nome,motivo:'já estava preenchida em '+brm(fech)+' — não mexi'}); continue; } }
           const r=VerificarPastas._candidatos({nome:g.nome},emp,[],[],doCliente,[]);
           const doMes=(r.arquivos||[]).filter(a=>VerificarPastas._mesDoArquivo(a)===fech);
           let arqs=doMes.filter(a=>a.pastas.some(p=>norm(p).includes('aplicac')));
@@ -79,12 +81,13 @@
       card.querySelector('[data-t]').textContent='📁 Busca concluída ✓ ('+brm(fech)+')';
       prog.textContent=ok.length+' extrato(s) subido(s)';
       const ver=card.querySelector('[data-ver]'); ver.style.display='';
-      ver.onclick=()=>{ card.remove(); mostrar(ok,mapear,naoRec,semArq,avisos,fech); };
+      ver.onclick=()=>{ card.remove(); mostrar(ok,mapear,naoRec,semArq,avisos,fech,jaPreench); };
       try{ closeModal('mGanhoUploadIA'); }catch(e){}
     }catch(e){ console.error(e); card.remove(); window.alert=alertOrig; alertOrig('Erro ao buscar as aplicações: '+(e.message||e)); }
     finally{ window.alert=alertOrig; rodando=false; }
   }
-  function mostrar(ok,mapear,naoRec,semArq,avisos,fech){
+  function mostrar(ok,mapear,naoRec,semArq,avisos,fech,jaPreench){
+    jaPreench=jaPreench||[];
     const ov=document.createElement('div');
     ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100000;display:flex;align-items:center;justify-content:center';
     const lista=(arr,f)=>arr.length?'<div style="margin:2px 0 8px">'+arr.map(f).join('')+'</div>':'';
@@ -95,6 +98,7 @@
       +(mapear.length?'<div style="margin-bottom:2px">🧩 <b>'+mapear.length+'</b> precisam ser ligados 1 vez (use "Upload de Extrato" na aplicação; nos meses seguintes sobe sozinho)</div>'+lista(mapear,linha):'')
       +(naoRec.length?'<div style="margin-bottom:2px">⚠ <b>'+naoRec.length+'</b> o leitor não reconheceu</div>'+lista(naoRec,linha):'')
       +(avisos.length?'<details style="margin-bottom:8px" open><summary><b>Conferir ('+avisos.length+')</b></summary>'+avisos.map(a=>'<div style="font-size:12px;white-space:pre-wrap;padding:3px 0">'+esc(a)+'</div>').join('')+'</details>':'')
+      +(jaPreench.length?'<details><summary>Já preenchidas, não mexi ('+jaPreench.length+')</summary>'+lista(jaPreench,linha)+'</details>':'')
       +(semArq.length?'<details><summary>Sem extrato de '+brm(fech)+' na pasta ('+semArq.length+')</summary>'+lista(semArq,linha)+'</details>':'')
       +'<div style="display:flex;justify-content:flex-end;margin-top:12px"><button class="btn bp" data-x>Fechar</button></div></div>';
     document.body.appendChild(ov);
