@@ -216,7 +216,14 @@
       const m = document.getElementById('mLancctbUpload'), nomeArq = h.name;
       const btn = await esperarBotao('mLancctbUpload', mm => [...mm.querySelectorAll('button.bp')].find(b => /Importar\s+\d+\s+lan/i.test(b.textContent)), 20000);
       const txt = m ? m.textContent : '';
-      if (!btn) { problemas.push(nomeArq + ': não foi reconhecido ou veio sem lançamentos'); if (aberta('mLancctbUpload')) closeModal('mLancctbUpload'); }
+      if (!btn) {
+        // com o mapeamento de colunas salvo, o site importa SOZINHO e nenhum botão "Importar N" aparece (15/12/2026: falso "não reconhecido" no Fluxo da Super Troca):
+        // confere no banco se as linhas deste arquivo entraram no mês antes de chamar de falha
+        let dep = null; try { dep = await _supaClient.from('fluxo_caixa_lancamentos').select('id', { count: 'exact', head: true }).eq('empresa_eid', eid).eq('arquivo_origem', nomeArq).gte('data', mes + '-01').lt('data', prox); } catch (e) {}
+        if (dep && !dep.error && (dep.count || 0) > 0) { if (count) jaTinha.push(nomeArq + ' (' + dep.count + ' lançamento(s) já no site em ' + mmaa(mes) + ')'); else feitos.push(nomeArq + ' — ' + dep.count + ' lançamento(s) (importado direto, com o mapeamento de colunas salvo)'); }
+        else problemas.push(nomeArq + ': não foi reconhecido ou veio sem lançamentos');
+        if (aberta('mLancctbUpload')) closeModal('mLancctbUpload');
+      }
       else if (/diferen[cç]a|n[aã]o bate|n[aã]o bateu/i.test(txt)) { problemas.push(nomeArq + ': a soma lida não bate com o total do arquivo (não importei)'); closeModal('mLancctbUpload'); }
       else if (count) { jaTinha.push(nomeArq + ' (' + count + ' lançamento(s) já no site em ' + mmaa(mes) + ')'); closeModal('mLancctbUpload'); }
       else {
