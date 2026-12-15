@@ -721,7 +721,7 @@
     }));
     // passada A3 (15/12/2026, pedido do dono): o cliente DIGITA o valor errado no Fluxo (ex.: SPAL 210,08, mas o extrato/comprovante pagou 214,53). Em vez de lançar uma "Conciliação" de diferença,
     // corrige o valor da linha do Fluxo para o que o banco pagou. Só quando é nítido: mesmo dia, o NOME do favorecido aparece nos dois lados, é a ÚNICA linha livre do Fluxo com esse nome e o ÚNICO pagamento
-    // sem explicação com esse nome no extrato, e a diferença é de até 10%. Vale também no automático. Fica no log "Valores alterados" (de → para) e dá para desfazer por lá.
+    // sem explicação com esse nome no extrato, e NÃO há limite de diferença (gente inverte dígitos: 1.052,30 virou 1.025,30; dono 15/12/2026). Vale também no automático. Fica no log "Valores alterados" (de → para) e dá para desfazer por lá.
     const PALAVRA_COMUM = /^(SISPAG|BOLETO|PAGO|PAGAMENTO|PIX|TED|DOC|LTDA|EIRELI|COMERCIO|COMERCIAL|INDUSTRIA|INDUSTRIAL|IND|BRASILEIRA|BRASIL|SERVICOS|PRESTACAO|FORNECEDOR|FORNECEDORES|CONTA|BANCO|ITAU|UNIBANCO|EMPRESA|SEGUROS|COMPANHIA|GERAIS|DEBITO|CREDITO|TRIBUTOS|IMPOSTO|FOLHA|SALARIOS|SALARIO|NOTA|NF|DUPLICATA|DUPLICATAS|PARCELA|NUMERO|DOC|CNPJ|CPF|APLIC|APLICACAO)$/;
     const toksNome = t => new Set(String(t || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Z ]/g, ' ').split(/\s+/).filter(w => w.length >= 4 && !PALAVRA_COMUM.test(w)));
     const compartilha = (A, B) => [...A].some(w => B.has(w));
@@ -733,7 +733,6 @@
         if (cand.length !== 1) return; const x = cand[0];
         if (pend.filter(o => o !== l && !o.explicada && compartilha(toksNome(o.r.historico_bancario), toksNome(x.nome))).length) return;   // mais de um pagamento do mesmo favorecido no dia: ambíguo, fica para o dono
         if (livres(d).some(o => o !== x && o.c === l.c)) return;   // existe outra linha do Fluxo com o valor exato: não é erro de digitação
-        const dif = Math.abs(x.c - l.c); if (dif === 0 || dif > Math.max(100, Math.round(l.c * 0.1))) return;
         x.usado = true; l.explicada = true; l.via = 'valor do Fluxo corrigido pelo extrato';
         ajustesCent.push({ id: x.id, dia: d, de: x.c, para: l.c, nome: x.nome, chave: chavePag(x.h), h: x.h, nomeUnico: true });
         x.c = l.c;   // o fechamento do dia (logo abaixo) já enxerga o valor corrigido: não lança Conciliação de diferença
