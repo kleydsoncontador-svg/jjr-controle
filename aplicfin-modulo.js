@@ -43,9 +43,29 @@
         + '<td style="padding:8px;font-size:12px">' + l.aps.map(a => E(a.nome) + (a.agencias_bancarias ? ' <span style="color:var(--slate)">(' + E(a.agencias_bancarias.banco_nome || '') + ')</span>' : '')).join('<br>') + '</td>'
         + '<td style="padding:8px;text-align:right">' + l.mov + '</td><td style="padding:8px;text-align:right">' + l.ok + '</td>'
         + '<td style="padding:8px;text-align:right;font-weight:700;color:' + (l.pend ? '#b45309' : 'var(--teal)') + '">' + l.pend + '</td>'
-        + '<td style="padding:8px;white-space:nowrap"><button class="btn bo bsm" onclick="AplicFinMod.abrir(\'' + E(l.eid) + '\')">Abrir na empresa</button> '
-        + '<button class="btn bsm" style="background:#ca8a04;color:#fff;border-color:#ca8a04" ' + (l.pend ? '' : 'disabled title="Nada pendente neste mês"') + ' onclick="AplicFinMod.gerar(\'' + E(l.eid) + '\')">🏦 Gerar no extrato</button></td></tr>').join('')
+        + '<td style="padding:8px;white-space:nowrap"><button class="btn bo bsm" onclick="AplicFinMod.detalhe(\'' + E(l.eid) + '\')">Ver movimentos</button> <button class="btn bo bsm" onclick="AplicFinMod.abrir(\'' + E(l.eid) + '\')">Abrir na empresa</button> '
+        + '<button class="btn bsm" style="background:#ca8a04;color:#fff;border-color:#ca8a04" ' + (l.pend ? '' : 'disabled title="Nada pendente neste mês"') + ' onclick="AplicFinMod.gerar(\'' + E(l.eid) + '\')">🏦 Gerar no extrato</button></td></tr><tr><td colspan="6" style="padding:0 8px"><div id="aplicfinDet_' + E(l.eid) + '"></div></td></tr>').join('')
       + '</tbody></table></div>';
+  }
+
+  // lista os movimentos do mês da empresa (aplicação e resgate) com o estado: já levado ao extrato ou pendente
+  async function detalhe(eid) {
+    const mes = (document.getElementById('aplicfinModMes') || {}).value || mesAtual();
+    const box = document.getElementById('aplicfinDet_' + eid); if (!box) return;
+    if (box.dataset.aberto === '1') { box.dataset.aberto = '0'; box.innerHTML = ''; return; }
+    const l = linhas.find(x => String(x.eid) === String(eid)); if (!l) return;
+    box.dataset.aberto = '1'; box.innerHTML = '<div style="padding:8px;color:var(--slate)">Carregando…</div>';
+    const r = await _supaClient.from('aplicacoes_financeiras_movimentos').select('id,aplicacao_id,tipo,data,valor_principal,valor_bruto,valor_liquido,lancamento_extrato_id')
+      .in('aplicacao_id', l.aps.map(a => a.id)).in('tipo', ['aplicacao', 'resgate']).gte('data', mes + '-01').lt('data', ate(mes)).order('data');
+    if (r.error) { box.innerHTML = '<div style="color:var(--red)">Erro: ' + E(r.error.message) + '</div>'; return; }
+    const nome = id => (l.aps.find(a => a.id === id) || {}).nome || '';
+    box.innerHTML = (r.data || []).length ? '<table style="width:100%;border-collapse:collapse;font-size:12px;margin:6px 0 10px"><thead><tr style="color:var(--slate);text-align:left"><th></th><th style="padding:4px 8px">Data</th><th style="padding:4px 8px">Aplicação</th><th style="padding:4px 8px">Tipo</th><th style="padding:4px 8px;text-align:right">Principal</th><th style="padding:4px 8px;text-align:right">Bruto</th><th style="padding:4px 8px;text-align:right">Líquido</th><th style="padding:4px 8px">Situação</th></tr></thead><tbody>'
+      + r.data.map(m => '<tr style="border-top:1px solid var(--border)"><td style="padding:4px 8px">' + (m.lancamento_extrato_id ? '' : '<input type="checkbox" data-mov="' + m.id + '" checked>') + '</td>'
+        + '<td style="padding:4px 8px">' + m.data.split('-').reverse().join('/') + '</td><td style="padding:4px 8px">' + E(nome(m.aplicacao_id)) + '</td><td style="padding:4px 8px">' + (m.tipo === 'aplicacao' ? 'Aplicação' : 'Resgate') + '</td>'
+        + '<td style="padding:4px 8px;text-align:right">' + (m.valor_principal != null ? 'R$ ' + fm(m.valor_principal) : '—') + '</td><td style="padding:4px 8px;text-align:right">R$ ' + fm(m.valor_bruto) + '</td><td style="padding:4px 8px;text-align:right">' + (m.valor_liquido != null ? 'R$ ' + fm(m.valor_liquido) : '—') + '</td>'
+        + '<td style="padding:4px 8px;font-weight:600;color:' + (m.lancamento_extrato_id ? 'var(--teal)' : '#b45309') + '">' + (m.lancamento_extrato_id ? 'já no extrato' : 'pendente') + '</td></tr>').join('')
+      + '</tbody></table><div style="font-size:11.5px;color:var(--slate);margin-bottom:6px">Os marcados são os que o botão "🏦 Gerar no extrato" leva ao Extrato Bancário Oficial.</div>'
+      : '<div style="padding:8px;color:var(--slate)">Nenhum movimento neste mês.</div>';
   }
 
   function abrir(eid) { if (typeof _voltarParaAplicFinanceiras === 'function') _voltarParaAplicFinanceiras(String(eid)); }
@@ -62,10 +82,13 @@
     if (!nomes[v]) { toast('Valor inválido. Use principal, bruto ou liquido.', 'err'); return; }
     let gerados = 0, pulados = 0, erros = 0;
     for (const a of l.aps) {
+      let movsF = null;
       const { data: movs, error } = await _supaClient.from('aplicacoes_financeiras_movimentos').select('id,tipo,data,valor_bruto,valor_liquido,valor_principal')
         .eq('aplicacao_id', a.id).in('tipo', ['aplicacao', 'resgate']).is('lancamento_extrato_id', null).gte('data', mes + '-01').lt('data', ate(mes));
+      const marc = [...document.querySelectorAll('#aplicfinDet_' + eid + ' [data-mov]')], so = marc.length ? new Set(marc.filter(c => c.checked).map(c => Number(c.dataset.mov))) : null;
+      if (so) movsF = (movs || []).filter(m => so.has(m.id));
       if (error) { toast('Erro ao buscar movimentos: ' + error.message, 'err'); return; }
-      for (const m of movs || []) {
+      for (const m of (movsF || movs || [])) {
         if (!_lancctbAplicDeveIrParaExtrato(a, m.tipo)) { pulados++; continue; }
         const vx = _lancctbAplicValorParaExtrato(m.tipo, m.valor_principal, m.valor_bruto, m.valor_liquido, v), ehA = m.tipo === 'aplicacao';
         const ref = (typeof _flContaRef === 'function' && _flContaRef(eid, a.conta_bancaria_id) && !(typeof _flDesdeRef === 'function' && _flDesdeRef(eid) && String(m.data || '') < _flDesdeRef(eid))) ? { status_conciliacao: 'referencia' } : {};
@@ -86,5 +109,5 @@
     const m = document.getElementById('aplicfinModMes'); if (m && !m.value) m.value = mesAtual();
     render();
   }
-  root.AplicFinMod = { iniciar, render, abrir, gerar, busca: v => { busca = v; render(); } };
+  root.AplicFinMod = { iniciar, render, abrir, gerar, detalhe, busca: v => { busca = v; render(); } };
 })(window);
