@@ -16,10 +16,12 @@
   // pastas padrão que o robô da NIBO alimenta (10/12/2026): {tipo}\{AAAA-MM}, arquivo "Empresa - ID - nome"
   const PASTA_AUTO = 'X:\\03 - CONTABIL\\Documentação Suporte para Conciliação\\Automação\\';
   const L = (id, nome, filtro, cmd, extra) => Object.assign({ id, nome, meses: TODOS.slice(), filtro: filtro || [], cmd: cmd || '' }, extra || {});
+  // 15/12/2026: o robô de extratos passou do Mister para o Ottimizza e salva na pasta de cada cliente; a configuração antiga gravada no banco mostrava o nome velho
+  const ajustarRobos = cfg => { try { (cfg.cadeias || []).forEach(c => (c.linhas || []).forEach(l => { if (l.id === 'rmister') { l.nome = 'Robô Open Finance — extratos (Ottimizza)'; if (/mister|extratos_integracao/i.test(l.cmd || '')) l.cmd = 'Rodar C:\\Users\\kleyd\\mistercontador_automacao\\rodar_open_finance.bat --periodo AAAA-MM (baixa no Ottimizza direto na pasta de cada cliente: Extratos de Contas Correntes\\2026).'; } })); } catch (e) {} return cfg; };
   const PADRAO = () => ({ cadeias: [
     { id: 'c0', nome: 'Processar robôs', desc: 'Os robôs rodam neste computador, um depois do outro, na ordem abaixo.', linhas: [
       L('nibo', 'Robô Baixar NIBO — documentos', [], 'Rodar o robô de download da NIBO para a competência e depois CONFERIR no site da NIBO se ficou algo sem baixar ou sem marcar como Verificado.'),
-      L('rmister', 'Robô Open Finance — extratos (Ottimizza)', [], 'Rodar C:\\Users\\kleyd\\mistercontador_automacao\\rodar_extratos_integracao.bat --periodo AAAA-MM.'),
+      L('rmister', 'Robô Open Finance — extratos (Ottimizza)', [], 'Rodar C:\\Users\\kleyd\\mistercontador_automacao\\rodar_open_finance.bat --periodo AAAA-MM (baixa no Ottimizza direto na pasta de cada cliente: Extratos de Contas Correntes\\2026).'),
       L('ronvio', 'Robô Tributos ONVIO', [], 'Rodar o robô C:\\Users\\kleyd\\onvio_tributos (o mês é o do pagamento/vencimento das guias).'),
       L('rnfse', 'Robô Notas Fiscais — Portal Nacional', [], 'Rodar C:\\Users\\kleyd\\nfse_robot (baixa tudo o que houver de novo no Portal Nacional).')
     ] },
@@ -89,7 +91,7 @@
   async function carregar() {
     const meses = TODOS.map(n => AT.ano + '-' + String(n).padStart(2, '0'));
     const m = await lerChaves([KCFG].concat(meses.map(kRun), meses.map(kNibo)));
-    AT.cfg = (m[KCFG] && m[KCFG].cadeias) ? m[KCFG] : PADRAO();
+    AT.cfg = ajustarRobos((m[KCFG] && m[KCFG].cadeias) ? m[KCFG] : PADRAO());
     AT.run = {}; AT.nibo = {}; meses.forEach(x => { AT.run[x] = m[kRun(x)] || { linhas: {} }; AT.nibo[x] = m[kNibo(x)] || null; });
     // a tela abre sem esperar: as contagens do que já está no site entram quando chegam (banco lento não trava o módulo)
     AT.importando = carregarImportados(AT.ano + '-01-01', (AT.ano + 1) + '-01-01').then(() => { if (typeof document !== 'undefined' && document.getElementById('atModal')) desenhar(); });
@@ -262,7 +264,7 @@
     folha: Object.assign({ nome: 'FOPAG do Mês' }, gen('raizFopagDoMes')),
     tributos: Object.assign({ nome: 'Tributos do Mês' }, gen('raizTributos'))
   };
-  const PASTAS_DA_LINHA = { nibo: ['clientes'], rmister: ['mister'], ronvio: ['tributos'], rnfse: ['nfse'], imp_folha: ['folha'], imp_trib: ['tributos'], imp_nf: ['sieg', 'nfse'], extratos: ['mister', 'clientes'], imp_une: ['unecont'], imp_livros: ['livros'], comp_pag: ['clientes'], comp_rec: ['clientes'], fluxo: ['clientes'], aplic: ['clientes'] };
+  const PASTAS_DA_LINHA = { nibo: ['clientes'], rmister: ['clientes'], ronvio: ['tributos'], rnfse: ['nfse'], imp_folha: ['folha'], imp_trib: ['tributos'], imp_nf: ['sieg', 'nfse'], extratos: ['mister', 'clientes'], imp_une: ['unecont'], imp_livros: ['livros'], comp_pag: ['clientes'], comp_rec: ['clientes'], fluxo: ['clientes'], aplic: ['clientes'] };
   const estadoPasta = async k => { const h = await PASTAS[k].ler(); if (!h) return 'sem'; return (await h.queryPermission({ mode: 'read' })) === 'granted' ? 'ok' : 'reautorizar'; };
   async function pintarPastas() {
     for (const el of document.querySelectorAll('#atModal [data-a="pasta"]')) {
@@ -1014,7 +1016,7 @@
   // Visão geral: quanto das tarefas da Automação Total cada empresa já cumpriu no mês → { eid: {feitas, total, faltam:[nomes]} }
   async function percentuais(mes) {
     const m = await lerChaves([KCFG, kRun(mes), kNibo(mes)]);
-    AT.cfg = (m[KCFG] && m[KCFG].cadeias) ? m[KCFG] : PADRAO();
+    AT.cfg = ajustarRobos((m[KCFG] && m[KCFG].cadeias) ? m[KCFG] : PADRAO());
     AT.run[mes] = m[kRun(mes)] || { linhas: {} }; AT.nibo[mes] = m[kNibo(mes)] || null;
     const [a, n] = mes.split('-').map(Number);
     await carregarImportados(mes + '-01', n === 12 ? (a + 1) + '-01-01' : a + '-' + String(n + 1).padStart(2, '0') + '-01');
