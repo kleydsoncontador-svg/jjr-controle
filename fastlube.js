@@ -719,6 +719,26 @@
       livres(d).forEach(x => { if (x.cls) return; const dif = Math.abs(x.c - l.c); if (dif === 0 || dif > 100) return; if (typeof _lancctbUfConflita === 'function' && _lancctbUfConflita(l.r.historico_bancario, x.h)) return; /* trava por estado: GNRE de um estado não ajusta centavos de outro */ if (!(TRIB.test(x.h) || tolMem[chavePag(x.h)])) return; if (!melhor || dif < melhor.dif) melhor = { x, dif }; });
       if (melhor) { melhor.x.usado = true; l.explicada = true; l.via = 'tributo (centavos)'; if (!icmsOk.has(melhor.x.id)) ajustesCent.push({ id: melhor.x.id, dia: d, de: melhor.x.c, para: l.c, nome: melhor.x.nome, chave: chavePag(melhor.x.h), h: melhor.x.h }); }
     }));
+    // passada A3 (15/12/2026, pedido do dono): o cliente DIGITA o valor errado no Fluxo (ex.: SPAL 210,08, mas o extrato/comprovante pagou 214,53). Em vez de lançar uma "Conciliação" de diferença,
+    // corrige o valor da linha do Fluxo para o que o banco pagou. Só quando é nítido: mesmo dia, o NOME do favorecido aparece nos dois lados, é a ÚNICA linha livre do Fluxo com esse nome e o ÚNICO pagamento
+    // sem explicação com esse nome no extrato, e a diferença é de até 10%. Vale também no automático. Fica no log "Valores alterados" (de → para) e dá para desfazer por lá.
+    const PALAVRA_COMUM = /^(SISPAG|BOLETO|PAGO|PAGAMENTO|PIX|TED|DOC|LTDA|EIRELI|COMERCIO|COMERCIAL|INDUSTRIA|INDUSTRIAL|IND|BRASILEIRA|BRASIL|SERVICOS|PRESTACAO|FORNECEDOR|FORNECEDORES|CONTA|BANCO|ITAU|UNIBANCO|EMPRESA|SEGUROS|COMPANHIA|GERAIS|DEBITO|CREDITO|TRIBUTOS|IMPOSTO|FOLHA|SALARIOS|SALARIO|NOTA|NF|DUPLICATA|DUPLICATAS|PARCELA|NUMERO|DOC|CNPJ|CPF|APLIC|APLICACAO)$/;
+    const toksNome = t => new Set(String(t || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Z ]/g, ' ').split(/\s+/).filter(w => w.length >= 4 && !PALAVRA_COMUM.test(w)));
+    const compartilha = (A, B) => [...A].some(w => B.has(w));
+    dias.forEach(d => {
+      const pend = extDia[d].filter(l => !l.explicada && casavel(l));
+      pend.forEach(l => {
+        if (l.explicada) return; const tl = toksNome(l.r.historico_bancario); if (!tl.size) return;
+        const cand = livres(d).filter(x => !x.cls && x.c !== l.c && compartilha(tl, toksNome(x.nome)));
+        if (cand.length !== 1) return; const x = cand[0];
+        if (pend.filter(o => o !== l && !o.explicada && compartilha(toksNome(o.r.historico_bancario), toksNome(x.nome))).length) return;   // mais de um pagamento do mesmo favorecido no dia: ambíguo, fica para o dono
+        if (livres(d).some(o => o !== x && o.c === l.c)) return;   // existe outra linha do Fluxo com o valor exato: não é erro de digitação
+        const dif = Math.abs(x.c - l.c); if (dif === 0 || dif > Math.max(100, Math.round(l.c * 0.1))) return;
+        x.usado = true; l.explicada = true; l.via = 'valor do Fluxo corrigido pelo extrato';
+        ajustesCent.push({ id: x.id, dia: d, de: x.c, para: l.c, nome: x.nome, chave: chavePag(x.h), h: x.h, nomeUnico: true });
+        x.c = l.c;   // o fechamento do dia (logo abaixo) já enxerga o valor corrigido: não lança Conciliação de diferença
+      });
+    });
     // passada B: mesmo dia, a saída do extrato = SOMA exata de linhas do Fluxo (qualquer tipo, menos aplicação/tarifa)
     dias.forEach(d => extDia[d].filter(l => !l.explicada && casavel(l)).sort((a, b) => b.c - a.c).forEach(l => {
       const it = livres(d); if (!it.length) return; const sel = exatoSubset(it, l.c); if (sel) { sel.forEach(k => { it[k].usado = true; }); l.explicada = true; l.via = 'soma de ' + sel.length; }
@@ -918,11 +938,11 @@
     }
     rel.gnreEstados = gnreEstados;
     rel.ajustesCent = ajustesCent;
-    if (!simular && ajustesCent.length && !root.__flAuto) { // idem
+    if (!simular && ajustesCent.some(a => !root.__flAuto || a.nomeUnico)) { // no automático só vale o ajuste "nome único no dia" (pedido do dono 15/12/2026); o de centavos de tributo continua só no manual
       const log = []; let ok = 0;
-      for (const a of ajustesCent) {
+      for (const a of ajustesCent.filter(a => !root.__flAuto || a.nomeUnico)) {
         const r = await _supaClient.from('lancamentos_extrato').update({ valor_saida: a.para / 100 }).eq('id', a.id).eq('fonte', 'fluxo').in('status_conciliacao', ['pendente']);
-        if (!r.error) { ok++; log.push({ id: a.id, em: new Date().toISOString(), por: quemFez(), dia: a.dia, nome: a.nome, de: a.de / 100, para: a.para / 100, via: 'tributo: ajuste de centavos pelo extrato' }); tolMem[a.chave] = (tolMem[a.chave] || 0) + 1; }
+        if (!r.error) { ok++; log.push({ id: a.id, em: new Date().toISOString(), por: quemFez(), dia: a.dia, nome: a.nome, de: a.de / 100, para: a.para / 100, via: a.nomeUnico ? 'valor do Fluxo corrigido pelo extrato (favorecido único no dia)' : 'tributo: ajuste de centavos pelo extrato' }); if (!a.nomeUnico) tolMem[a.chave] = (tolMem[a.chave] || 0) + 1; }
       }
       try { S.s('fl_tol_pagadores_' + EID(), tolMem); } catch (e) {}
       gravarLogValor(log); rel.ajustesAplicados = ok;
