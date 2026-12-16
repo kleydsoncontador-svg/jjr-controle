@@ -1299,7 +1299,7 @@
     ['lancctbProcessarTributosBtn', async () => { try { await _lancctbPagSemNota(); } catch (e) { console.warn('Pagamento sem nota', e); } }]
   ];
   async function extratoDoMes(eid, de, ate) {
-    const r = await _lancctbFetchTudo(() => _supaClient.from('lancamentos_extrato').select('id,conta_bancaria_id,status_conciliacao').eq('empresa_eid', eid).gte('data_pagamento', de).lte('data_pagamento', ate).order('id'));
+    const r = await _lancctbFetchTudo(() => _supaClient.from('lancamentos_extrato').select('id,conta_bancaria_id,status_conciliacao').eq('empresa_eid', eid).gte('data_pagamento', de).lte('data_pagamento', ate).order('data_pagamento').order('id')); // 16/12/2026: ordenar só por id fazia o banco varrer a tabela inteira (13 s numa página, estourava o limite de 8 s na Rufato com 38 mil linhas no mês); data+id usa o índice (35 ms)
     if (r.error) throw r.error;
     return r.data || [];
   }
