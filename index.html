@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-15-33">
+<meta name="app-build" content="2026-12-15-34">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -60177,6 +60177,90 @@ async function _aplicfinItauAutMaisViaOcr(file,pageCount){
   };
 }
 
+// ── Itaú Empresas "Dados do resumo" do APLIC AUT MAIS (modelo da Ottimizza, 15/12/2026, pedido do dono: "aprende a ler ele") ──
+// Quadro único do mês: linhas Principal / Bruto / Líquido × (Saldo anterior, Aplicações, Rendimento apurado, Resgates, Saldo final,
+// Rendimento pago, I.O.F. pago, I.R. pago). Vem em texto OU em imagem (OCR). Usa o MESMO modelo e as MESMAS chaves (itau_aplic_aut_mais.*)
+// do extrato diário, então o mapeamento de colunas já ensinado vale. Só devolve se TODAS as conferências fecharem (nunca grava número chutado).
+function _autMaisResumoParse(linhas){
+  const T=linhas.join('\n');
+  if(!/Dados\s+do\s+resumo/i.test(T)||!/Rendimento\s+apurado/i.test(T)||!/Principal/i.test(T)) return null;
+  const MESES={janeiro:1,fevereiro:2,marco:3,abril:4,maio:5,junho:6,julho:7,agosto:8,setembro:9,outubro:10,novembro:11,dezembro:12};
+  const mP=T.match(/Per.{1,3}odo\s*:?\s*([A-Za-zÀ-ÿ]+)\s*\/\s*(20\d\d)/i);
+  const mes=mP?MESES[mP[1].normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase()]:null;
+  const competence=mes?(mP[2]+'-'+String(mes).padStart(2,'0')):null;
+  const NUM=/-?\d{1,3}(?:\.\d{3})*,\d{2}/g, pv=s=>parseFloat(s.replace(/\./g,'').replace(',','.')), r2=v=>Math.round(v*100)/100;
+  const lin={};
+  linhas.forEach(l=>{
+    const m=String(l).match(/^\W*(Principal|Bruto|L\S{0,2}quido)\b(.*)$/i); if(!m) return;
+    const ns=m[2].match(NUM)||[]; if(ns.length<8) return;
+    const k=/^pr/i.test(m[1])?'principal':/^br/i.test(m[1])?'bruto':'liquido';
+    if(!lin[k]) lin[k]=ns.slice(-8).map(pv);
+  });
+  const erro=d=>({error:'ITAU_AUT_MAIS_RESUMO_NAO_FECHA',detail:d,validations:[],warnings:[]});
+  if(!competence) return erro('não achei o período (mês/ano) do resumo.');
+  if(!lin.principal||!lin.bruto||!lin.liquido) return erro('não achei as 3 linhas (Principal, Bruto e Líquido) com 8 valores cada.');
+  const P=lin.principal, B=lin.bruto, L=lin.liquido;
+  // colunas: 0 saldo anterior, 1 aplicações, 2 rendimento apurado, 3 resgates, 4 saldo final, 5 rendimento pago, 6 IOF, 7 IRRF
+  const validations=[], falhas=[];
+  const conf=(nome,a,b,det)=>{ const ok=Math.abs(a-b)<=0.005; validations.push({name:nome,ok,detail:det+' ('+r2(a).toFixed(2)+' × '+r2(b).toFixed(2)+')'}); if(!ok) falhas.push(det); };
+  conf('principal',P[0]+P[1]-P[3],P[4],'Principal: saldo anterior + aplicações − resgates = saldo final');
+  conf('bruto',B[0]+B[1]+B[2]-B[3],B[4],'Bruto: saldo anterior + aplicações + rendimento apurado − resgates = saldo final');
+  conf('rend_pago',B[5]-B[6]-B[7],L[5],'Rendimento pago bruto − IOF − IRRF = líquido');
+  conf('resgate_bruto_menos_principal',B[3]-P[3],B[5],'Resgate bruto − resgate principal = rendimento pago');
+  conf('aplicacoes',B[1],P[1],'Aplicações iguais nas linhas Bruto e Principal');
+  if(falhas.length) return erro(falhas.join('; ')+'.');
+  const M='itau_aplic_aut_mais';
+  const mk=(sec,k,lbl,val,ct)=>({key:M+'.'+sec+'.'+k,label:lbl,section:sec==='month_total'?'Dados do resumo (mês)':'Posição final',product:null,value:(val==null?null:r2(val)),calculationType:ct});
+  const sources=[
+    mk('month_total','applications','Resumo → Aplicações',B[1],'DIRECT_TOTAL'),
+    mk('month_total','principal_redeemed','Resumo → Resgates (Principal)',P[3],'DIRECT_TOTAL'),
+    mk('month_total','gross_redeemed','Resumo → Resgates (Bruto)',B[3],'DIRECT_TOTAL'),
+    mk('month_total','iof_retido','Resumo → I.O.F. pago no mês',B[6],'DIRECT_TOTAL'),
+    mk('month_total','irrf_retido','Resumo → I.R. pago no mês',B[7],'DIRECT_TOTAL'),
+    mk('month_total','net_redeemed','Resumo → Resgates (Líquido)',L[3],'DIRECT_TOTAL'),
+    mk('month_total','paid_yield_gross','Resumo → Rendimento pago no mês (Bruto)',B[5],'DIRECT_TOTAL'),
+    mk('month_total','paid_yield_net','Resumo → Rendimento pago no mês (Líquido)',L[5],'DIRECT_TOTAL'),
+    mk('month_total','accrued_yield_gross','Resumo → Rendimento apurado no mês (Bruto)',B[2],'DIRECT_TOTAL'),
+    mk('final_position','principal','Resumo → Saldo final (Principal)',P[4],'LAST_POSITION'),
+    mk('final_position','gross','Resumo → Saldo final (Bruto)',B[4],'LAST_POSITION'),
+    mk('final_position','net','Resumo → Saldo final (Líquido)',L[4],'LAST_POSITION'),
+  ];
+  return { bank:'ITAU', model:M, competence, account:null,
+    fingerprint:_aplicfinFingerprint('ITAU',M+'_resumo',['Dados do resumo','Rendimento apurado no mês','I.O.F. pago no mês']),
+    productMode:'single', products:[], sources, validations, warnings:[], pageCount:1 };
+}
+async function _aplicfinParseItauAutMaisResumo(pdf){
+  if(pdf.numPages>2) return null;
+  const page=await pdf.getPage(1), content=await page.getTextContent();
+  if(!content.items.some(i=>i.str&&i.str.trim())) return null; // sem texto = imagem: quem lê é o OCR abaixo
+  const linhas=_aplicfinLinhas(_aplicfinItens(page,content),3).map(L=>L.map(i=>i.s).join(' '));
+  const r=_autMaisResumoParse(linhas);
+  return r&&!r.error?r:null;
+}
+async function _aplicfinItauAutMaisResumoOcr(pdf,file,statusCb){
+  if(pdf.numPages>2) return null;
+  const chave=file?[file.name,file.size,file.lastModified,'autmaisresumo','v1'].join('|'):null;
+  let texto=await _lancctbOcrCacheGet(chave);
+  if(!texto){
+    if(statusCb) statusCb('Lendo o resumo do Aut Mais em imagem (OCR local, ~10 s)…');
+    const page1=await pdf.getPage(1), worker=await _lancctbOcrEmprestar();
+    try{
+      for(const rot of [0,90,180,270]){
+        const canvas=await _ganhoItauFundoRenderizarPagina(page1,rot,3);
+        const {data}=await worker.recognize(canvas);
+        const t=data.text||'';
+        if(/Dados\s+do\s+resumo/i.test(t)&&/Rendimento/i.test(t)){ texto=t; break; }
+        if(rot===0&&(Number(data.confidence)||0)>=50) return null; // legível, mas não é este modelo
+      }
+    } finally { _lancctbOcrDevolver(worker); }
+    if(!texto) return null;
+  }
+  const r=_autMaisResumoParse(texto.split('\n'));
+  if(r&&!r.error&&chave) await _lancctbOcrCachePut(chave,texto); // só guarda leitura que FECHOU nas conferências
+  if(r&&!r.error) r.warnings=['Resumo em IMAGEM lido por OCR (conferido: os números fecham entre si).'];
+  return r;
+}
+
 // ── MODELO 3: Bradesco "Extrato de CDBs/LETRAS" MULTIPRODUTO ──
 // Um PDF, vários produtos (ex: 2851 - Invest Facil / CDB Fácil / CDB
 // Fidelidade). SEÇÕES: Saldo Anterior / Aplicações / Resgates / Saldo Atual.
@@ -60574,7 +60658,7 @@ async function _aplicfinExtrairSemIA(file,statusCb){
   _convItauGarantirWorker();
   const buf=await file.arrayBuffer();
   const pdf=await pdfjsLib.getDocument({data:buf}).promise;
-  const parsers=[_aplicfinParseItauAplicAutMais,_aplicfinParseItauAplicAutMaisDetalhado,_aplicfinParseItauCdbDi,_aplicfinParseBradescoPadrao,_aplicfinParseBradescoCdbMulti,_aplicfinParseBradescoInvestimentos];
+  const parsers=[_aplicfinParseItauAplicAutMais,_aplicfinParseItauAplicAutMaisDetalhado,_aplicfinParseItauAutMaisResumo,_aplicfinParseItauCdbDi,_aplicfinParseBradescoPadrao,_aplicfinParseBradescoCdbMulti,_aplicfinParseBradescoInvestimentos];
   let parcialCdbDi=null;
   for(const fn of parsers){
     try{
@@ -60596,6 +60680,8 @@ async function _aplicfinExtrairSemIA(file,statusCb){
   // Último recurso: PDF em IMAGEM do Itaú Aut Mais (só o OCR consegue ler) —
   // mesmo leitor que o "Importar PDF" das Aplicações Financeiras já usa.
   try{ const r=await _aplicfinItauAutMaisViaOcr(file,pdf.numPages); if(r) return r; }catch(e){ console.error('Parser aplicfin Itaú Aut Mais OCR:',e); }
+  // Resumo do mês do Aut Mais (Itaú Empresas, modelo da Ottimizza) em imagem — 15/12/2026
+  try{ const r=await _aplicfinItauAutMaisResumoOcr(pdf,file,statusCb); if(r) return r; }catch(e){ console.error('Parser aplicfin Itaú Aut Mais Resumo OCR:',e); }
   try{ const r=await _aplicfinParseBradescoInvestimentosOcr(pdf); if(r) return r; }catch(e){ console.error('Parser aplicfin Bradesco Investimentos OCR:',e); }
   return null;
 }
@@ -61296,7 +61382,7 @@ async function _ganhoExtrairDeterministico(file,eid,pid,statusEl){
 
   const itau=await _aplicfinExtrairSemIA(file,msg=>{ if(statusEl) statusEl.textContent=msg; });
   if(itau&&itau.error){
-    toast('Itaú CDB-DI (imagem): os números lidos por OCR não fecham entre si — '+(itau.detail||'')+' Nada foi gravado.','err');
+    toast('Extrato Itaú (imagem): os números lidos por OCR não fecham entre si — '+(itau.detail||'')+' Nada foi gravado.','err');
     if(statusEl) statusEl.textContent='';
     return 'NAO_RECONHECIDO';
   }
