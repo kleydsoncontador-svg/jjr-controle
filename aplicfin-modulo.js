@@ -114,7 +114,7 @@
     const r = await _supaClient.from('aplicacoes_financeiras').select('id,nome,conta_bancaria_id,levar_aplicacao_para_extrato,levar_resgate_para_extrato,valor_usar_extrato').eq('empresa_eid', eid).eq('ativo', true);
     if (r.error) throw r.error;
     const aps = r.data || []; if (!aps.length) return null;
-    const rel = { importados: 0, ligados: 0, gerados: 0, avisos: [] };
+    const rel = { importados: 0, ligados: 0, gerados: 0, avisos: [], criados: [] };
     const movsMes = async ids => { const q = await _supaClient.from('aplicacoes_financeiras_movimentos').select('id,aplicacao_id,tipo,data,valor_bruto,valor_liquido,valor_principal,lancamento_extrato_id').in('aplicacao_id', ids).in('tipo', ['aplicacao', 'resgate']).gte('data', mes + '-01').lt('data', ate(mes)); if (q.error) throw q.error; return q.data || []; };
     // 1) importar
     const antes = await movsMes(aps.map(a => a.id));
@@ -177,13 +177,15 @@
         if (zera[conta] && Math.abs(depois) > 0.015) { rel.avisos.push('dia ' + dia(d) + ': o saldo do dia ficaria R$ ' + fm(depois) + ' (esta conta fecha o dia em zero) — não levei ' + itens.length + ' lançamento(s); falta lançamento no extrato do banco?'); continue; }
         for (const x of itens) {
           const { m, a, ehA, vx } = x;
+          const jaFeito = await _supaClient.from('lancamentos_extrato').select('id,status_conciliacao').eq('hash_dedup', 'aplicacao_financeira_mov_' + m.id).maybeSingle();
+          if (jaFeito.data) { rel.avisos.push('dia ' + dia(m.data) + ': este lançamento já foi gerado e desfeito antes (o saldo não batia) — revise o extrato do banco; fica ignorado até você decidir'); continue; }
           const ref = (typeof _flContaRef === 'function' && _flContaRef(eid, a.conta_bancaria_id) && !(typeof _flDesdeRef === 'function' && _flDesdeRef(eid) && String(m.data || '') < _flDesdeRef(eid))) ? { status_conciliacao: 'referencia' } : {};
           const ins = await _supaClient.from('lancamentos_extrato').insert(Object.assign({
             empresa_eid: eid, conta_bancaria_id: a.conta_bancaria_id, data_pagamento: m.data, valor_saida: ehA ? vx : 0, valor_entrada: ehA ? 0 : vx,
             historico_bancario: (ehA ? 'Aplicação Financeira' : 'Resgate Financeiro') + ' - ' + a.nome, origem_importacao: 'aplicacao_financeira', hash_dedup: 'aplicacao_financeira_mov_' + m.id
           }, ref)).select().single();
           if (ins.error) { rel.avisos.push('gerar ' + m.data + ': ' + ins.error.message); continue; }
-          await _supaClient.from('aplicacoes_financeiras_movimentos').update({ lancamento_extrato_id: ins.data.id }).eq('id', m.id); rel.gerados++;
+          await _supaClient.from('aplicacoes_financeiras_movimentos').update({ lancamento_extrato_id: ins.data.id }).eq('id', m.id); rel.gerados++; rel.criados.push({ id: ins.data.id, movId: m.id, conta: a.conta_bancaria_id, data: m.data });
         }
       }
     }
@@ -191,9 +193,18 @@
     return rel;
   }
 
+  // desfaz (de forma segura) lançamentos que ESTE motor gerou quando o saldo não bateu: estorna a classificação (nunca apaga contábil), deixa o lançamento do extrato como ignorado e solta o movimento
+  async function desfazerGerados(itens) {
+    if (!itens || !itens.length || typeof _flMarcarIgnorado !== 'function') return 0;
+    const ids = itens.map(i => i.id);
+    await _flMarcarIgnorado(ids, true);
+    await _supaClient.from('aplicacoes_financeiras_movimentos').update({ lancamento_extrato_id: null }).in('id', itens.map(i => i.movId));
+    return ids.length;
+  }
+
   function iniciar() {
     const m = document.getElementById('aplicfinModMes'); if (m && !m.value) m.value = mesAtual();
     render();
   }
-  root.AplicFinMod = { iniciar, render, abrir, gerar, automatico, detalhe, busca: v => { busca = v; render(); } };
+  root.AplicFinMod = { iniciar, render, abrir, gerar, automatico, desfazerGerados, detalhe, busca: v => { busca = v; render(); } };
 })(window);

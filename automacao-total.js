@@ -1315,7 +1315,7 @@
     fechar();
     const aviso = window.toast, ir = window.goPage, abrirEmp = window.abrirLancctbEmpresa, perguntar = window.confirm, alertar = window.alert;
     const comFluxo = c => typeof _flContaRef === 'function' && _flContaRef(eid, c);
-    let gerados = 0, falta = 0, total = 0, semBater = 0;
+    let gerados = 0, falta = 0, total = 0, semBater = 0; let criadosAplic = [], desfeitos = 0;
     const emp = S.emps().find(e => String(e.eid) === eid) || {}, semFolha = ((emp.fechMes || {})[mes] || {}).fopag === 'na';
     const ocupado = () => aviso('Aguarde: Lançamentos Contábeis está processando a empresa ' + eid + ' por trás.', 'err');
     rodandoLanc = eid;
@@ -1363,7 +1363,7 @@
         }
       };
       if (!soTxt) {
-        try { await aplicAutoUma(eid, mes); } catch (e) { console.warn('Aplicações Automáticas', eid, e); }
+        try { const ra = await aplicAutoUma(eid, mes); if (ra && ra.criados) criadosAplic = ra.criados; } catch (e) { console.warn('Aplicações Automáticas', eid, e); }
         try { await ignorarSempreAuto(eid, de, ate); } catch (e) { console.warn('Ignorar Sempre', eid, e); }
         await abrirConta(contas[0]);
         await rodada();
@@ -1374,8 +1374,16 @@
       const depois = await extratoDoMes(eid, de, ate);
       falta = depois.filter(x => x.status_conciliacao === 'pendente').length;
       total = depois.filter(x => ['pendente', 'conciliado'].includes(x.status_conciliacao)).length;
-      for (const c of contas.filter(comFluxo)) { await abrirConta(c); const d = await _flDiasSemBater(c, de, ate).catch(() => null); if (d === null || d.length) semBater++; }
-      if (!soTxt) await anotar('lanc', { [mes]: { [eid]: { st: falta || semBater ? 'parcial' : 'ok', msg: [falta ? 'Faltam ' + falta + ' de ' + total + ' lançamentos' : '', semBater ? 'banco não bate em ' + semBater + ' conta(s)' : ''].filter(Boolean).join('; ') || 'Todos os ' + total + ' classificados' } } });
+      for (const c of contas.filter(comFluxo)) {
+        await abrirConta(c); let d = await _flDiasSemBater(c, de, ate).catch(() => null);
+        // saldo não bate e este processamento gerou aplicação/resgate nesta conta a partir do 1º dia que não bate → desfaz só o que ele gerou e confere de novo (dono, 15/12/2026)
+        const meus = Array.isArray(d) && d.length ? criadosAplic.filter(x => String(x.conta) === String(c) && x.data >= d[0]) : [];
+        if (meus.length && window.AplicFinMod) {
+          try { desfeitos += await AplicFinMod.desfazerGerados(meus); await abrirConta(c); d = await _flDiasSemBater(c, de, ate).catch(() => null); } catch (e) { console.warn('desfazer aplicações', e); }
+        }
+        if (d === null || d.length) semBater++;
+      }
+      if (!soTxt) await anotar('lanc', { [mes]: { [eid]: { st: falta || semBater ? 'parcial' : 'ok', msg: [falta ? 'Faltam ' + falta + ' de ' + total + ' lançamentos' : '', semBater ? 'banco não bate em ' + semBater + ' conta(s)' : '', desfeitos ? desfeitos + ' lançamento(s) de aplicação gerado(s) foram desfeitos (o saldo não batia)' : ''].filter(Boolean).join('; ') || 'Todos os ' + total + ' classificados' } } });
       if (!falta && !semBater) {
         for (const c of contas) { await abrirConta(c); await exportarLancctbRegistroContabilTxt(); }
         if (gerados) await anotar('txt', { [mes]: { [eid]: { st: gerados === contas.length ? 'ok' : 'falha', msg: gerados + ' de ' + contas.length + ' TXT gerado(s)' } } });
