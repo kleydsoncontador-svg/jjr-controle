@@ -943,13 +943,25 @@
   }
   // trecho do nome que a NIBO e o Ottimizza procuram
   const nomeRobo = e => String(e.nome || '').replace(/[^\p{L}\p{N} &'\-.]/gu, ' ').trim().split(/\s+/).slice(0, 2).join(' ');
+  // 15/12/2026 (dono): "no próximo fechamento, esqueça de rodar o robô Baixar NIBO se todos os pedidos já estão marcados" (já chegou, verificado, nomeado).
+  // Vale para o mês inteiro: nenhuma empresa ativa tem documento pedido sem marca na Visão geral. Com empresa escolhida, olha só ela.
+  function niboDesnecessario(mes, eid) {
+    const es = empresas(mes).filter(e => !eid || String(e.eid) === String(eid));
+    let temPedido = false;
+    for (const e of es) {
+      const docs = itensDoMes(S.chk(String(e.eid)), 'documentos', e.eid, mes);
+      if (!docs.length) continue; temPedido = true;
+      if (docs.some(i => !(i.meses || {})[mes])) return false;
+    }
+    return temPedido;
+  }
   function robosAqui(ids) {
     const ls = ids.map(acharLinha).filter(l => l && ROBOS[l.id] && podeRodar(l.id)), f = fechAtual(), es = empresas(f);
     if (!ls.length) { toast('Este robô é só do Kleydson.', 'err'); return; }
     const w = janela(ls.length > 1 ? '▶ Processar robôs' : '▶ ' + ls[0].nome, '<div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px"><label>De <input type="month" class="fi" data-de value="' + f + '"></label><label>até <input type="month" class="fi" data-ate value="' + f + '"></label>'
       + '<label>Empresa <select class="fi" data-emp style="max-width:300px"><option value="">Todas</option>' + es.map(e => '<option value="' + E(e.eid) + '"' + (String(e.eid) === empSel() ? ' selected' : '') + '>' + E(e.eid + ' - ' + e.nome) + '</option>').join('') + '</select></label>'
       + '<label data-blnome style="display:none">Nome que a NIBO e o Ottimizza vão procurar <input class="fi" data-nome maxlength="60"></label></div>'
-      + ls.map(l => '<label style="display:flex;gap:6px"><input type="checkbox" data-id="' + E(l.id) + '" checked>' + E(l.nome) + '</label>').join('')
+      + ls.map(l => { const pula = l.id === 'nibo' && niboDesnecessario(f, empSel()); return '<label style="display:flex;gap:6px"><input type="checkbox" data-id="' + E(l.id) + '"' + (pula ? '' : ' checked') + '>' + E(l.nome) + (pula ? ' <span style="color:#16a34a;font-weight:700">— não precisa: todos os pedidos de ' + mmaa(f) + ' já estão marcados na Visão geral</span>' : '') + '</label>'; }).join('')
       + '<div style="margin-top:10px">' + b('rodar', '▶ Abrir no computador', '', 'bp') + '</div>'
       + '<div data-aviso style="display:none;margin-top:8px;padding:8px 10px;border:2px solid #d97706;border-radius:8px;font-weight:700">Pedido enviado. Em instantes o Windows avisa no canto da tela que começou. Sem aviso? Falta instalar neste computador (1 vez): atalho “Instalar botão NIBO no site”, na área de trabalho.</div>'
       + '<div style="color:var(--slate);margin:8px 0 14px">Rodam escondidos, um depois do outro; o Windows avisa no canto quando começar e terminar (Ottimizza e ONVIO ainda abrem o navegador deles). Tributos: o mês é o do pagamento das guias. Portal Nacional: baixa tudo o que houver de novo. Se o navegador perguntar, permita.</div>'
