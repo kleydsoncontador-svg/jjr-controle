@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-16-61">
+<meta name="app-build" content="2026-12-16-62">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -29467,6 +29467,43 @@ async function _lancctbProcessarFopag(){
           if(await marcarPessoaIdentificada(l,'PESSOA IDENTIFICADA',pe.nome,pe.cpf)) pessoasMarcadas++;
           semAchado++; continue;
         }
+      }
+      // ── Caminho 1c-0 (pedido do dono 16/12/2026, Kazangil 19/10: SISPAG SALÁRIOS de R$ 19.003,33 com os 7 comprovantes por pessoa subidos — "abre um crédito para vários débitos"; REGRA PADRÃO, toda empresa):
+      // Sispag Salários SEM pessoa identificada cujos comprovantes de pagamento do MESMO dia (ou do fim de semana anterior, se pago na segunda) PENDENTES somam EXATAMENTE o valor do banco (2+ pessoas): abre 1 crédito do banco e 1 débito POR PESSOA.
+      // Cada pessoa baixa o que a folha manda (adiantamento/salário da 1ª tentativa em que ela aparece, nunca o que já foi consumido) e o que passar da folha — ou a pessoa que não está na folha — vai para "Diferença folha" (conta padrão/regra). Só grava se todas as partes têm conta.
+      if(!matchIndiv&&!fluxoDaPend&&/SISPAG/.test(_norm(l.historico_bancario))&&/SALARIO/.test(_norm(l.historico_bancario))){
+        try{
+          const hSemM=String(l.historico_bancario||'').replace(/^\s*\[DIFEREN[^\]]*sem composição identificada\]\s*/i,'');
+          if(!histTemNomePessoa(hSemM)){
+            const dm=new Date(l.data_pagamento+'T00:00:00'); const dmin=new Date(dm); dmin.setDate(dmin.getDate()-(dm.getDay()===1?3:0));
+            const { data: csD } = await _supaClient.from('comprovantes_bancarios').select('id,data_pagamento,cliente_fornecedor_nome,cnpj_cpf,valor_pago,conta_bancaria_id,status_conciliacao').eq('empresa_eid',eid).eq('status_conciliacao','pendente').gte('data_pagamento',dmin.toISOString().slice(0,10)).lte('data_pagamento',l.data_pagamento).limit(500);
+            const cdd=(csD||[]).filter(x=>!x.conta_bancaria_id||String(x.conta_bancaria_id)===String(contaId));
+            const somaCd=Math.round(cdd.reduce((a,x)=>a+Math.round(Number(x.valor_pago)*100),0))/100;
+            if(cdd.length>=2&&Math.abs(somaCd-l.valor_saida)<=0.01){
+              const partesD=[]; let okD=true;
+              const compBase=tentativas&&tentativas[0]?(tentativas[0].competencia||''):(diaPgto<=14?cAnt:cMes);
+              const consTmp=new Set();
+              for(const cp of cdd){
+                let achou=null;
+                for(const t of (tentativas||[])){ const r=relatorios.find(x=>x.tipo===t.tipo&&(x.competencia===t.competencia||_compDig(x.competencia)===_compDig(t.competencia))&&calOk(x)); if(!r) continue; const pp=identificaPessoa((cp.cliente_fornecedor_nome||'')+' '+(cp.cnpj_cpf||''),r.dados.pessoas||[]); if(pp&&!consEx.has(chaveConsumoFolha(r,pp))&&!consTmp.has(chaveConsumoFolha(r,pp))){ achou={r,pp}; break; } }
+                const pago=Math.round(Number(cp.valor_pago)*100)/100;
+                if(achou){
+                  const cc=contaDaPessoa(achou.pp,achou.r.tipo); if(!cc){ okD=false; break; }
+                  const compR=achou.r.dados.competencia||achou.r.competencia, baixa=Math.min(pago,Math.round(Number(achou.pp.valor)*100)/100);
+                  partesD.push({ origem:'folha', valor:baixa, historico:(String(cc.classificacao||'').startsWith('1.2.9')?`Pagamento ao sócio ${achou.pp.nome}`:`Pagamento ref. ${_rotP(achou.pp,achou.r.tipo)} ${compR} - ${achou.pp.nome}`), conta_contabil_id:cc.id, nome:cp.cliente_fornecedor_nome||achou.pp.nome, cpf:achou.pp.cpf||cp.cnpj_cpf||null, comprovante_id:cp.id });
+                  consTmp.add(chaveConsumoFolha(achou.r,achou.pp));
+                  if(pago-baixa>0.009){ const hD=`Diferença folha ${compR} - ${achou.pp.nome}`, cD=await contaPelaRegraDaParte(hD); if(!cD){ okD=false; break; } partesD.push({ origem:'folha', valor:Math.round((pago-baixa)*100)/100, historico:hD, conta_contabil_id:cD, nome:cp.cliente_fornecedor_nome||achou.pp.nome, cpf:achou.pp.cpf||cp.cnpj_cpf||null, comprovante_id:cp.id }); }
+                } else {
+                  const hD=`Diferença folha ${compBase} - ${cp.cliente_fornecedor_nome}`, cD=await contaPelaRegraDaParte(hD); if(!cD){ okD=false; break; }
+                  partesD.push({ origem:'folha', valor:pago, historico:hD, conta_contabil_id:cD, nome:cp.cliente_fornecedor_nome||null, cpf:cp.cnpj_cpf||null, comprovante_id:cp.id });
+                }
+              }
+              if(okD&&Math.abs(partesD.reduce((a,x)=>a+x.valor,0)-l.valor_saida)<=0.01){
+                if(await postarFolhaAberta(l,partesD)){ consTmp.forEach(k=>consEx.add(k)); resolvidos++; continue; }
+              }
+            }
+          }
+        }catch(e){ console.warn('FOPAG caminho 1c-0 (comprovantes por pessoa):',e); }
       }
       // ── Caminho 1c (pedido do dono 15/12/2026, Super Troca 166 — REGRA PADRÃO, vale para toda empresa): "Sispag Salários" SEM pessoa identificada e maior que a folha do mês certo
       // (salário do mês anterior se pago até o dia 14; adiantamento do próprio mês se pago depois — mesma ordem das "tentativas"): debita PESSOA POR PESSOA o que a folha manda e a SOBRA vai para a conta padrão "Diferença de folha".
