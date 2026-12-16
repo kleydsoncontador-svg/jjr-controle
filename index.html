@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-15-41">
+<meta name="app-build" content="2026-12-15-42">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -1085,7 +1085,7 @@ html.dark-mode span.af-sem-txt-badge, :root[data-theme="dark"] span.af-sem-txt-b
 <script src="dre-previa.js?v=2"></script>
 <script src="contab-anterior.js?v=1"></script>
 <script src="timesheet.js?v=26"></script>
-<script src="automacao-total.js?v=81"></script>
+<script src="automacao-total.js?v=82"></script>
 <script src="automacao-importar.js?v=16"></script>
 <script src="automacao-conversores.js?v=1"></script>
 <script src="pa-documentos.js?v=5"></script>
@@ -40397,6 +40397,30 @@ async function _lancctbRufatoCteBuscarArquivosDoMes(anoMes){
     }
     return out;
   }catch{ return []; }
+}
+// 15/12/2026 (Lívia 255): último passo do Processar da Automação Total. Empresa com a conta padrão "Pagamento sem nota fiscal" cadastrada: todo pagamento que sobrou pendente (já passou por NF, comprovante, Fluxo, regra, FOPAG e tributos) e que não é tributo vai para essa conta.
+async function _lancctbPagSemNota(){
+  const eid=_lancctbEidAtual, contaId=_lancctbExtratoContaSel; if(!eid||!contaId) return 0;
+  const num=(S.g('lancctb_contas_padrao_'+eid)||{}).pag_sem_nota; if(!num) return 0;
+  const [{ data: cp }, { data: ag }] = await Promise.all([
+    _supaClient.from('plano_contas').select('id,classificacao').eq('empresa_eid',eid).eq('numero_conta',String(num)).maybeSingle(),
+    _supaClient.from('agencias_bancarias').select('conta_contabil_id,plano_contas(classificacao)').eq('id',contaId).single(),
+  ]);
+  if(!cp||!ag||!ag.conta_contabil_id) return 0;
+  const { data: pend } = await _lancctbFetchTudo(()=>_lancctbAplicarFiltroPeriodo(_supaClient.from('lancamentos_extrato').select('id,data_pagamento,valor_saida,valor_entrada,historico_bancario').eq('empresa_eid',eid).eq('conta_bancaria_id',contaId).eq('status_conciliacao','pendente').gt('valor_saida',0)));
+  let n=0;
+  for(const l of (pend||[])){
+    if(Number(l.valor_entrada)>0||_lancctbHistoricoEhTributo(l.historico_bancario)) continue;
+    const v=Math.round(Number(l.valor_saida)*100)/100, hist=`Pagamento a classificar - ${String(l.historico_bancario||'').slice(0,90)}`.trim();
+    const linhas=[
+      { empresa_eid:eid, data:l.data_pagamento, classificacao:cp.classificacao, conta_contabil_id:cp.id, tipo:'D', valor:v, historico:hist, lancamento_extrato_id:l.id, origem_match:'regra' },
+      { empresa_eid:eid, data:l.data_pagamento, classificacao:ag.plano_contas.classificacao, conta_contabil_id:ag.conta_contabil_id, tipo:'C', valor:v, historico:hist, lancamento_extrato_id:l.id, origem_match:'regra' },
+    ];
+    const { error } = await _supaClient.rpc('criar_lancamento_partida_dobrada',{ linhas });
+    if(error){ console.warn('Pagamento sem nota:',error.message); continue; }
+    await _supaClient.from('lancamentos_extrato').update({status_conciliacao:'conciliado'}).eq('id',l.id); n++;
+  }
+  return n;
 }
 async function _lancctbProcessarCtesRufato(){
   if(String(_lancctbEidAtual)!=='4'){ toast('Esse botão só existe pra Rufato.','err'); return; }

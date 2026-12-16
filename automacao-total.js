@@ -1258,7 +1258,9 @@
     ['lancctbProcessarFopagBtn', () => _lancctbRodarBotao('_lancctbProcessarFopag', [])],
     ['lancctbProcessarTributosBtn', () => _lancctbRodarBotao('_lancctbProcessarTributos', [])],
     // CT-e (Rufato): por último, depois de tributos — só existe o botão nessa empresa (15/12/2026); falha dele não derruba o resto
-    ['lancctbProcessarCtesBtn', async () => { try { await _lancctbProcessarCtesRufato(); } catch (e) { console.warn('CT-e', e); } }]
+    ['lancctbProcessarCtesBtn', async () => { try { await _lancctbProcessarCtesRufato(); } catch (e) { console.warn('CT-e', e); } }],
+    // por último de tudo: pagamento que sobrou sem nota vai para a conta padrão "Pagamento sem nota fiscal" (só empresa que cadastrou)
+    ['lancctbProcessarTributosBtn', async () => { try { await _lancctbPagSemNota(); } catch (e) { console.warn('Pagamento sem nota', e); } }]
   ];
   async function extratoDoMes(eid, de, ate) {
     const r = await _lancctbFetchTudo(() => _supaClient.from('lancamentos_extrato').select('id,conta_bancaria_id,status_conciliacao').eq('empresa_eid', eid).gte('data_pagamento', de).lte('data_pagamento', ate).order('id'));
