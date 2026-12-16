@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-16-60">
+<meta name="app-build" content="2026-12-16-61">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -37958,8 +37958,11 @@ async function _lancctbPassadaNfPagamentoExato(eid,contaId,log,restringirPeriodo
         const tn=_lancctbIdentTokens(nf.nome_emitente||''); if(!tn.length) return false;
         return tn.some(t=>toksHist.some(h=>_lancctbIdentCasa(t,h)))&&_lancctbNomeCompativel([hist],nf.nome_emitente);
       });
-      if(cands.length!==1) continue;
-      pares.push({ l, p:cands[0] }); usoParcela.set(cands[0].id,(usoParcela.get(cands[0].id)||0)+1);
+      // 2+ parcelas de mesmo valor (ex.: Omiexperience, venc. 03/08 e 02/10): vale a que vence no MÊS do pagamento; as anteriores ficam para trás (regra do dono, 16/12/2026)
+      let escolhida=cands.length===1?cands[0]:null;
+      if(!escolhida&&cands.length>1){ const noMes=cands.filter(p=>String(p.data_vencimento).slice(0,7)===data.slice(0,7)); if(noMes.length===1) escolhida=noMes[0]; }
+      if(!escolhida) continue;
+      pares.push({ l, p:escolhida }); usoParcela.set(escolhida.id,(usoParcela.get(escolhida.id)||0)+1);
     }
     const ok=pares.filter(x=>usoParcela.get(x.p.id)===1);
     if(!ok.length) return out;
@@ -38374,6 +38377,12 @@ async function _lancctbRodarMatchingInterno(eid,contaId,statusCb,modo='completo'
   let resolvNF=0,resolvSubsetSum=0,resolvRegra=0,resolvSocio=0,resolvVt=0,aindaPendente=0,resolvAbertas=0;
   // Detalhamento Personalizado (28/11/2026): lotes de desconto de títulos desta conta ainda não conciliados (detalhamento-personalizado.js)
   if(comprovantesReceb) for(let iDp=comprovantesReceb.length-1;iDp>=0;iDp--) if(comprovantesReceb[iDp].tipo_operacao==='desconto_titulo') comprovantesReceb.splice(iDp,1);
+  // 16/12/2026 (dono, Kazangil 19/10 e 26/10): boleto que JÁ foi conciliado (qualquer linha do mesmo documento+cliente+data) não pode deixar a "Liquidação" irmã pendente entrar como âncora — ela some da soma do lote do dia e o crédito do banco nunca fecha.
+  try{ if(comprovantesReceb&&comprovantesReceb.length&&(modo==='completo'||modo==='comprovantes_recebimento')){
+    const _dts=[...new Set(comprovantesReceb.map(c=>c.data_pagamento))], _kc=new Set();
+    for(let i=0;i<_dts.length;i+=20){ const { data:cc } = await _lancctbFetchTudo(()=>_supaClient.from('comprovantes_recebimento').select('documento_numero,cliente_fornecedor_nome,data_pagamento').eq('empresa_eid',eid).eq('status_conciliacao','conciliado').in('data_pagamento',_dts.slice(i,i+20)).order('id',{ascending:true})); (cc||[]).forEach(x=>_kc.add(x.documento_numero+'|'+x.cliente_fornecedor_nome+'|'+x.data_pagamento)); }
+    if(_kc.size) for(let i=comprovantesReceb.length-1;i>=0;i--){ const c=comprovantesReceb[i]; if((c.tipo_operacao==='liquidacao'||c.tipo_operacao==='valor_boleto')&&_kc.has(c.documento_numero+'|'+c.cliente_fornecedor_nome+'|'+c.data_pagamento)) comprovantesReceb.splice(i,1); }
+  } }catch(eKc){ console.warn('Liquidação órfã de boleto já conciliado:',eKc); }
   let _detPersPend=[]; try{ if(window.DetPers&&(modo==='completo'||modo==='comprovantes_recebimento')) _detPersPend=await DetPers.lotesPendentes(eid,contaId); }catch(eDp){ console.warn('Desconto de títulos:',eDp); }
   const diagAglutinado=[]; // por que um pagamento que parece soma de várias linhas do Fluxo não abriu
   const erros=[];
