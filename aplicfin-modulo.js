@@ -135,30 +135,59 @@
         }
       } finally { window.toast = toastOrig; }
     }
-    // 2) levar ao extrato só o que falta
+    // 2) levar ao extrato só o que falta — com CONFERÊNCIA DO SALDO DO DIA antes de criar qualquer lançamento (dono, 15/12/2026: "conferir antes de aplicar")
     const movs = (await movsMes(aps.map(a => a.id))).filter(m => !m.lancamento_extrato_id);
+    const aCriar = [];   // {m,a,ehA,vx}
     for (const m of movs) {
       const a = aps.find(x => x.id === m.aplicacao_id); if (!a || !a.conta_bancaria_id) continue;
       if (!_lancctbAplicDeveIrParaExtrato(a, m.tipo)) continue;
       const ehA = m.tipo === 'aplicacao';
       const vx = Math.round(Number(_lancctbAplicValorParaExtrato(m.tipo, m.valor_principal, m.valor_bruto, m.valor_liquido, a.valor_usar_extrato || 'principal')) * 100) / 100;
       if (!(vx > 0)) continue;
-      // já existe no extrato? (mesma conta, dia e valor, no sentido certo, ainda sem ligação a outro movimento)
-      const ex = await _supaClient.from('lancamentos_extrato').select('id,valor_entrada,valor_saida,origem_importacao').eq('empresa_eid', eid).eq('conta_bancaria_id', a.conta_bancaria_id).eq('data_pagamento', m.data).neq('status_conciliacao', 'ignorado');
+      // já existe no extrato? (mesma conta, dia e valor, no sentido certo, ainda sem ligação a outro movimento) → só LIGA (não muda saldo nenhum)
+      const ex = await _supaClient.from('lancamentos_extrato').select('id,valor_entrada,valor_saida').eq('empresa_eid', eid).eq('conta_bancaria_id', a.conta_bancaria_id).eq('data_pagamento', m.data).neq('status_conciliacao', 'ignorado');
       if (ex.error) { rel.avisos.push('extrato: ' + ex.error.message); continue; }
       const cand = (ex.data || []).filter(l => Math.abs(Number(ehA ? l.valor_saida : l.valor_entrada) - vx) < 0.005 && !(Number(ehA ? l.valor_entrada : l.valor_saida) > 0));
-      let usados = new Set(); if (cand.length) { const lg = await _supaClient.from('aplicacoes_financeiras_movimentos').select('lancamento_extrato_id').in('lancamento_extrato_id', cand.map(c => c.id)); (lg.data || []).forEach(x => usados.add(x.lancamento_extrato_id)); }
+      const usados = new Set(); if (cand.length) { const lg = await _supaClient.from('aplicacoes_financeiras_movimentos').select('lancamento_extrato_id').in('lancamento_extrato_id', cand.map(c => c.id)); (lg.data || []).forEach(x => usados.add(x.lancamento_extrato_id)); }
       const livre = cand.find(c => !usados.has(c.id));
       if (livre) { await _supaClient.from('aplicacoes_financeiras_movimentos').update({ lancamento_extrato_id: livre.id }).eq('id', m.id); rel.ligados++; continue; }
-      const ref = (typeof _flContaRef === 'function' && _flContaRef(eid, a.conta_bancaria_id) && !(typeof _flDesdeRef === 'function' && _flDesdeRef(eid) && String(m.data || '') < _flDesdeRef(eid))) ? { status_conciliacao: 'referencia' } : {};
-      const ins = await _supaClient.from('lancamentos_extrato').insert(Object.assign({
-        empresa_eid: eid, conta_bancaria_id: a.conta_bancaria_id, data_pagamento: m.data, valor_saida: ehA ? vx : 0, valor_entrada: ehA ? 0 : vx,
-        historico_bancario: (ehA ? 'Aplicação Financeira' : 'Resgate Financeiro') + ' - ' + a.nome, origem_importacao: 'aplicacao_financeira', hash_dedup: 'aplicacao_financeira_mov_' + m.id
-      }, ref)).select().single();
-      if (ins.error) { rel.avisos.push('gerar ' + m.data + ': ' + ins.error.message); continue; }
-      await _supaClient.from('aplicacoes_financeiras_movimentos').update({ lancamento_extrato_id: ins.data.id }).eq('id', m.id); rel.gerados++;
+      aCriar.push({ m, a, ehA, vx });
     }
-    rel.importados = faltam.length;
+    if (aCriar.length) {
+      // a conta "zera" no dia? (padrão do mês anterior: nos dias com aplicação/resgate, o saldo do dia fecha em 0,00 — ex.: BB Rende Fácil da Rufato)
+      const contas = [...new Set(aCriar.map(x => x.a.conta_bancaria_id))];
+      const dia = d => d.split('-').reverse().slice(0, 2).join('/');
+      const [aa, nn] = mes.split('-').map(Number), mesAnt = nn === 1 ? (aa - 1) + '-12' : aa + '-' + String(nn - 1).padStart(2, '0');
+      const liqPorDia = async (conta, de, ateD) => {
+        const q = await _lancctbFetchTudo(() => _supaClient.from('lancamentos_extrato').select('id,data_pagamento,valor_entrada,valor_saida,origem_importacao,historico_bancario').eq('empresa_eid', eid).eq('conta_bancaria_id', conta).neq('status_conciliacao', 'ignorado').gte('data_pagamento', de).lt('data_pagamento', ateD));
+        const m = {}; (q.data || []).forEach(l => { const o = m[l.data_pagamento] = m[l.data_pagamento] || { net: 0, aplic: false }; o.net += Number(l.valor_entrada || 0) - Number(l.valor_saida || 0); if (l.origem_importacao === 'aplicacao_financeira' || /aplica|resgate|rende|invest|aut mais/i.test(l.historico_bancario || '')) o.aplic = true; });
+        return m;
+      };
+      const zera = {}, dias = {};
+      for (const c of contas) {
+        const ant = await liqPorDia(c, mesAnt + '-01', mes + '-01'), ds = Object.values(ant).filter(x => x.aplic);
+        zera[c] = ds.length >= 3 && ds.filter(x => Math.abs(x.net) < 0.015).length / ds.length >= 0.8;
+        dias[c] = await liqPorDia(c, mes + '-01', ate(mes));
+      }
+      const grupos = {}; aCriar.forEach(x => { (grupos[x.a.conta_bancaria_id + '|' + x.m.data] = grupos[x.a.conta_bancaria_id + '|' + x.m.data] || []).push(x); });
+      for (const [k, itens] of Object.entries(grupos)) {
+        const [conta, d] = k.split('|'), atual = ((dias[conta] || {})[d] || { net: 0 }).net;
+        if (!Object.keys(dias[conta] || {}).length) { const msg = 'conta sem extrato do banco em ' + mes.slice(5) + '/' + mes.slice(0, 4) + ' — não levei as aplicações/resgates (suba o extrato do banco primeiro)'; if (!rel.avisos.includes(msg)) rel.avisos.push(msg); continue; }
+        const depois = Math.round((atual + itens.reduce((t, x) => t + (x.ehA ? -x.vx : x.vx), 0)) * 100) / 100;
+        if (zera[conta] && Math.abs(depois) > 0.015) { rel.avisos.push('dia ' + dia(d) + ': o saldo do dia ficaria R$ ' + fm(depois) + ' (esta conta fecha o dia em zero) — não levei ' + itens.length + ' lançamento(s); falta lançamento no extrato do banco?'); continue; }
+        for (const x of itens) {
+          const { m, a, ehA, vx } = x;
+          const ref = (typeof _flContaRef === 'function' && _flContaRef(eid, a.conta_bancaria_id) && !(typeof _flDesdeRef === 'function' && _flDesdeRef(eid) && String(m.data || '') < _flDesdeRef(eid))) ? { status_conciliacao: 'referencia' } : {};
+          const ins = await _supaClient.from('lancamentos_extrato').insert(Object.assign({
+            empresa_eid: eid, conta_bancaria_id: a.conta_bancaria_id, data_pagamento: m.data, valor_saida: ehA ? vx : 0, valor_entrada: ehA ? 0 : vx,
+            historico_bancario: (ehA ? 'Aplicação Financeira' : 'Resgate Financeiro') + ' - ' + a.nome, origem_importacao: 'aplicacao_financeira', hash_dedup: 'aplicacao_financeira_mov_' + m.id
+          }, ref)).select().single();
+          if (ins.error) { rel.avisos.push('gerar ' + m.data + ': ' + ins.error.message); continue; }
+          await _supaClient.from('aplicacoes_financeiras_movimentos').update({ lancamento_extrato_id: ins.data.id }).eq('id', m.id); rel.gerados++;
+        }
+      }
+    }
+    rel.tentativas = faltam.length;
     return rel;
   }
 
