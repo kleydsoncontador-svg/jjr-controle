@@ -115,11 +115,11 @@
     if(rodando){ if(!quieto) toast('A verificação já está rodando (cartão no canto da tela).','err'); return; }
     if(!window.showDirectoryPicker){ toast('Este navegador não permite ler pastas. Use o Chrome ou o Edge.','err'); return; }
     const clientes=await pasta('raizClientes'); if(!clientes) return;
-    const mister=await pasta('raizExtratosComAutomacao'); if(!mister) return;
+    // 15/12/2026: sem pasta central de extratos — tudo vem da pasta do cliente
     rodando=true;
     const card=quieto?null:cartao(), prog=card&&card.querySelector('[data-prog]');
     try{
-      const doMister=await listar(mister,[],1,[]);
+      const doMister=[];
       const dirs={}; for await (const e of clientes.values()){ const m=e.kind==='directory'&&e.name.match(/(\d+)\s*$/); if(m) dirs[Number(m[1])]=e; }
       const {data:contas,error}=await _lancctbFetchTudo(()=>_supaClient.from('agencias_bancarias').select('id,empresa_eid,banco_nome,agencia,conta_corrente,doc_visao_geral_nome,ativo'));
       if(error) throw error;

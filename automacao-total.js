@@ -27,7 +27,7 @@
     ] },
     { id: 'c7', nome: 'Importações em lote', desc: 'Cada ▶ abre a importação de todas as empresas aqui mesmo no site. O botão 🔑 ao lado libera a pasta que ela lê.', linhas: [
       L('imp_nf', 'Importar NF de todas as empresas (SIEG + Portal NFS-e)'),
-      L('extratos', 'Importar extratos (Ottimizza e sem automação)', ['C/C*'], 'Importar no site os extratos de X:\\03 - CONTABIL\\Documentação Suporte para Conciliação\\Automação\\Extratos com Automação e, nas contas sem automação, da pasta do próprio cliente, em cada empresa e conta. Conferir saldo e período lidos.', { onde: 'n-lancctb' }),
+      L('extratos', 'Importar extratos (pasta do cliente)', ['C/C*'], 'Importar no site os extratos da pasta do próprio cliente (Extratos de Contas Correntes), em cada empresa e conta, tenha ou não automação. Conferir saldo e período lidos.', { onde: 'n-lancctb' }),
       L('imp_une', 'Importar UneCont (NFS-e tomadas)'),
       L('imp_folha', 'Importar folha do mês (PDF da pasta FOPAG do Mês)'),
       L('imp_trib', 'Importar tributos do mês (PDF da pasta Tributos do Mês)'),
@@ -269,7 +269,7 @@
     folha: Object.assign({ nome: 'FOPAG do Mês' }, gen('raizFopagDoMes')),
     tributos: Object.assign({ nome: 'Tributos do Mês' }, gen('raizTributos'))
   };
-  const PASTAS_DA_LINHA = { nibo: ['clientes'], rmister: ['clientes'], ronvio: ['tributos'], rnfse: ['nfse'], imp_folha: ['folha'], imp_trib: ['tributos'], imp_nf: ['sieg', 'nfse'], extratos: ['mister', 'clientes'], imp_une: ['unecont'], imp_livros: ['livros'], comp_pag: ['clientes'], comp_rec: ['clientes'], fluxo: ['clientes'], aplic: ['clientes'] };
+  const PASTAS_DA_LINHA = { nibo: ['clientes'], rmister: ['clientes'], ronvio: ['tributos'], rnfse: ['nfse'], imp_folha: ['folha'], imp_trib: ['tributos'], imp_nf: ['sieg', 'nfse'], extratos: ['clientes'], imp_une: ['unecont'], imp_livros: ['livros'], comp_pag: ['clientes'], comp_rec: ['clientes'], fluxo: ['clientes'], aplic: ['clientes'] };
   const estadoPasta = async k => { const h = await PASTAS[k].ler(); if (!h) return 'sem'; return (await h.queryPermission({ mode: 'read' })) === 'granted' ? 'ok' : 'reautorizar'; };
   async function pintarPastas() {
     for (const el of document.querySelectorAll('#atModal [data-a="pasta"]')) {
