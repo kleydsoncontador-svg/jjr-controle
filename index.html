@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-15-40">
+<meta name="app-build" content="2026-12-15-41">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -25862,6 +25862,7 @@ function fecharLancctbWorkspace(){
 // não for preenchido não é usado. Config leve via S.g/S.s.
 const LANCCTB_CONTAS_PADRAO_CAMPOS=[
   {k:'caixa',label:'Conta caixa (Ativo)'},
+  {k:'pag_sem_nota',label:'Pagamento sem nota fiscal (a classificar) — vale no Processar completo'},
   {k:'juros_pagos',label:'Despesas com juros (Despesas)'},
   {k:'iof',label:'Despesas IOF (Despesas)'},
   {k:'juros_ativos',label:'Juros ativos (Receita)'},
@@ -39932,6 +39933,31 @@ async function _lancctbRodarMatchingInterno(eid,contaId,statusCb,modo='completo'
         }
       }
     }catch(eSoma){ console.warn('Soma de recebimentos por NF:',eSoma); erros.push('Soma de recebimentos por NF: '+(eSoma.message||eSoma)); }
+  }
+  // 15/12/2026 (Lívia 255): empresa com a conta padrão "Pagamento sem nota fiscal" cadastrada — todo pagamento que sobrou pendente (sem NF, sem comprovante, sem regra, e que não é tributo) vai para essa conta (ex.: Pagamentos a Classificar/Identificar). Só no Processar completo.
+  if(modo==='completo'){
+    try{
+      const cpg=contaPad('pag_sem_nota');
+      if(cpg){
+        const idsS=(lancamentos||[]).filter(l=>Number(l.valor_saida)>0&&!(Number(l.valor_entrada)>0)).map(l=>l.id);
+        if(idsS.length){
+          const { data: pendS } = await _supaClient.from('lancamentos_extrato').select('id,data_pagamento,valor_saida,historico_bancario').in('id',idsS).eq('status_conciliacao','pendente');
+          for(const l of (pendS||[])){
+            if(_lancctbHistoricoEhTributo(l.historico_bancario)) continue;
+            const v=Math.round(Number(l.valor_saida)*100)/100, hist=`Pagamento a classificar - ${String(l.historico_bancario||'').slice(0,90)}`.trim();
+            const linhas=[
+              { empresa_eid:eid, data:l.data_pagamento, classificacao:cpg.classificacao, conta_contabil_id:cpg.id, tipo:'D', valor:v, historico:hist, lancamento_extrato_id:l.id, origem_match:'regra' },
+              { empresa_eid:eid, data:l.data_pagamento, classificacao:contaBanco.classificacao, conta_contabil_id:contaBanco.id, tipo:'C', valor:v, historico:hist, lancamento_extrato_id:l.id, origem_match:'regra' },
+            ];
+            const { error } = await _supaClient.rpc('criar_lancamento_partida_dobrada',{ linhas });
+            if(error){ erros.push(`Pagamento sem nota ${l.data_pagamento} R$ ${_fmt(v)}: ${error.message}`); continue; }
+            await _supaClient.from('lancamentos_extrato').update({status_conciliacao:'conciliado'}).eq('id',l.id);
+            await checarAlertaAutomatico(linhas,l,v,hist,null);
+            resolvRegra++; aindaPendente=Math.max(0,aindaPendente-1);
+          }
+        }
+      }
+    }catch(eSn){ console.warn('Pagamento sem nota:',eSn); erros.push('Pagamento sem nota: '+(eSn.message||eSn)); }
   }
   return { total:lancamentos.length, resolvNF, resolvSubsetSum, resolvRegra, resolvSocio, resolvVt, aindaPendente, erros, diagAglutinado, resolvAbertas };
 }
