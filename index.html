@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-16-72">
+<meta name="app-build" content="2026-12-16-73">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -39406,7 +39406,14 @@ async function _lancctbRodarMatchingInterno(eid,contaId,statusCb,modo='completo'
     // melhor deixar pendente do que chutar uma combinação arbitrária).
     if(/RECEBIDOS/i.test(l.historico_bancario||'')&&!ehSaida) (window.__diagRecebimentos=window.__diagRecebimentos||[]).push({data:l.data_pagamento,passo:'antes06',resolvido,cond:!resolvido&&(modo==='completo'||modo==='comprovantes_recebimento')&&!((_ehCreditoBoleto(l)?creditosBoletoPendentesPorDia:creditosPendentesPorDia)[l.data_pagamento]>1)});
     const _ref06=_refDiaCobDisp(l), _dia06=_ref06||l.data_pagamento; // Cob Disp: o dia da movimentação vem do histórico
-    if(!resolvido&&!ehSaida&&(modo==='completo'||modo==='comprovantes_recebimento')&&(_ref06?lancamentos.filter(o=>o.valor_entrada>0&&_refDiaCobDisp(o)===_ref06).length<=1:!((_ehCreditoBoleto(l)?creditosBoletoPendentesPorDia:creditosPendentesPorDia)[l.data_pagamento]>1))){
+    // Pedido do usuário 16/12/2026 (Kazangil 23/11): vários créditos de boleto pendentes no mesmo dia — o crédito que bate EXATO com UM único boleto do dia (valor bruto) é amarrado a ele, sem esperar os outros.
+    const _exatoUnico=(!resolvido&&!ehSaida&&!_ref06&&_ehCreditoBoleto(l)&&(modo==='completo'||modo==='comprovantes_recebimento'))?comprovantesReceb.filter(c=>{
+      if(comprovantesUsadosReceb.has(c.id)||!_ehAncoraLiq(c)||c.data_pagamento!==l.data_pagamento) return false;
+      const t=comprovantesReceb.find(x=>x.tipo_operacao==='tarifa_cobranca'&&!/cobrada à parte/i.test(x.observacao||'')&&x.documento_numero===c.documento_numero&&x.cliente_fornecedor_nome===c.cliente_fornecedor_nome);
+      return Math.round((t?c.valor_pago-t.valor_pago:_valorBrutoSemTarifa(c))*100)===Math.round(valor*100);
+    }):[];
+    let _usaExato=false;
+    if(!resolvido&&!ehSaida&&(modo==='completo'||modo==='comprovantes_recebimento')&&(_exatoUnico.length===1||(_ref06?lancamentos.filter(o=>o.valor_entrada>0&&_refDiaCobDisp(o)===_ref06).length<=1:!((_ehCreditoBoleto(l)?creditosBoletoPendentesPorDia:creditosPendentesPorDia)[l.data_pagamento]>1)))){
       let candidatas=comprovantesReceb.filter(c=>!comprovantesUsadosReceb.has(c.id)&&_ehAncoraLiq(c)&&c.data_pagamento===_dia06);
       // Crédito consolidado ("Mov Tit Cob Disp") = valor BRUTO por título (liquidação
       // − tarifa, tarifa negativa = soma de volta) — nunca a liquidação líquida de
@@ -39435,8 +39442,9 @@ async function _lancctbRodarMatchingInterno(eid,contaId,statusCb,modo='completo'
           if(_cs.length>=2&&Math.abs(_soma-Math.round(valor*100))<=1){ candidatas=_cs; somaCent=_soma; (window.__diagRecebimentos=window.__diagRecebimentos||[]).push({data:l.data_pagamento,valor,passo:'lote-sem-credito-ja-conciliado',n:_cs.length}); }
         }catch(eCr){ console.warn('Lote sem créditos já conciliados falhou:',eCr); }
       }
+      if(_exatoUnico.length===1&&!(candidatas.length>=2&&Math.abs(somaCent-Math.round(valor*100))<=1)){ candidatas=_exatoUnico; somaCent=Math.round(valor*100); _usaExato=true; }
       if(_ehCreditoBoleto(l)&&!(candidatas.length>=2&&Math.abs(somaCent-Math.round(valor*100))<=1)) (window.__diagRecebimentos=window.__diagRecebimentos||[]).push({data:l.data_pagamento,valor,motivo:`lote não fecha: ${candidatas.length} boleto(s) do dia somam ${(somaCent/100).toFixed(2)}`});
-      if(candidatas.length>=2&&Math.abs(somaCent-Math.round(valor*100))<=1){
+      if((candidatas.length>=2||_usaExato)&&Math.abs(somaCent-Math.round(valor*100))<=1){
         const montagens=[]; let todasOk=true;
         for(const ancora of candidatas){
           const m=await _lancctbMontarGrupoLiquidacao(ancora,true);
