@@ -1,4 +1,4 @@
-// Módulo "Aplicações Financeiras" (15/12/2026, pedido do dono): lista as empresas que JÁ usam a aba "Aplic. Financeiras" do Lançamentos Contábeis e,
+// Módulo "Aplicações Automáticas" (15/12/2026, pedido do dono): lista as empresas que JÁ usam a aba "Aplic. Financeiras" do Lançamentos Contábeis e,
 // daqui, leva os lançamentos de APLICAÇÃO e RESGATE para o Extrato Bancário Oficial quando for preciso.
 // Nada é apagado nem alterado nas empresas: só LÊ as aplicações e os movimentos e, no botão "Gerar no extrato", cria os lançamentos que ainda NÃO têm extrato
 // (mesma regra do botão da aba da empresa: movimento que já gerou lançamento não gera de novo).
@@ -36,7 +36,7 @@
     try { await carregar(mes); } catch (e) { el.innerHTML = '<div style="padding:20px;color:var(--red)">Erro ao carregar: ' + E(e.message || e) + '</div>'; return; }
     const t = busca.trim().toLowerCase();
     const L = linhas.filter(l => !t || (String(l.eid) + ' ' + empNome(l.eid) + ' ' + l.aps.map(a => a.nome).join(' ')).toLowerCase().includes(t));
-    el.innerHTML = '<div style="font-size:12px;color:var(--slate);margin:6px 0 10px">' + L.length + ' empresa(s) usam Aplicações Financeiras. "Pendente" = aplicação ou resgate do mês que ainda não foi levado ao Extrato Bancário.</div>'
+    el.innerHTML = '<div style="font-size:12px;color:var(--slate);margin:6px 0 10px">' + L.length + ' empresa(s) usam Aplicações Automáticas. "Pendente" = aplicação ou resgate do mês que ainda não foi levado ao Extrato Bancário.</div>'
       + '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="text-align:left;border-bottom:2px solid var(--border)">'
       + '<th style="padding:8px">Empresa</th><th style="padding:8px">Aplicações</th><th style="padding:8px;text-align:right">Movimentos no mês</th><th style="padding:8px;text-align:right">Já no extrato</th><th style="padding:8px;text-align:right">Pendentes</th><th style="padding:8px"></th></tr></thead><tbody>'
       + L.map(l => '<tr style="border-bottom:1px solid var(--border)"><td style="padding:8px;font-weight:600">' + E(l.eid) + ' - ' + E(empNome(l.eid)) + '</td>'
