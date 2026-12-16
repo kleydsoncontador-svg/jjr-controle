@@ -137,18 +137,21 @@
     // saldo do dia = saldo anterior + movimento acumulado até o dia (conferência exata); saldo final = último saldo do dia
     var acum=res.saldoAnteriorDoc===null?null:cents(res.saldoAnteriorDoc);
     if(acum!==null){
-      var porDia={}; res.lancamentos.forEach(function(l){ porDia[l.data]=(porDia[l.data]||0)+cents(l.valor_entrada)-cents(l.valor_saida); });
+      // O saldo impresso é o TOTAL (conta + Aut Mais): aplicação e resgate da Aut Mais só passam dinheiro de um lado para o outro e não mudam esse total (16/12/2026, Kazangil nov/2026).
+      var porDia={}; res.lancamentos.forEach(function(l){ if(ehTransfAplicAut(l.historico)) return; porDia[l.data]=(porDia[l.data]||0)+cents(l.valor_entrada)-cents(l.valor_saida); });
       var dias=Object.keys(porDia).sort();
       res.saldosDoDia.slice().sort(function(a,b){ return a.data<b.data?-1:1; }).forEach(function(sd){
         dias.filter(function(d){ return d<=sd.data; }).forEach(function(d){ if(!porDia['__u'+d]){ porDia['__u'+d]=1; acum+=porDia[d]; } });
         if(acum!==cents(sd.saldo)) res.validacoes.push({codigo:'SALDO_DIA_NAO_BATE',data:sd.data,calculado:acum/100,impresso:sd.saldo});
       });
     }
+    res.somaTransfAplicAut={entrada:0,saida:0}; res.lancamentos.forEach(function(l){ if(ehTransfAplicAut(l.historico)){ res.somaTransfAplicAut.entrada+=l.valor_entrada||0; res.somaTransfAplicAut.saida+=l.valor_saida||0; } });
     if(res.saldosDoDia.length) res.saldoFinalDoc=res.saldosDoDia.slice().sort(function(a,b){ return a.data<b.data?-1:1; }).pop().saldo;
     return res;
   }
 
+  function ehTransfAplicAut(h){ return /^(APL|RES)\s+APLIC\s+AUT\s+MAIS\b/i.test(String(h||'').trim()); }
   function parse(paginas){ var m=reconhecer(paginas); return m==='A'?parseA(paginas):(m==='B'?parseB(paginas):null); }
-  var API={VERSAO:VERSAO, reconhecer:reconhecer, parse:parse, parseA:parseA, parseB:parseB};
+  var API={VERSAO:VERSAO, ehTransfAplicAut:ehTransfAplicAut, reconhecer:reconhecer, parse:parse, parseA:parseA, parseB:parseB};
   if(typeof module!=='undefined'&&module.exports) module.exports=API; else root.ItauExtratoParsers=API;
 })(typeof window!=='undefined'?window:this);
