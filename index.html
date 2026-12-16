@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-15-39">
+<meta name="app-build" content="2026-12-15-40">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -39886,6 +39886,53 @@ async function _lancctbRodarMatchingInterno(eid,contaId,statusCb,modo='completo'
   await _descarregarLote();
   await Promise.all([..._filaGrav]);
   _logGrav(true);
+  // 15/12/2026 (Lívia 255, out/2026): VÁRIOS recebimentos do MESMO cliente que somam EXATAMENTE uma parcela de NF de venda (4 Pix da P.H.: 9.537 + 1.900 + 500 + 3.500 = 15.437,00 = NF 1).
+  // O motor só baixava 1 recebimento por parcela. Regras: só recebimento ainda pendente, nome do cliente compatível, mesmo mês da parcela (nunca parcela de mês posterior), soma EXATA, UMA única combinação.
+  if(modo!=='comprovantes_pagamento'&&modo!=='recebimentos_so_regras'&&modo!=='fluxo_nf'){
+    try{
+      const ids=(lancamentos||[]).filter(l=>Number(l.valor_entrada)>0&&!(Number(l.valor_saida)>0)).map(l=>l.id);
+      if(ids.length>=2){
+        const { data: pendF } = await _supaClient.from('lancamentos_extrato').select('id,data_pagamento,valor_entrada,historico_bancario').in('id',ids).eq('status_conciliacao','pendente');
+        const porMes=new Map(); (pendF||[]).forEach(l=>{ const m=String(l.data_pagamento).slice(0,7); (porMes.get(m)||porMes.set(m,[]).get(m)).push(l); });
+        for(const [m,lm] of porMes){
+          if(lm.length<2) continue;
+          const [a,b]=m.split('-').map(Number), fim=new Date(Date.UTC(a,b,0)).toISOString().slice(0,10);
+          const { data: parcM } = await _supaClient.from('notas_fiscais_parcelas').select('id,numero_parcela,valor_parcela,data_vencimento,notas_fiscais(numero,direcao,nome_destinatario,cnpj_destinatario)')
+            .eq('empresa_eid',String(eid)).eq('status_conciliacao','pendente').eq('direcao','venda').gte('data_vencimento',m+'-01').lte('data_vencimento',fim);
+          const usadosL=new Set();
+          for(const pc of (parcM||[]).sort((x,y)=>Number(y.valor_parcela)-Number(x.valor_parcela))){
+            if(parcelasUsadas.has(pc.id)) continue;
+            const nf=pc.notas_fiscais||{}; if(!_lancctbTokensNome(nf.nome_destinatario).length) continue;
+            const cand=lm.filter(l=>!usadosL.has(l.id)&&_lancctbNomeCompativel([l.historico_bancario],nf.nome_destinatario)&&_lancctbTokensNome(l.historico_bancario).length>0);
+            if(cand.length<2) continue;
+            const { sols, estourou } = _lancctbSubconjuntosSoma(cand.map(x=>Math.round(Number(x.valor_entrada)*100)),Math.round(Number(pc.valor_parcela)*100),0,20,300000);
+            if(estourou||sols.length!==1||sols[0].length<2) continue;
+            const esc=sols[0].map(i=>cand[i]).sort((x,y)=>x.data_pagamento<y.data_pagamento?-1:1);
+            const cnpjT=nf.cnpj_destinatario, nomeT=nf.nome_destinatario;
+            const rOv=regras.find(r=>r.tipo_regra==='cliente_fornecedor'&&(!r.agencia_bancaria_id||String(r.agencia_bancaria_id)===String(contaId))&&cnpjT&&r.cnpj_cpf_gatilho===cnpjT);
+            const classif=rOv?rOv.plano_contas.classificacao:contaEntradaNF.classificacao, contaCtp=rOv?rOv.conta_contabil_id:contaEntradaNF.id;
+            const hist=(rOv&&rOv.descricao)?rOv.descricao:`Recebimento de ${nomeT||cnpjT||''} - NF ${nf.numero} - parcela ${pc.numero_parcela} (${esc.length} recebimentos somam a parcela)`.trim();
+            let ok=true;
+            for(let k=0;k<esc.length;k++){
+              const l=esc[k], v=Math.round(Number(l.valor_entrada)*100)/100;
+              const linhas=[
+                { empresa_eid:eid, data:l.data_pagamento, classificacao:contaBanco.classificacao, conta_contabil_id:contaBanco.id, tipo:'D', valor:v, historico:hist, cliente_fornecedor_nome:nomeT||null, cnpj_cpf:cnpjT||null, lancamento_extrato_id:l.id, regra_matching_id:rOv?.id||null, origem_match:'automatico_triangular' },
+                { empresa_eid:eid, data:l.data_pagamento, classificacao:classif, conta_contabil_id:contaCtp, tipo:'C', valor:v, historico:hist, cliente_fornecedor_nome:nomeT||null, cnpj_cpf:cnpjT||null, nf_parcela_id:pc.id, lancamento_extrato_id:l.id, regra_matching_id:rOv?.id||null, origem_match:'automatico_triangular' },
+              ];
+              const { error } = await _supaClient.rpc('criar_lancamento_partida_dobrada',{ linhas });
+              if(error){ erros.push(`Soma de recebimentos (NF ${nf.numero}) ${l.data_pagamento} R$ ${_fmt(v)}: ${error.message}`); ok=false; break; }
+              await _supaClient.from('lancamentos_extrato').update({status_conciliacao:'conciliado'}).eq('id',l.id);
+              usadosL.add(l.id);
+            }
+            if(ok){
+              await _supaClient.from('notas_fiscais_parcelas').update({status_conciliacao:'conciliado',lancamento_extrato_id:esc[esc.length-1].id}).eq('id',pc.id);
+              parcelasUsadas.add(pc.id); resolvSubsetSum+=esc.length; aindaPendente=Math.max(0,aindaPendente-esc.length);
+            }
+          }
+        }
+      }
+    }catch(eSoma){ console.warn('Soma de recebimentos por NF:',eSoma); erros.push('Soma de recebimentos por NF: '+(eSoma.message||eSoma)); }
+  }
   return { total:lancamentos.length, resolvNF, resolvSubsetSum, resolvRegra, resolvSocio, resolvVt, aindaPendente, erros, diagAglutinado, resolvAbertas };
 }
 async function _lancctbReprocessarPendencias(){
