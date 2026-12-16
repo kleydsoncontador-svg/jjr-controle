@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-16-59">
+<meta name="app-build" content="2026-12-16-60">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -37924,6 +37924,68 @@ async function _lancctbPassadaMpNfTaylu(eid,contaId,log,restringirPeriodo){
   }catch(e){ console.warn('Mercado Pago × NF Taylu:',e); }
   return out;
 }
+// ── NF ÓBVIA (pedido do dono 16/12/2026, Kazangil): "se tem nota, amarra a nota" — vale para TODAS as empresas que NÃO são feitas pelo Fluxo ──────────────────────────────
+// Saída pendente × UMA parcela pendente de NF de compra do mesmo fornecedor, de valor EXATO, vencimento no próprio dia do pagamento ou até 75 dias antes (nunca de mês posterior).
+// Fornecedor: pelo menos uma palavra distintiva do nome da NF aparece no histórico do banco e, se o histórico trouxer CNPJ, a raiz tem de ser a mesma. Conservador: 2+ parcelas candidatas,
+// 2+ lançamentos disputando a mesma parcela, pagamento composto ou qualquer diferença de valor → NÃO mexe (fica pendente para o dono).
+async function _lancctbPassadaNfPagamentoExato(eid,contaId,log,restringirPeriodo){
+  const out={ conciliadas:0, ignoradas:[] };
+  try{
+    if(typeof _flModelo==='function'&&_flModelo(eid)) return out;   // empresas pelo Fluxo têm o próprio caminho
+    const { data: ag } = await _supaClient.from('agencias_bancarias').select('conta_contabil_id,plano_contas(classificacao)').eq('id',contaId).single();
+    if(!ag||!ag.conta_contabil_id||!ag.plano_contas) return out;
+    const { data: ents } = await _lancctbFetchTudo(()=>_lancctbAplicarFiltroPeriodoSe(restringirPeriodo,_supaClient.from('lancamentos_extrato').select('id,data_pagamento,valor_saida,historico_bancario,composicao_tributo')
+      .eq('empresa_eid',eid).eq('conta_bancaria_id',contaId).eq('status_conciliacao','pendente').gt('valor_saida',0).order('data_pagamento',{ascending:true})));
+    const lista=(ents||[]).filter(l=>!(l.composicao_tributo&&l.composicao_tributo.length));
+    if(!lista.length) return out;
+    const soma=(d,n)=>{ const x=new Date(String(d).slice(0,10)+'T12:00:00'); x.setDate(x.getDate()+n); return x.toISOString().slice(0,10); };
+    const dmin=soma(lista[0].data_pagamento,-75), dmax=String(lista[lista.length-1].data_pagamento).slice(0,10);
+    const { data: parcsTodas } = await _lancctbFetchTudo(()=>_supaClient.from('notas_fiscais_parcelas').select(LANCCTB_SEL_PARCELA_MOTOR).eq('empresa_eid',eid).eq('status_conciliacao','pendente').gte('data_vencimento',dmin).lte('data_vencimento',dmax).order('id',{ascending:true}));
+    const parcs=(parcsTodas||[]).filter(p=>p.notas_fiscais&&p.notas_fiscais.direcao==='compra'&&p.data_vencimento);
+    if(!parcs.length) return out;
+    if(log) log('NF óbvia (valor exato + fornecedor + vencimento)…');
+    const r2=v=>Math.round(v*100)/100;
+    const pares=[]; const usoParcela=new Map();
+    for(const l of lista){
+      const valor=r2(Number(l.valor_saida)), data=String(l.data_pagamento).slice(0,10), lo=soma(data,-75);
+      const hist=String(l.historico_bancario||''), toksHist=_lancctbIdentTokens(hist), cnpjsHist=_lancctbCnpjsTerceiros(hist);
+      if(!toksHist.length&&!cnpjsHist.length) continue;
+      const cands=parcs.filter(p=>{
+        const v=String(p.data_vencimento).slice(0,10); if(v>data||v<lo) return false;
+        if(Math.abs(r2(Number(_lancctbNfValorParaMatching(p,valor)))-valor)>=0.005) return false;
+        const nf=p.notas_fiscais, cnpjNf=String(nf.cnpj_emitente||'').replace(/\D/g,'');
+        if(cnpjsHist.length) return cnpjsHist.some(c=>_lancctbCnpjMesmaRaiz(c,cnpjNf));
+        const tn=_lancctbIdentTokens(nf.nome_emitente||''); if(!tn.length) return false;
+        return tn.some(t=>toksHist.some(h=>_lancctbIdentCasa(t,h)))&&_lancctbNomeCompativel([hist],nf.nome_emitente);
+      });
+      if(cands.length!==1) continue;
+      pares.push({ l, p:cands[0] }); usoParcela.set(cands[0].id,(usoParcela.get(cands[0].id)||0)+1);
+    }
+    const ok=pares.filter(x=>usoParcela.get(x.p.id)===1);
+    if(!ok.length) return out;
+    const { data: contasFixas } = await _supaClient.from('plano_contas').select('id,numero_conta,classificacao').eq('empresa_eid',eid).in('numero_conta',['10000','10001']);
+    const contaSaidaNF=(contasFixas||[]).find(c=>c.numero_conta==='10001');
+    if(!contaSaidaNF){ out.ignoradas.push({ motivo:'conta 10001 não cadastrada no Plano de Contas' }); return out; }
+    for(const { l, p } of ok){
+      const nf=p.notas_fiscais; const valor=r2(Number(l.valor_saida));
+      const cnpjT=nf.cnpj_emitente||null, nomeT=nf.nome_emitente||'';
+      const { data: regraOv } = await _supaClient.from('regras_matching').select('conta_contabil_id,plano_contas(classificacao)').eq('empresa_eid',eid).eq('ativo',true).eq('tipo_regra','cliente_fornecedor').eq('cnpj_cpf_gatilho',cnpjT||'__nenhum__').maybeSingle();
+      const contaId2=regraOv?regraOv.conta_contabil_id:contaSaidaNF.id, classif2=regraOv?regraOv.plano_contas.classificacao:contaSaidaNF.classificacao;
+      const hist2=`Pagamento a ${nomeT||cnpjT||''} - NF ${nf.numero||''} - parcela ${p.numero_parcela}`.trim();
+      const base={ empresa_eid:eid, data:l.data_pagamento, historico:hist2, cliente_fornecedor_nome:nomeT||null, cnpj_cpf:cnpjT, lancamento_extrato_id:l.id, origem_match:'automatico_nf_exata' };
+      const linhas=[
+        { ...base, classificacao:ag.plano_contas.classificacao, conta_contabil_id:ag.conta_contabil_id, tipo:'C', valor },
+        { ...base, classificacao:classif2, conta_contabil_id:contaId2, tipo:'D', valor, nf_parcela_id:p.id }
+      ];
+      const { error } = await _supaClient.rpc('criar_lancamento_partida_dobrada',{ linhas });
+      if(error){ out.ignoradas.push({ id:l.id, motivo:'erro ao gravar: '+error.message }); continue; }
+      await _supaClient.from('notas_fiscais_parcelas').update({ status_conciliacao:'conciliado', lancamento_extrato_id:l.id }).eq('id',p.id);
+      await _supaClient.from('lancamentos_extrato').update({ status_conciliacao:'conciliado' }).eq('id',l.id);
+      out.conciliadas++;
+    }
+  }catch(e){ console.warn('NF óbvia:',e); }
+  return out;
+}
 // ── DM7 (#105): recebe ANTES e emite a nota no mês SEGUINTE (pedido do usuário 04/12/2026) ─────────────────────────────────────────
 // Entrada pendente × parcela pendente de NF de venda EMITIDA no mês seguinte ao do recebimento, mesmo valor (bruto ou líquido) e mesmo cliente → amarra.
 // Contrapartida = conta 654 (Adiantamento de Clientes), não a 10000. Se houver dúvida (2+ candidatas ou 2+ entradas pra mesma parcela), fica pendente.
@@ -38052,6 +38114,8 @@ async function _lancctbRodarMatching(eid,contaId,statusCb,modo='completo',restri
     if(String(eid)==='250'){ for(const lado of ['rec','pag']){ if(!(modo==='completo'||modo==='notas_fiscais'||modo===(lado==='pag'?'comprovantes_pagamento':'comprovantes_recebimento'))) continue; try{ const rX=await _lancctbPassadaNasaNumeroHist(eid,contaId,cb,restringirPeriodo,lado); if(rX.conciliadas) toast(rX.conciliadas+' '+(lado==='pag'?'pagamento(s)':'recebimento(s)')+' amarrado(s) à NF pelo Número do Fluxo'+(rX.saldos?' ('+rX.saldos+' saldo(s) viraram parcela do mês seguinte)':'')+'.','ok'); if(rX.ignoradas.length) console.log('Nasa Número→NF não amarrou:',rX.ignoradas); }catch(eX){ console.warn(eX); } } }
     if(modo==='completo'||modo==='comprovantes_recebimento'||modo==='notas_fiscais'){ try{ const ag0=(await _supaClient.from('agencias_bancarias').select('banco_codigo,banco_nome,descricao').eq('id',contaId).single()).data; if(!_lancctbContaSemNfVinculo(ag0)||String(eid)==='250'){ const rN=await _lancctbPassadaNfNoHistorico(eid,contaId,cb,restringirPeriodo); if(rN.conciliadas){ cb('NF citada no histórico: '+rN.conciliadas+' entrada(s) conciliada(s)'+(rN.saldos?', '+rN.saldos+' saldo(s) em parcela do mês seguinte':'')); toast(rN.conciliadas+' entrada(s) amarrada(s) pela NF citada no histórico'+(rN.saldos?' ('+rN.saldos+' saldo(s) viraram parcela do mês seguinte)':'')+'.','ok'); } } }catch(eN){ console.warn('Passada NF no histórico:',eN); } }
     if(String(eid)==='203'&&(modo==='completo'||modo==='comprovantes_pagamento'||modo==='notas_fiscais')){ try{ const rT=await _lancctbPassadaMpNfTaylu(eid,contaId,cb,restringirPeriodo); if(rT.conciliadas){ cb('Mercado Pago × NF: '+rT.conciliadas+' pagamento(s) amarrado(s) por nome + valor + data'); toast(rT.conciliadas+' pagamento(s) do Mercado Pago amarrado(s) à NF (nome do fornecedor + valor + data).','ok'); } }catch(eT){ console.warn('Passada MP × NF Taylu:',eT); } }
+    // 16/12/2026 (dono, Kazangil): NF óbvia (valor exato + fornecedor + vencimento) amarra sozinha, antes das Regras salvas — "se tem nota, amarra a nota"
+    if(modo==='completo'||modo==='comprovantes_pagamento'||modo==='notas_fiscais'){ try{ const rE=await _lancctbPassadaNfPagamentoExato(eid,contaId,cb,restringirPeriodo); if(rE.conciliadas){ cb('NF óbvia: '+rE.conciliadas+' pagamento(s) amarrado(s)'); toast(rE.conciliadas+' pagamento(s) amarrado(s) à NF (valor exato + fornecedor + vencimento).','ok'); } if(rE.ignoradas.length) console.log('NF óbvia não amarrou:',rE.ignoradas); }catch(eE){ console.warn('Passada NF óbvia:',eE); } }
     // antes das Regras salvas: senão a regra do cliente lança na 654 sem amarrar a nota
     if(modo==='completo'||modo==='comprovantes_recebimento'||modo==='notas_fiscais'){ try{ const rS=await _lancctbPassadaNfMesSeguinte(eid,contaId,cb,restringirPeriodo); if(rS.conciliadas) toast(rS.conciliadas+' recebimento(s) amarrado(s) à NF emitida no mês seguinte (conta '+LANCCTB_NF_ADIANTADA[String(eid)]+').','ok'); if(rS.ignoradas.length) console.log('NF do mês seguinte não amarrou:',rS.ignoradas); }catch(eS){ console.warn('Passada NF mês seguinte:',eS); } }
     return await _lancctbRodarMatchingInterno(eid,contaId,cb,modo,restringirPeriodo);
