@@ -17,7 +17,7 @@
   const PASTA_AUTO = 'X:\\03 - CONTABIL\\Documentação Suporte para Conciliação\\Automação\\';
   const L = (id, nome, filtro, cmd, extra) => Object.assign({ id, nome, meses: TODOS.slice(), filtro: filtro || [], cmd: cmd || '' }, extra || {});
   // 15/12/2026: o robô de extratos passou do Mister para o Ottimizza e salva na pasta de cada cliente; a configuração antiga gravada no banco mostrava o nome velho
-  const ajustarRobos = cfg => { try { (cfg.cadeias || []).forEach(c => (c.linhas || []).forEach(l => { if (l.id === 'rmister') { l.nome = 'Robô Open Finance — extratos (Ottimizza)'; if (/mister|extratos_integracao/i.test(l.cmd || '')) l.cmd = 'Rodar C:\\Users\\kleyd\\mistercontador_automacao\\rodar_open_finance.bat --periodo AAAA-MM (baixa no Ottimizza direto na pasta de cada cliente: Extratos de Contas Correntes\\2026).'; } })); } catch (e) {} return cfg; };
+  const ajustarRobos = cfg => { try { (cfg.cadeias || []).forEach(c => (c.linhas || []).forEach(l => { if (/^Aplicações Automáticas$/i.test(String(l.nome || '').trim()) && l.id !== 'aplicauto') { l.id = 'aplicauto'; l.modo = 'site'; l.filtro = ['Aplicações Automáticas']; } if (l.id === 'rmister') { l.nome = 'Robô Open Finance — extratos (Ottimizza)'; if (/mister|extratos_integracao/i.test(l.cmd || '')) l.cmd = 'Rodar C:\\Users\\kleyd\\mistercontador_automacao\\rodar_open_finance.bat --periodo AAAA-MM (baixa no Ottimizza direto na pasta de cada cliente: Extratos de Contas Correntes\\2026).'; } })); } catch (e) {} return cfg; };
   const PADRAO = () => ({ cadeias: [
     { id: 'c0', nome: 'Processar robôs', desc: 'Os robôs rodam neste computador, um depois do outro, na ordem abaixo.', linhas: [
       L('nibo', 'Robô Baixar NIBO — documentos', [], 'Rodar o robô de download da NIBO para a competência e depois CONFERIR no site da NIBO se ficou algo sem baixar ou sem marcar como Verificado.'),
@@ -35,6 +35,7 @@
     ] },
     { id: 'c1', nome: 'Documentos e lançamentos', linhas: [
       L('pastas', 'Verificar pastas (✓ nos documentos recebidos)', [], 'Conferir nas pastas da rede os documentos recebidos e marcar o ✓ na Visão geral (mesma regra do botão "Verificar pastas": só caixinha vazia).', { onde: 'n-dash', modo: 'site' }),
+      L('aplicauto', 'Aplicações Automáticas', ['Aplicações Automáticas'], 'Em cada empresa com Aut Mais Itaú, BB Rende Fácil ou Invest Fácil cadastrados (menos Grupo LMA): importar os extratos de aplicação da PASTA DO CLIENTE e levar ao Extrato Bancário Oficial só o que ainda não está lá (se já estiver, só liga; nunca duplica).', { modo: 'site' }),
       L('aplic', 'Importar aplicações financeiras', ['Aplic*'], 'Importar dentro de Ganhos/Rendimentos, em cada empresa, os extratos de aplicação de ' + PASTA_AUTO + 'Aplicações Financeiras\\{AAAA-MM}.', { onde: 'n-ganhos' }),
       L('fluxo', 'Importar fluxo de caixa', ['*Fluxo de Caixa*'], 'Subir no site os fluxos de caixa de ' + PASTA_AUTO + 'Fluxo de Caixa\\{AAAA-MM} (nome do arquivo começa com a empresa e o ID).', { onde: 'n-lancctb' }),
       L('comp_pag', 'Importar comprovantes de pagamento', ['Comprovante*Pagamento*'], 'Importar os comprovantes de ' + PASTA_AUTO + 'Comprovantes de Pagamento\\{AAAA-MM}.', { onde: 'n-lancctb' }),
@@ -250,6 +251,7 @@
     comp_rec: () => importarDasPastas('comp_rec'),
     fluxo: () => importarDasPastas('fluxo'),
     aplic: () => importarDasPastas('aplic'),
+    aplicauto: () => rodarAplicAuto(),
     parcel: () => comAndamento([() => jurosTxt('parcel', fechAtual(), empSel())]).catch(erro),
     emprest: () => comAndamento([() => jurosTxt('emprest', fechAtual(), empSel())]).catch(erro),
     lanc: () => pedirLancamentos(false),
@@ -1221,6 +1223,35 @@
 
   // ───────── Lançamentos e TXT pelo próprio site (pedido do dono 10/12/2026: "processar sozinho") ─────────
   // Roda os mesmos botões do Registro Contábil, na ordem, conta por conta. TXT só quando não falta nenhum lançamento.
+  // 15/12/2026: Aplicações Automáticas pelo motor — importa da pasta do cliente e leva ao extrato só o que falta (AplicFinMod.automatico); Grupo LMA fora
+  async function aplicAutoUma(eid, mes) {
+    if (ehLma(eid) || !window.AplicFinMod) return null;
+    const rel = await AplicFinMod.automatico(eid, mes);
+    if (!rel) return null;
+    const msg = [rel.ligados ? rel.ligados + ' já no extrato (ligado)' : '', rel.gerados ? rel.gerados + ' levado(s) ao extrato' : '', ...rel.avisos].filter(Boolean).join('; ') || 'nada a fazer';
+    await anotar('aplicauto', { [mes]: { [eid]: { st: rel.avisos.length ? 'parcial' : 'ok', msg } } });
+    return rel;
+  }
+  async function rodarAplicAuto() {
+    const mes = fechAtual(), eid = empSel();
+    const lista = eid ? [eid] : empresas(mes).filter(e => semBal(e.eid, mes) && !ehLma(e.eid)).map(e => String(e.eid));
+    pedirPermissaoAviso();
+    await comAndamento(lista.map(x => async parte => {
+      try { if (typeof abrirLancctbEmpresa === 'function') { abrirLancctbEmpresa(x); await new Promise(r => setTimeout(r, 1500)); } await aplicAutoUma(x, mes); } catch (e) { console.warn('Aplicações Automáticas', x, e); }
+      if (parte) parte(1);
+    }));
+  }
+  // "Ignorar Sempre" também vale para o extrato de REFERÊNCIA e para o que o Fluxo já conciliou (empresa que registra pelo Fluxo): sem isso o RENTAB do Bradesco ficava no saldo
+  async function ignorarSempreAuto(eid, de, ate) {
+    if (typeof _lancctbIgnorarPadroesGet !== 'function' || typeof _flMarcarIgnorado !== 'function') return 0;
+    if (!(typeof _flDesdeRef === 'function' && _flDesdeRef(eid))) return 0;
+    const padroes = _lancctbIgnorarPadroesGet(eid) || []; if (!padroes.length) return 0;
+    const { data } = await _lancctbFetchTudo(() => _supaClient.from('lancamentos_extrato').select('id,data_pagamento,historico_bancario').eq('empresa_eid', eid)
+      .in('status_conciliacao', ['referencia', 'conciliado', 'parcial']).gte('data_pagamento', de).lte('data_pagamento', ate));
+    const ids = (data || []).filter(l => { const h = String(l.historico_bancario || '').trim().toLowerCase(), ym = String(l.data_pagamento || '').slice(0, 7); return padroes.some(p => h.includes(String(p.padrao).trim().toLowerCase()) && _lancctbIgnorarPadraoBate(p, ym)); }).map(l => l.id);
+    if (ids.length) await _flMarcarIgnorado(ids, true);
+    return ids.length;
+  }
   function pedirLancamentos(soTxt) {
     const eid = empSel(), id = soTxt ? 'txt' : 'lanc';
     const w = janela('▶ ' + acharLinha(id).nome, '<label>Mês <input type="month" class="fi" data-mes value="' + fechAtual() + '"></label>'
@@ -1332,6 +1363,9 @@
         }
       };
       if (!soTxt) {
+        try { await aplicAutoUma(eid, mes); } catch (e) { console.warn('Aplicações Automáticas', eid, e); }
+        try { await ignorarSempreAuto(eid, de, ate); } catch (e) { console.warn('Ignorar Sempre', eid, e); }
+        await abrirConta(contas[0]);
         await rodada();
         // sobrou pendente: processa tudo de novo uma vez (o que a 1ª rodada trouxe/corrigiu pode agora casar e classificar)
         const meio = await extratoDoMes(eid, de, ate);

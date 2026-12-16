@@ -1908,6 +1908,7 @@
     }
     return true;
   }
+  root._flMarcarIgnorado = marcarIgnorado; // usado pela Automação Total (Ignorar Sempre)
   root._flIgnorarLinha = async function (id, ignorar) {
     if (!(await marcarIgnorado([id], ignorar))) return;
     toast(ignorar ? 'Linha ignorada: fora do saldo e do TXT. Rode "Trazer recebimentos e pagamentos do extrato" de novo se quiser que o extrato assuma o lugar dela.' : 'Linha voltou a ser considerada (pendente).', 'ok');

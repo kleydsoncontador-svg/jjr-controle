@@ -105,9 +105,66 @@
     render();
   }
 
+  // 15/12/2026 (dono): AUTOMÁTICO — tudo o que se fazia à mão pela conversa, agora no motor (Automação Total / Processar lançamentos), por empresa e mês:
+  //  1) importa os extratos de aplicação da PASTA DO CLIENTE (só a aplicação que ainda não tem NENHUM movimento no mês; precisa de modelo já ensinado — se pedir escolha, só avisa);
+  //  2) leva ao Extrato Bancário Oficial SÓ o que ainda não está lá: se já existe no extrato (mesma conta, dia e valor) apenas LIGA, se não existe cria — nunca duplica;
+  //  3) nunca ajusta valor. Devolve um resumo (texto) para a linha da Automação.
+  async function automatico(eid, mes) {
+    eid = String(eid); mes = mes || mesAtual();
+    const r = await _supaClient.from('aplicacoes_financeiras').select('id,nome,conta_bancaria_id,levar_aplicacao_para_extrato,levar_resgate_para_extrato,valor_usar_extrato').eq('empresa_eid', eid).eq('ativo', true);
+    if (r.error) throw r.error;
+    const aps = r.data || []; if (!aps.length) return null;
+    const rel = { importados: 0, ligados: 0, gerados: 0, avisos: [] };
+    const movsMes = async ids => { const q = await _supaClient.from('aplicacoes_financeiras_movimentos').select('id,aplicacao_id,tipo,data,valor_bruto,valor_liquido,valor_principal,lancamento_extrato_id').in('aplicacao_id', ids).in('tipo', ['aplicacao', 'resgate']).gte('data', mes + '-01').lt('data', ate(mes)); if (q.error) throw q.error; return q.data || []; };
+    // 1) importar
+    const antes = await movsMes(aps.map(a => a.id));
+    const jaTem = new Set(antes.map(m => m.aplicacao_id));
+    const faltam = aps.filter(a => !jaTem.has(a.id));
+    if (faltam.length && typeof lancctbAplicImportarDaRede === 'function') {
+      const toastOrig = window.toast, msgs = [];
+      try {
+        _lancctbEidAtual = eid; _lancctbAplicacoesMes = mes;
+        window.toast = (m, t) => { msgs.push(String(m)); };
+        try { await renderLancctbAplicacoes(); } catch (e) { console.warn('aplic render', e); }
+        for (const a of faltam) {
+          msgs.length = 0;
+          try { await lancctbAplicImportarDaRede(a.id); await new Promise(res => setTimeout(res, 1500)); } catch (e) { rel.avisos.push(a.nome + ': ' + (e.message || e)); }
+          if (document.getElementById('lancctbAplicConfirmarValor') || document.getElementById('lancctbAplicMapCol_0')) rel.avisos.push(a.nome + ': modelo novo — falta escolher o valor/colunas uma vez');
+          else if (!(await movsMes([a.id])).length) rel.avisos.push(a.nome + ': ' + (msgs.find(x => /pasta|arquivo|layout|reconheci|Nenhum/i.test(x)) || 'sem extrato da aplicação na pasta do cliente neste mês'));
+          try { _lancctbAplicUploadFechar(); } catch (e) { }
+        }
+      } finally { window.toast = toastOrig; }
+    }
+    // 2) levar ao extrato só o que falta
+    const movs = (await movsMes(aps.map(a => a.id))).filter(m => !m.lancamento_extrato_id);
+    for (const m of movs) {
+      const a = aps.find(x => x.id === m.aplicacao_id); if (!a || !a.conta_bancaria_id) continue;
+      if (!_lancctbAplicDeveIrParaExtrato(a, m.tipo)) continue;
+      const ehA = m.tipo === 'aplicacao';
+      const vx = Math.round(Number(_lancctbAplicValorParaExtrato(m.tipo, m.valor_principal, m.valor_bruto, m.valor_liquido, a.valor_usar_extrato || 'principal')) * 100) / 100;
+      if (!(vx > 0)) continue;
+      // já existe no extrato? (mesma conta, dia e valor, no sentido certo, ainda sem ligação a outro movimento)
+      const ex = await _supaClient.from('lancamentos_extrato').select('id,valor_entrada,valor_saida,origem_importacao').eq('empresa_eid', eid).eq('conta_bancaria_id', a.conta_bancaria_id).eq('data_pagamento', m.data).neq('status_conciliacao', 'ignorado');
+      if (ex.error) { rel.avisos.push('extrato: ' + ex.error.message); continue; }
+      const cand = (ex.data || []).filter(l => Math.abs(Number(ehA ? l.valor_saida : l.valor_entrada) - vx) < 0.005 && !(Number(ehA ? l.valor_entrada : l.valor_saida) > 0));
+      let usados = new Set(); if (cand.length) { const lg = await _supaClient.from('aplicacoes_financeiras_movimentos').select('lancamento_extrato_id').in('lancamento_extrato_id', cand.map(c => c.id)); (lg.data || []).forEach(x => usados.add(x.lancamento_extrato_id)); }
+      const livre = cand.find(c => !usados.has(c.id));
+      if (livre) { await _supaClient.from('aplicacoes_financeiras_movimentos').update({ lancamento_extrato_id: livre.id }).eq('id', m.id); rel.ligados++; continue; }
+      const ref = (typeof _flContaRef === 'function' && _flContaRef(eid, a.conta_bancaria_id) && !(typeof _flDesdeRef === 'function' && _flDesdeRef(eid) && String(m.data || '') < _flDesdeRef(eid))) ? { status_conciliacao: 'referencia' } : {};
+      const ins = await _supaClient.from('lancamentos_extrato').insert(Object.assign({
+        empresa_eid: eid, conta_bancaria_id: a.conta_bancaria_id, data_pagamento: m.data, valor_saida: ehA ? vx : 0, valor_entrada: ehA ? 0 : vx,
+        historico_bancario: (ehA ? 'Aplicação Financeira' : 'Resgate Financeiro') + ' - ' + a.nome, origem_importacao: 'aplicacao_financeira', hash_dedup: 'aplicacao_financeira_mov_' + m.id
+      }, ref)).select().single();
+      if (ins.error) { rel.avisos.push('gerar ' + m.data + ': ' + ins.error.message); continue; }
+      await _supaClient.from('aplicacoes_financeiras_movimentos').update({ lancamento_extrato_id: ins.data.id }).eq('id', m.id); rel.gerados++;
+    }
+    rel.importados = faltam.length;
+    return rel;
+  }
+
   function iniciar() {
     const m = document.getElementById('aplicfinModMes'); if (m && !m.value) m.value = mesAtual();
     render();
   }
-  root.AplicFinMod = { iniciar, render, abrir, gerar, detalhe, busca: v => { busca = v; render(); } };
+  root.AplicFinMod = { iniciar, render, abrir, gerar, automatico, detalhe, busca: v => { busca = v; render(); } };
 })(window);
