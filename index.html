@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-16-67">
+<meta name="app-build" content="2026-12-16-68">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -25283,7 +25283,7 @@ async function _lancctbFetchParcelasMotor(eid,lancamentos,dmin,dmax,docsExtras){
   // Função do banco public.parcelas_motor (SQL de 28/10/2026): numa consulta só, parcelas PENDENTES de valor igual (±tolerância) ao dos lançamentos E de NF do CNPJ/CPF dado (ou só por valor, p_so_valor=true).
   // Blocos de 100 valores por mês do pagamento (~0,6 s cada); vencimento de [1º pagamento do mês − janela] até o fim do próprio mês (nunca parcela de mês posterior ao do pagamento).
   const docsAll=new Set((docsExtras||[]).filter(Boolean)), comDoc=[], semDoc=[];
-  (lancamentos||[]).forEach(l=>{ const t=l.historico_bancario||''; const ds=[..._lancctbCnpjsDoTexto(t),..._lancctbCpfsDoTexto(t)]; { const _al=_lancctbAliasGet(eid,t); if(_al&&_al.cnpj) ds.push(_al.cnpj); } /* apelido aprendido: carrega as NFs desse fornecedor mesmo com valor diferente (soma de NFs) */ if(ds.length){ ds.forEach(d=>docsAll.add(d)); comDoc.push(l); } else semDoc.push(l); });
+  (lancamentos||[]).forEach(l=>{ const t=l.historico_bancario||''; const ds=[..._lancctbCnpjsDoTexto(t),..._lancctbCpfsDoTexto(t)]; if(ds.length){ ds.forEach(d=>docsAll.add(d)); comDoc.push(l); } else semDoc.push(l); });
   const soma=(d,n)=>{ const x=new Date(d+'T12:00:00'); x.setDate(x.getDate()+n); return x.toISOString().slice(0,10); };
   const fimMes=(m)=>{ const [a,b]=m.split('-').map(Number); return new Date(Date.UTC(a,b,0)).toISOString().slice(0,10); };
   const docsArr=[...docsAll].slice(0,3000);
@@ -25308,6 +25308,19 @@ async function _lancctbFetchParcelasMotor(eid,lancamentos,dmin,dmax,docsExtras){
   const idsSe=(nfsSe.data||[]).map(n=>n.id), pSe=[]; for(let i=0;i<idsSe.length;i+=200) pSe.push(idsSe.slice(i,i+200));
   const S2=await _lancctbFetchLotesParalelo(pSe,part=>()=>{ let q=_supaClient.from('notas_fiscais_parcelas').select(LANCCTB_SEL_PARCELA_MOTOR).eq('empresa_eid',eid).eq('status_conciliacao','pendente').in('nf_id',part); if(dmin) q=q.gte('data_vencimento',dmin); if(dmax) q=q.lte('data_vencimento',dmax); return q.order('id',{ascending:true}); },4);
   (S2.data||[]).forEach(x=>{ if(!vistos.has(x.id)){ vistos.add(x.id); out.push(x); } });
+  // Apelido aprendido (16/12/2026): o nome do histórico já está ligado a um fornecedor → carrega TODAS as parcelas pendentes dele no período (a carga por valor não traz NFs de valor diferente, necessárias pra soma de NFs).
+  try{
+    const cnpjsAl=[...new Set((lancamentos||[]).map(l=>{ const a=_lancctbAliasGet(eid,l.historico_bancario); return a&&a.cnpj; }).filter(Boolean))];
+    if(cnpjsAl.length){
+      const ids=new Set();
+      for(const col of ['cnpj_emitente','cnpj_destinatario']){ const { data: nfsAl } = await _supaClient.from('notas_fiscais').select('id').eq('empresa_eid',eid).in(col,cnpjsAl).limit(2000); (nfsAl||[]).forEach(n=>ids.add(n.id)); }
+      const idsArr=[...ids];
+      for(let i=0;i<idsArr.length;i+=200){
+        let q=_supaClient.from('notas_fiscais_parcelas').select(LANCCTB_SEL_PARCELA_MOTOR).eq('empresa_eid',eid).eq('status_conciliacao','pendente').in('nf_id',idsArr.slice(i,i+200)); if(dmin) q=q.gte('data_vencimento',dmin); if(dmax) q=q.lte('data_vencimento',dmax);
+        const { data: pAl } = await q.order('id',{ascending:true}); (pAl||[]).forEach(x=>{ if(!vistos.has(x.id)){ vistos.add(x.id); out.push(x); } });
+      }
+    }
+  }catch(e){ console.warn('Carga das NFs do apelido:',e); }
   if(falhasDoc||S2.falhas){ console.warn('Carga de NFs: trechos por documento que falharam:',falhasDoc,'| NFS-e:',S2.falhas||0); try{ toast('Atenção: a carga de NFs ficou incompleta ('+(falhasDoc+(S2.falhas||0))+' trecho(s) falharam). Rode de novo.','err'); }catch(e){} }
   if(falhasValor) console.warn('Carga de NFs só por valor (lançamentos sem documento): '+falhasValor+' bloco(s) estouraram o tempo');
   window.__parcMotor={lanc:(lancamentos||[]).length,comDoc:comDoc.length,semDoc:semDoc.length,docs:docsArr.length,chamadas:chamadas.length,total:out.length,falhasDoc,falhasValor};
