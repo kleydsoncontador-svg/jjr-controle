@@ -187,7 +187,12 @@
   }
   // 14/12/2026: engrenagem do processo → empresas desmarcadas (cadeia.fora) ficam de fora de TUDO que a Automação Total faz naquele processo
   const cadeiaDaLinha = id => AT.cfg && AT.cfg.cadeias && AT.cfg.cadeias.find(c => c.linhas.some(x => x.id === id));
-  const excluidaLinha = (eid, id) => { const c = cadeiaDaLinha(id); return !!(c && (c.fora || []).map(String).includes(String(eid))); };
+  // 16/12/2026 (dono): empresas do Grupo LMA NÃO têm automação de lançamentos: no Processo 4 só entram Verificar pastas e Ganhos/Rendimentos (preenche, mas NÃO gera TXT).
+  // Fora para elas: extratos, fluxo, comprovantes, cartão, conversores, Processar lançamentos e Gerar TXT. Documentos recebidos (NIBO/pastas) e demais processos continuam.
+  const LMA_FORA = new Set(['extratos', 'fluxo', 'comp_pag', 'comp_rec', 'cartao', 'conv_shopee', 'conv_ml', 'lanc', 'txt']);
+  const ehLma = eid => { const e = (S.empsRaw ? S.empsRaw() : S.emps()).find(x => String(x.eid) === String(eid)); return !!(e && e.grupoNome === 'Grupo LMA'); };
+  window._atEhLma = ehLma;
+  const excluidaLinha = (eid, id) => { if (LMA_FORA.has(id) && ehLma(eid)) return true; const c = cadeiaDaLinha(id); return !!(c && (c.fora || []).map(String).includes(String(eid))); };
   window._atPula = (eid, id) => !!andando && excluidaLinha(eid, id);   // usado pelos importadores em lote (só enquanto a Automação roda; no uso manual nada muda)
   // 15/12/2026: empresa que registra pelo Fluxo de Caixa (★) sem NENHUM fluxo no mês: tudo o que vem depois do fluxo no Processo 4 (comprovantes, lançamentos, TXT) fica parado
   async function semFluxoNoMes(eid, mes) {
@@ -202,7 +207,7 @@
   const avisoSemFluxo = (eid, mes) => { const em = S.emps().find(y => String(y.eid) === String(eid)); toast('⛔ ' + eid + ' - ' + (em ? em.nome : '') + ': sem Fluxo de Caixa em ' + mmaa(mes) + ' — parei as etapas seguintes (comprovantes, lançamentos, TXT). Suba o fluxo e rode de novo.', 'err'); };
   function aplicaveis(linha, mes) {
     const cd = cadeiaDaLinha(linha.id), fora = new Set(((cd && cd.fora) || []).map(String));
-    const es = empresas(mes).filter(e => !fora.has(String(e.eid)));
+    const es = empresas(mes).filter(e => !fora.has(String(e.eid)) && !(LMA_FORA.has(linha.id) && ehLma(e.eid)));
     if (!linha.filtro.length) return es;
     return es.filter(e => { const chk = S.chk(String(e.eid)); return itensDoMes(chk, 'documentos', e.eid, mes).concat(itensDoMes(chk, 'tarefas', e.eid, mes)).some(i => bate(i.nome, linha.filtro)); });
   }
@@ -1272,6 +1277,7 @@
   let rodandoLanc = '';
   async function rodarLancamentos(mes, eid, soTxt, emLote, parte) {
     const [a, n] = mes.split('-').map(Number), de = mes + '-01', ate = mes + '-' + String(new Date(a, n, 0).getDate()).padStart(2, '0');
+    if (ehLma(eid)) { if (!emLote) toast('Grupo LMA: não tem automação de lançamentos (só Ganhos e Rendimentos, sem gerar TXT).', 'info'); return null; }
     if (rodandoLanc) { toast('Já estou processando a empresa ' + rodandoLanc + '. Aguarde terminar.', 'err'); return null; }
     const antes = await extratoDoMes(eid, de, ate), contas = [...new Set(antes.map(x => String(x.conta_bancaria_id)))];
     if (!contas.length) { if (!emLote) toast('Não há extrato de ' + mmaa(mes) + ' importado nesta empresa.', 'err'); return null; }
