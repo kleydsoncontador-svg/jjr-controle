@@ -258,8 +258,17 @@
     return notas.length && (notas.length === 1 || notas[0].n > notas[1].n) ? notas[0].p : null;
   }
   async function aplic(eid, mes, itens) {
-    const { meus, semArquivo } = await arquivosDaEmpresa('aplic', mes, eid, itens);
     const apps = Object.entries(getGanhos(eid) || {}).filter(([, g]) => g && g.nome).map(([pid, g]) => ({ pid, nome: g.nome }));
+    // 15/12/2026 (dono, Super 2000): toda aplicação cadastrada em Ganhos / Rendimentos também é procurada na pasta, mesmo que a Visão geral não a peça
+    // (o Aut Mais ficou parado em out/2026 porque só "Fundos" era pedido). Aplicação encerrada (g.encerradoEm antes do mês) não é exigida.
+    itens = (itens || []).slice();
+    apps.forEach(p => {
+      const g = getGanhos(eid)[p.pid], enc = String(g.encerradoEm || '');
+      if (/^\d{4}-\d{2}$/.test(enc) && enc < mes) return;
+      if (_ganhoMoraTipo(g) || _isSimpleLayout(g)) return;
+      if (!itens.some(i => norm(i.nome) === norm(p.nome))) itens.push({ nome: p.nome, meses: {}, formato: '' });
+    });
+    const { meus, semArquivo } = await arquivosDaEmpresa('aplic', mes, eid, itens);
     // aplicação com o mês JÁ preenchido em Ganhos / Rendimentos: não precisa reler para gerar o TXT (13/12/2026)
     const mkM = mes.slice(5) + '/' + mes.slice(0, 4);
     const jaPreenchidas = apps.filter(p => { const d = ((getGanhos(eid) || {})[p.pid].dados || {})[mkM]; return d && Object.keys(d).some(c => c !== 'saldoAnt' && c !== 'aliq'); });
