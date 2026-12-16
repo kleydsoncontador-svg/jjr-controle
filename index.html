@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-16-71">
+<meta name="app-build" content="2026-12-16-72">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -39296,7 +39296,7 @@ async function _lancctbRodarMatchingInterno(eid,contaId,statusCb,modo='completo'
       // Tarifa de cobrança da própria empresa (Kazangil: R$ 6,88; Fast Lube: R$ 1,50): a mais frequente nas linhas de tarifa dos comprovantes carregados.
       const _cntT={}; comprovantesReceb.forEach(x=>{ if(x.tipo_operacao==='tarifa_cobranca'&&!/cobrada à parte/i.test(x.observacao||'')){ const k=Math.abs(Math.round(Number(x.valor_pago)*100))/100; if(k>0) _cntT[k]=(_cntT[k]||0)+1; } });
       const tarEmp=Number(Object.keys(_cntT).sort((a,b)=>_cntT[b]-_cntT[a])[0])||1.5;
-      if(dif>0.004&&(dif<=5||Math.abs(dif-tarEmp)<=0.004)) return total;
+      if(dif>0.004&&(dif<=7||Math.abs(dif-tarEmp)<=0.004)) return total; // 7: tarifa do Itaú chega a R$ 6,88 (Kazangil) e as linhas de tarifa não são mais importadas
       // Líquido ACIMA do boleto sem linha de juros (juros pago pelo cliente e não detalhado no relatório): a tarifa fixa do Itaú (R$ 1,50) também foi descontada da Liquidação — o crédito bruto a soma de volta.
       if(dif<-0.004) return Math.round((c.valor_pago+tarEmp)*100)/100;
       return c.valor_pago;
@@ -39425,6 +39425,15 @@ async function _lancctbRodarMatchingInterno(eid,contaId,statusCb,modo='completo'
           const soma=Math.round(cs.reduce((s,c)=>s+valorBrutoCandidata(c),0)*100);
           if(cs.length>=2&&Math.abs(soma-Math.round(valor*100))<=1){ candidatas=cs; somaCent=soma; (window.__diagRecebimentos=window.__diagRecebimentos||[]).push({data:l.data_pagamento,valor,passo:'lote-com-atraso-bb',atraso,n:cs.length}); break; }
         }
+      }
+      // Pedido do usuário 16/12/2026 (Kazangil 03/11: 37 boletos = R$ 162.070,10 + R$ 5.957,70): se OUTRO crédito do mesmo dia já está conciliado, o boleto de valor igual a ele sai do lote (um por crédito) e o resto tenta fechar o crédito pendente.
+      if(_ehCreditoBoleto(l)&&candidatas.length>=2&&Math.abs(somaCent-Math.round(valor*100))>1){
+        try{
+          const { data:_outrosCred }=await _supaClient.from('lancamentos_extrato').select('id,valor_entrada').eq('empresa_eid',eid).eq('conta_bancaria_id',contaId).eq('data_pagamento',l.data_pagamento).gt('valor_entrada',0).eq('status_conciliacao','conciliado');
+          const _cs=candidatas.slice(); let _soma=somaCent;
+          for(const o of (_outrosCred||[])){ const v=Math.round(Number(o.valor_entrada)*100); const ix=_cs.findIndex(c=>Math.round(valorBrutoCandidata(c)*100)===v); if(ix>=0){ _soma-=v; _cs.splice(ix,1); } }
+          if(_cs.length>=2&&Math.abs(_soma-Math.round(valor*100))<=1){ candidatas=_cs; somaCent=_soma; (window.__diagRecebimentos=window.__diagRecebimentos||[]).push({data:l.data_pagamento,valor,passo:'lote-sem-credito-ja-conciliado',n:_cs.length}); }
+        }catch(eCr){ console.warn('Lote sem créditos já conciliados falhou:',eCr); }
       }
       if(_ehCreditoBoleto(l)&&!(candidatas.length>=2&&Math.abs(somaCent-Math.round(valor*100))<=1)) (window.__diagRecebimentos=window.__diagRecebimentos||[]).push({data:l.data_pagamento,valor,motivo:`lote não fecha: ${candidatas.length} boleto(s) do dia somam ${(somaCent/100).toFixed(2)}`});
       if(candidatas.length>=2&&Math.abs(somaCent-Math.round(valor*100))<=1){
@@ -47797,8 +47806,9 @@ async function renderLancctbComprovantesReceb(){
 
   const from=_lancctbComprovRecebPagina*LANCCTB_PAGE_SIZE;
   const to=from+LANCCTB_PAGE_SIZE-1;
+  const _montaQRecebFiltrado=(sel,opts)=>{
   let q=_supaClient.from('comprovantes_recebimento')
-    .select('id,data_pagamento,cliente_fornecedor_nome,cnpj_cpf,documento_numero,data_vencimento,valor_pago,status_conciliacao,carteira,nosso_numero,agencia_receptora,tipo_operacao,numero_parcela,lote,observacao',{count:'exact'})
+    .select(sel,opts)
     .eq('empresa_eid',eid);
   if(_lancctbComprovRecebContaSel==='__sem__') q=q.is('conta_bancaria_id',null);
   else if(_lancctbComprovRecebContaSel) q=q.eq('conta_bancaria_id',_lancctbComprovRecebContaSel);
@@ -47821,7 +47831,22 @@ async function renderLancctbComprovantesReceb(){
   if(String(_fr.parcela||'').trim()!==''&&!isNaN(parseInt(_fr.parcela))) q=q.eq('numero_parcela',parseInt(_fr.parcela));
   if(String(_fr.valor||'').trim()!==''&&!isNaN(parseFloat(_fr.valor))) q=q.eq('valor_pago',parseFloat(_fr.valor));
   if(_fr.status) q=q.eq('status_conciliacao',_fr.status);
+  return q;
+  };
+  const q=_montaQRecebFiltrado('id,data_pagamento,cliente_fornecedor_nome,cnpj_cpf,documento_numero,data_vencimento,valor_pago,status_conciliacao,carteira,nosso_numero,agencia_receptora,tipo_operacao,numero_parcela,lote,observacao',{count:'exact'});
   const { data: comprovantes, error, count } = await q.order('data_pagamento',{ascending:true}).order('id',{ascending:true}).range(from,to);
+  // Soma do que está filtrado (pedido do usuário 16/12/2026: "totaliza aqui também o total que filtrei"), por operação — soma de tudo misturaria Valor boleto e Liquidação.
+  let somaFiltradaHtml='';
+  if(!error&&count>0){
+    try{
+      const todos=await _lancctbFetchTudo(()=>_montaQRecebFiltrado('id,valor_pago,tipo_operacao',{}).order('id',{ascending:true}));
+      const porOp={}; (todos||[]).forEach(r=>{ const k=r.tipo_operacao||'outro'; porOp[k]=Math.round(((porOp[k]||0)+Number(r.valor_pago||0))*100)/100; });
+      const rot={liquidacao:'Liquidação',valor_boleto:'Valor boleto',juros:'Juros',multa:'Multa',desconto:'Desconto',entrada:'Entrada',outro:'Outros'};
+      const fm=v=>'R$ '+Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+      const ops=Object.keys(porOp);
+      somaFiltradaHtml=`<div style="margin:0 0 8px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;font-size:12.5px;display:flex;gap:16px;flex-wrap:wrap;align-items:center"><b>Soma do filtro:</b>${ops.map(k=>`<span>${rot[k]||esc(k)}: <b>${fm(porOp[k])}</b></span>`).join('')}</div>`;
+    }catch(eSoma){ console.warn('Soma do filtro de recebimentos não calculada:',eSoma); }
+  }
 
   // Página pedida passou do fim (o processamento/exclusão diminuiu os resultados): volta pra página 1 e recarrega — antes só mostrava "Requested range not satisfiable".
   if(error&&_lancctbComprovRecebPagina>0&&/range not satisfiable|PGRST103/i.test((error.message||'')+' '+(error.code||''))){ _lancctbComprovRecebPagina=0; setTimeout(renderLancctbComprovantesReceb,0); return; }
@@ -47860,6 +47885,7 @@ async function renderLancctbComprovantesReceb(){
       <button class="btn bp bsm" onclick="abrirLancctbUploadComprovanteModal('recebimento')">⬆ Upload de Recebimentos</button>
     </div>
   </div>
+  ${somaFiltradaHtml}
   <div style="margin-bottom:8px">${_lancctbPagGenericaHtml(_lancctbComprovRecebPagina,count,from,to,totalPaginas,'_lancctbComprovRecebPagina','renderLancctbComprovantesReceb')}</div>
   <div style="overflow-x:auto;overflow-y:auto;max-height:calc(100vh - 360px)">
   <table style="width:100%;border-collapse:collapse;font-size:12.5px">
