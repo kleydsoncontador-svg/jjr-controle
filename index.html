@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-16-63">
+<meta name="app-build" content="2026-12-16-64">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -61183,8 +61183,30 @@ function _aplicfinAlertaAplicacaoNaoLigada(parsed,mapRows,d){
   const src=row?_aplicfinAcharSource(parsed,row.source_key,row.produto_filtro):null;
   return `O extrato mostra Aplicações no período (${cand.map(x=>_aplicfinFmtBR(x.value)).join(' / ')}), mas a coluna "Aplicação" ficou ZERADA — ela está ligada a ${src?'"'+src.label+'"':'nada ("Ignorar")'}. Ligue a coluna Aplicação à seção "Aplicações" do extrato; senão a aplicação entra dentro do "Rendimento do Mês".`;
 }
+// TRAVA (16/12/2026, pedido do usuário): só preenche o mês se o SALDO ANTERIOR do extrato bater com o saldo final do mês anterior já salvo.
+// Faltando o mês anterior (buraco) ou saldo diferente, o rendimento sairia por diferença e seria um valor que não existe — então não grava nada.
+function _aplicfinSaldoAnteriorBate(ganho,parsed,mk){
+  const srcAnt=(parsed.sources||[]).find(x=>x.value!=null&&/(initial_position\.gross|previous_gross_balance|balance_prev|summary\.previous_balance|position\.previous_date_value)$/.test(String(x.key||'')));
+  const dados=ganho.dados||{};
+  const [mm,aaaa]=mk.split('/');
+  const mkAnt=(mm==='01'?'12/'+(Number(aaaa)-1):String(Number(mm)-1).padStart(2,'0')+'/'+aaaa);
+  const ord=k=>{ const p=k.split('/'); return Number(p[1])*100+Number(p[0]); };
+  const temAnteriorQualquer=Object.keys(dados).some(k=>/^\d{2}\/\d{4}$/.test(k)&&ord(k)<ord(mk)&&dados[k]&&Object.keys(dados[k]).some(c=>c!=='saldoAnt'&&c!=='aliq'&&dados[k][c]!=null));
+  const dAnt=dados[mkAnt];
+  const temPrev=!!(dAnt&&Object.keys(dAnt).some(c=>c!=='saldoAnt'&&c!=='aliq'&&dAnt[c]!=null));
+  if(!temAnteriorQualquer) return null; // 1ª importação desta aplicação: não há mês anterior pra comparar
+  if(!temPrev) return {ok:false,msg:`NÃO PREENCHIDO: falta o mês anterior (${mkAnt}) desta aplicação. Sem ele o rendimento sairia por diferença de saldo (valor que não existe). Suba antes o extrato de ${mkAnt}.`};
+  if(!srcAnt) return null; // o leitor deste modelo não traz o saldo anterior — não dá pra conferir
+  let saldoFinalPrev=dAnt.saldoBrutoExtrato!=null?parseFloat(dAnt.saldoBrutoExtrato):null;
+  if(saldoFinalPrev==null||isNaN(saldoFinalPrev)){ try{ saldoFinalPrev=calcSaldosGanho(ganho).ats[mkAnt]; }catch(e){ saldoFinalPrev=null; } }
+  if(saldoFinalPrev==null||isNaN(saldoFinalPrev)) return null;
+  if(Math.abs(srcAnt.value-saldoFinalPrev)>1) return {ok:false,msg:`NÃO PREENCHIDO: o saldo anterior do extrato (${_aplicfinFmtBR(srcAnt.value)}) não bate com o saldo final de ${mkAnt} já salvo (${_aplicfinFmtBR(saldoFinalPrev)}). Confira o mês anterior antes de preencher.`};
+  return {ok:true};
+}
 function _aplicfinAplicar(ganho,parsed,mapRows){
   const mk=_aplicfinMk(parsed.competence);
+  const _trava=_aplicfinSaldoAnteriorBate(ganho,parsed,mk);
+  if(_trava&&!_trava.ok) return {aplicados:[],faltando:[],alertas:[_trava.msg],bloqueado:true};
   if(!ganho.dados) ganho.dados={};
   if(!ganho.dados[mk]) ganho.dados[mk]={};
   const idsDetalhe=new Set();
