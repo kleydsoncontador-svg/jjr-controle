@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-17-76">
+<meta name="app-build" content="2026-12-17-77">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -26102,8 +26102,22 @@ async function abrirLancctbContasPadraoModal(){
     return `<div class="fg"><div class="fl">${esc(f.label)}</div>
       <input class="si" list="lancctbContasPadraoLista" data-cpk="${f.k}" style="width:100%" placeholder="Digite o número ou o nome da conta…" value="${esc(c?c.numero_conta+' - '+c.descricao:(atual[f.k]||''))}" onchange="_lancctbSalvarContaPadrao('${f.k}',this)"></div>`;
   }).join('');
+  // 17/12/2026 (pedido do dono): empresas que pagam/recebem POR esta empresa (ex.: SQ2 Gerenciamento ↔ SQ2 Obras ↔ ETEC). Só vale onde ele cadastrar aqui.
+  const _rel=(S.g('lancctb_relacionadas_'+eid)||[]).join(', ');
+  document.getElementById('lancctbContasPadraoBody').insertAdjacentHTML('beforeend',`<div class="fg" style="margin-top:14px;border-top:1px solid var(--border);padding-top:12px"><div class="fl">Empresas relacionadas — podem pagar ou receber por esta empresa (números das empresas, separados por vírgula)</div>
+    <input class="si" id="lancctbRelacionadasInput" style="width:100%" placeholder="Ex.: 109, 96" value="${esc(_rel)}" onchange="_lancctbSalvarRelacionadas(this)">
+    <div style="font-size:11.5px;color:var(--slate);margin-top:4px">Pagamento do banco desta empresa que é de uma nota aberta da outra: debita a conta da outra empresa no Ativo. Recebimento de nota da outra: credita a conta dela no Passivo. Só aplica a pagamentos/recebimentos pendentes que batem em valor exato e no nome do fornecedor/cliente.</div></div>`);
   window.__lancctbContasPadraoMapa=porNumero;
   openModal('mLancctbContasPadrao');
+}
+function _lancctbSalvarRelacionadas(input){
+  const eid=String(_lancctbEidAtual);
+  const ids=[...new Set(String(input.value||'').split(/[,;\s]+/).map(x=>x.trim()).filter(Boolean))];
+  const validos=[], invalidos=[];
+  ids.forEach(i=>{ if(i!==eid&&S.emps().some(e=>String(e.eid)===i)) validos.push(i); else invalidos.push(i); });
+  S.s('lancctb_relacionadas_'+eid,validos);
+  input.value=validos.join(', ');
+  toast(invalidos.length?`Salvo. Ignorei (não existe ou é a própria empresa): ${invalidos.join(', ')}`:(validos.length?'Empresas relacionadas salvas.':'Empresas relacionadas removidas.'),invalidos.length?'err':'ok');
 }
 function _lancctbSalvarContaPadrao(k,input){
   const eid=_lancctbEidAtual;
@@ -40237,6 +40251,12 @@ async function _lancctbProcessarFonteRegistro(modo){
     if(nDiv){ const r2=await _lancctbRodarMatching(_lancctbEidAtual,_lancctbExtratoContaSel,(msg)=>{ if(statusEl) statusEl.textContent=msg; },modo,true);
       if(r2&&!r2.erro){ ['resolvNF','resolvSubsetSum','resolvSocio','resolvVt','resolvRegra'].forEach(k=>{ resultado[k]=(resultado[k]||0)+(r2[k]||0); }); resultado.aindaPendente=r2.aindaPendente; resultado.nfDivididas=nDiv; } }
   }catch(e){ console.warn('Vários pagamentos → 1 NF:',e); } }
+  // 17/12/2026: pago/recebido por empresa relacionada (só onde cadastrado em Contas padrão → Empresas relacionadas) e pagamento sem nota de fornecedor sem histórico → "a classificar"
+  if(!resultado.erro&&(modo==='comprovantes_pagamento'||modo==='comprovantes_recebimento')){ try{
+    if(statusEl) statusEl.textContent='Procurando pagamentos/recebimentos de empresas relacionadas…';
+    const nRel=await _lancctbEntreRelacionadas(modo==='comprovantes_pagamento');
+    if(nRel){ resultado.resolvRelacionada=nRel; resultado.aindaPendente=Math.max(0,(resultado.aindaPendente||0)-nRel); }
+  }catch(e){ console.warn('Entre relacionadas:',e); } }
   // Aplica também as Regras com gatilho de Fluxo de Caixa (antes ficava num
   // botão à parte "Processar Fluxo (Regras)" — o botão "Processar Fluxo"
   // agora só associa, sem aplicar Regra). Silencioso: o toast é do matching.
@@ -40253,6 +40273,7 @@ async function _lancctbProcessarFonteRegistro(modo){
   if(resultado.resolvSocio) partes.push(`${resultado.resolvSocio} por sócio`);
   if(resultado.resolvVt) partes.push(`${resultado.resolvVt} VT ref. mês seguinte`);
   if(resultado.resolvRegra) partes.push(`${resultado.resolvRegra} por Regra`);
+  if(resultado.resolvRelacionada) partes.push(`${resultado.resolvRelacionada} de empresa relacionada / a classificar`);
   const resumo=partes.length?partes.join(', '):'nenhum';
   toast(`${info.label}: ${resumo} resolvido(s) de ${resultado.total} pendente(s). ${resultado.aindaPendente} continuam pendentes.`,resultado.aindaPendente<resultado.total?'ok':'err');
   if(resultado.erros&&resultado.erros.length) console.warn('Erros no matching:',resultado.erros);
@@ -40589,6 +40610,85 @@ async function _lancctbPagSemNota(){
     const { error } = await _supaClient.rpc('criar_lancamento_partida_dobrada',{ linhas });
     if(error){ console.warn('Pagamento sem nota:',error.message); continue; }
     await _supaClient.from('lancamentos_extrato').update({status_conciliacao:'conciliado'}).eq('id',l.id); n++;
+  }
+  return n;
+}
+// ═══ Pagamento/recebimento entre EMPRESAS RELACIONADAS (pedido do dono 17/12/2026; SQ2 Gerenciamento 92 · SQ2 Obras 109 · ETEC 96) ═══
+// Só roda nas empresas com "Empresas relacionadas" cadastrado (Contas padrão). Linha PENDENTE do banco desta empresa que bate — em VALOR EXATO e no NOME do fornecedor/cliente —
+// com uma parcela de NF ABERTA de uma empresa relacionada: pagamento → D conta da outra empresa no ATIVO / C banco; recebimento → D banco / C conta da outra empresa no PASSIVO.
+// Só amarra se o par for ÚNICO. Nunca ajusta valor. Não baixa a NF na outra empresa (o banco é desta); transferência entre elas segue a conta de transferência normal.
+const _relNomeGen=['LTDA','EIRELI','EPP','COMERCIO','COMERCIAL','SERVICOS','PECAS','DE','DA','DO','DAS','DOS','E','S/A','SA','ME','MEI','INDUSTRIA','EMPRESA','EMPREENDIMENTOS','CONSTRUCOES','CONSTRUCAO'];
+function _relTokens(nome){ return [...new Set(_convNfNorm(nome||'').split(' ').filter(x=>x.length>=3&&!_relNomeGen.includes(x)))]; }
+// Conta da empresa `outra` no plano de `eid`: lado 'A' = Ativo (classificação 1.…), 'P' = Passivo (2.…); escolhe pela maior coincidência de palavras do nome; empate → null.
+async function _relContaDaOutra(eid,outra,lado){
+  const emp=S.emps().find(e=>String(e.eid)===String(outra)); if(!emp) return null;
+  const tk=_relTokens(emp.nome); if(!tk.length) return null;
+  const { data } = await _lancctbFetchTudo(()=>_supaClient.from('plano_contas').select('id,numero_conta,classificacao,descricao').eq('empresa_eid',String(eid)).eq('tipo','A').eq('ativo',true).like('classificacao',lado==='A'?'1.%':'2.%'));
+  const pts=(data||[]).map(c=>{ const d=_convNfNorm(c.descricao||''); return { c, s:tk.filter(t=>d.includes(t)).length }; }).filter(x=>x.s>0&&!/PARTES RELACIONADAS|COLIGAD|CONTROLAD/.test(_convNfNorm(x.c.descricao||''))).sort((a,b)=>b.s-a.s);
+  if(!pts.length) return null;
+  if(pts[1]&&pts[1].s===pts[0].s) return null; // ambíguo
+  return pts[0].c;
+}
+async function _lancctbEntreRelacionadas(ehPagamento){
+  const eid=String(_lancctbEidAtual), contaId=_lancctbExtratoContaSel; if(!eid||!contaId) return 0;
+  const rels=(S.g('lancctb_relacionadas_'+eid)||[]).map(String); if(!rels.length) return 0;
+  const [{ data: ag }] = await Promise.all([ _supaClient.from('agencias_bancarias').select('conta_contabil_id,plano_contas(classificacao)').eq('id',contaId).single() ]);
+  if(!ag||!ag.conta_contabil_id) return 0;
+  const colV=ehPagamento?'valor_saida':'valor_entrada';
+  const { data: pend } = await _lancctbFetchTudo(()=>_lancctbAplicarFiltroPeriodo(_supaClient.from('lancamentos_extrato').select('id,data_pagamento,valor_saida,valor_entrada,historico_bancario').eq('empresa_eid',eid).eq('conta_bancaria_id',contaId).eq('status_conciliacao','pendente').gt(colV,0)));
+  if(!(pend||[]).length) return 0;
+  const direcao=ehPagamento?'compra':'venda';
+  const abertas=[]; // parcelas abertas das relacionadas
+  for(const r of rels){
+    const { data: ps } = await _lancctbFetchTudo(()=>_supaClient.from('notas_fiscais_parcelas').select('id,empresa_eid,valor_parcela,numero_parcela,notas_fiscais(numero,direcao,nome_emitente,nome_destinatario)').eq('empresa_eid',r).eq('status_conciliacao','pendente'));
+    (ps||[]).forEach(p=>{ const nf=p.notas_fiscais; if(nf&&nf.direcao===direcao) abertas.push({ r, p, nome:(ehPagamento?nf.nome_emitente:nf.nome_destinatario)||'', num:nf.numero }); });
+  }
+  const cacheConta={}; const conta=async(r)=>{ const k=r+(ehPagamento?'A':'P'); if(!(k in cacheConta)) cacheConta[k]=await _relContaDaOutra(eid,r,ehPagamento?'A':'P'); return cacheConta[k]; };
+  let n=0; const usadas=new Set(), feitos=new Set();
+  for(const l of pend){
+    const v=Math.round(Number(l[colV])*100)/100, h=_convNfNorm(l.historico_bancario||'');
+    const cands=abertas.filter(a=>!usadas.has(a.p.id)&&Math.abs(Number(a.p.valor_parcela)-v)<0.005&&(()=>{ const t=_lancctbTransfNomeChave(a.nome); return !!t&&h.includes(t); })());
+    if(cands.length!==1) continue; // sem par, ou ambíguo: fica pendente para o contador
+    const a=cands[0], cc=await conta(a.r); if(!cc) continue;
+    const empR=S.emps().find(e=>String(e.eid)===String(a.r))||{};
+    const hist=(ehPagamento?`Pagamento ao fornecedor ${a.nome} (NF ${a.num||'s/n'}) - despesa da empresa ${empR.nome||a.r}`:`Recebimento do cliente ${a.nome} (NF ${a.num||'s/n'}) - receita da empresa ${empR.nome||a.r}`).slice(0,240);
+    const bancoL={ empresa_eid:eid, data:l.data_pagamento, classificacao:ag.plano_contas.classificacao, conta_contabil_id:ag.conta_contabil_id, tipo:ehPagamento?'C':'D', valor:v, historico:hist, cliente_fornecedor_nome:a.nome||null, lancamento_extrato_id:l.id, origem_match:'regra' };
+    const outraL={ empresa_eid:eid, data:l.data_pagamento, classificacao:cc.classificacao, conta_contabil_id:cc.id, tipo:ehPagamento?'D':'C', valor:v, historico:hist, cliente_fornecedor_nome:a.nome||null, lancamento_extrato_id:l.id, origem_match:'regra' };
+    const { error } = await _supaClient.rpc('criar_lancamento_partida_dobrada',{ linhas:[outraL,bancoL] });
+    if(error){ console.warn('Entre relacionadas:',error.message); continue; }
+    await _supaClient.from('lancamentos_extrato').update({status_conciliacao:'conciliado'}).eq('id',l.id);
+    usadas.add(a.p.id); feitos.add(l.id); n++;
+  }
+  // Pagamento SEM NOTA (só pagamento, só nas empresas com relacionadas): vai para "Pagamentos a Classificar/Identificar" (ATIVO) SOMENTE se o fornecedor NUNCA teve nota (entrada/serviço tomado,
+  // desta empresa ou das relacionadas, em nenhum mês) e NUNCA teve outro pagamento (outro valor/mês) nesta empresa. Teve nota em outro mês, ou tem outros valores: fica pendente para o contador investigar
+  // (parcelamento, juros, nota não emitida/recebida). Tributo, folha e retirada de sócio têm passo próprio.
+  if(ehPagamento){
+    const BANCO_PAL=['PIX','ENVIADO','PAGAMENTO','BOLETO','TED','DOC','TRANSFERENCIA','ENVIADA','PGTO','DEBITO','CONTA','PAGTO','ELETRONICO','INTERNET','COBRANCA','TITULO'];
+    const nomeDoHist=h=>{ const t=_convNfNorm(h||''); if(!/^(PIX ENVIADO|TED|DOC|TRANSFERENCIA ENVIADA|PAGAMENTO DE BOLETO|PGTO BOLETO)/.test(t)) return ''; return t.split(' ').filter(x=>x.length>=4&&!/^\d/.test(x)&&!BANCO_PAL.includes(x)&&!_relNomeGen.includes(x))[0]||''; };
+    const { data: cs } = await _supaClient.from('plano_contas').select('id,classificacao,numero_conta,descricao').eq('empresa_eid',eid).eq('tipo','A').eq('ativo',true).ilike('descricao','Pagamentos a Classificar/Identificar').like('classificacao','1.%').order('numero_conta');
+    const contaPag=(cs||[]).find(c=>String(c.descricao).trim().toLowerCase()==='pagamentos a classificar/identificar');
+    if(contaPag){
+      const _socs=lucSocGet(eid)||[], _socNota=h=>{ try{ return !!_lancctbAcharSocioPorHistorico(_socs,h); }catch(e){ return false; } };
+      const empresas=[eid,...rels];
+      for(const l of pend){
+        if(feitos.has(l.id)||_lancctbHistoricoEhTributo(l.historico_bancario)||_socNota(l.historico_bancario)||/SAL[AÁ]RIO|FOLHA|FGTS|RESCIS|F[EÉ]RIAS|13[ºO°]|PRO.?LABORE|PR[OÓ].?LABORE|VALE.?TRANSPORTE/i.test(String(l.historico_bancario||''))) continue;
+        const tk=nomeDoHist(l.historico_bancario); if(!tk||tk.length<4) continue;
+        const like='%'+tk.replace(/[%_]/g,'')+'%';
+        const [{ count: nNf, error: e1 }, { count: nOutros, error: e2 }] = await Promise.all([
+          _supaClient.from('notas_fiscais').select('id',{count:'exact',head:true}).in('empresa_eid',empresas).or(`nome_emitente.ilike.${like},nome_destinatario.ilike.${like}`),
+          _supaClient.from('lancamentos_extrato').select('id',{count:'exact',head:true}).eq('empresa_eid',eid).neq('id',l.id).ilike('historico_bancario',like),
+        ]);
+        if(e1||e2||nNf>0||nOutros>0) continue; // teve nota ou tem outros pagamentos: o contador investiga
+        const v=Math.round(Number(l.valor_saida)*100)/100, hist=`Pagamento a classificar/identificar - ${String(l.historico_bancario||'').slice(0,90)}`.trim();
+        const linhas=[
+          { empresa_eid:eid, data:l.data_pagamento, classificacao:contaPag.classificacao, conta_contabil_id:contaPag.id, tipo:'D', valor:v, historico:hist, lancamento_extrato_id:l.id, origem_match:'regra' },
+          { empresa_eid:eid, data:l.data_pagamento, classificacao:ag.plano_contas.classificacao, conta_contabil_id:ag.conta_contabil_id, tipo:'C', valor:v, historico:hist, lancamento_extrato_id:l.id, origem_match:'regra' },
+        ];
+        const { error } = await _supaClient.rpc('criar_lancamento_partida_dobrada',{ linhas });
+        if(error){ console.warn('Pagamento a classificar (relacionadas):',error.message); continue; }
+        await _supaClient.from('lancamentos_extrato').update({status_conciliacao:'conciliado'}).eq('id',l.id); feitos.add(l.id); n++;
+      }
+    }
   }
   return n;
 }
