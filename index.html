@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-17-84">
+<meta name="app-build" content="2026-12-17-85">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -40249,6 +40249,63 @@ async function _lancctbVariosPagamentosUmaNf(eid,contaId,ehSaida){
   }catch(e){ console.warn('Vários pagamentos → 1 NF:',e); }
   return divididas;
 }
+// ═══ RETENÇÃO QUE FAZ BATER (pedido do dono 17/12/2026; ETEC: NF 199 de R$ 367.000 recebida em 2 Pix de R$ 172.214,75 + 172.214,76 = bruto menos IRRF/PIS/COFINS/CSLL, sem o ISS) ═══
+// NFS-e pendente com retenção (ISS/PIS/COFINS/CSLL/IRRF/INSS) cujo cliente/fornecedor aparece NO NOME do histórico de 1 a 4 pendências (até 90 dias da emissão): testa as combinações de
+// retenções que, descontadas do bruto, igualam a soma dessas pendências (±R$ 0,02). Só age quando existe UMA solução (nunca chuta, nunca ajusta valor):
+//  (1) grava a regra de retenção da empresa para o código do serviço (⚙ Regras de retenções): "NÃO descontar" as retenções que ficaram de fora do cálculo;
+//  (2) com 2+ pendências, divide a parcela como "vários pagamentos → 1 NF" (uma parcela por pagamento) para o matching normal amarrar cada uma.
+async function _lancctbRetencaoQueBate(eid,contaId,ehSaida){
+  let n=0;
+  try{
+    const { data: pend } = await _lancctbFetchTudo(()=>_lancctbAplicarFiltroPeriodo(_supaClient.from('lancamentos_extrato').select('id,data_pagamento,valor_saida,valor_entrada,historico_bancario')
+      .eq('empresa_eid',eid).eq('conta_bancaria_id',contaId).eq('status_conciliacao','pendente').gt(ehSaida?'valor_saida':'valor_entrada',0)));
+    if(!pend||!pend.length) return 0;
+    const { data: parcs } = await _lancctbFetchTudo(()=>_supaClient.from('notas_fiscais_parcelas')
+      .select('id,nf_id,numero_parcela,valor_parcela,data_vencimento,status_conciliacao,lancamento_extrato_id,notas_fiscais!inner(id,numero,tipo,direcao,data_emissao,valor_total,cod_servico,desc_servico,nome_emitente,nome_destinatario,iss_valor,pis_valor,cofins_valor,csll_valor,irrf_valor,inss_valor)')
+      .eq('empresa_eid',eid).eq('tipo','nfse').eq('direcao',ehSaida?'compra':'venda').eq('status_conciliacao','pendente'));
+    const livres=(parcs||[]).filter(p=>!p.lancamento_extrato_id);
+    const usadas=new Set(), nfsFeitas=new Set();
+    const KEYS=['iss','pis','cofins','csll','irrf','inss'];
+    for(const p of livres){
+      const nf=p.notas_fiscais; if(nfsFeitas.has(nf.id)) continue;
+      if(livres.filter(q=>q.nf_id===nf.id).length!==1) continue;
+      const rets=KEYS.map(k=>({k,v:Math.round((Number(nf[k+'_valor'])||0)*100)})).filter(r=>r.v>0);
+      if(!rets.length||rets.length>6) continue;
+      const chave=_lancctbTransfNomeChave(ehSaida?nf.nome_emitente:nf.nome_destinatario); if(!chave) continue;
+      const bruto=Math.round(Number(p.valor_parcela)*100);
+      const perto=pend.filter(l=>!usadas.has(l.id)&&_convNfNorm(l.historico_bancario||'').includes(chave)&&nf.data_emissao&&(new Date(l.data_pagamento)-new Date(nf.data_emissao))/86400000>=-5&&(new Date(l.data_pagamento)-new Date(nf.data_emissao))/86400000<=90)
+        .map(l=>({id:l.id,d:l.data_pagamento,v:Math.round(Number(ehSaida?l.valor_saida:l.valor_entrada)*100)}));
+      if(!perto.length||perto.length>12) continue;
+      const sols=[]; const nl=perto.length;
+      for(let m=1;m<(1<<nl);m++){ let c=0,soma=0; const sub=[]; for(let b=0;b<nl;b++) if(m&(1<<b)){ c++; soma+=perto[b].v; sub.push(perto[b]); } if(c>4) continue;
+        for(let r=1;r<(1<<rets.length);r++){ let ded=0; const desc=[]; for(let b=0;b<rets.length;b++) if(r&(1<<b)){ ded+=rets[b].v; desc.push(rets[b].k); }
+          if(Math.abs((bruto-ded)-soma)<=2) sols.push({sub,desc}); } }
+      if(sols.length!==1) continue; // nenhuma ou ambígua: fica para o contador
+      const { sub, desc } = sols[0];
+      const naoDesc=rets.map(r=>r.k).filter(k=>!desc.includes(k));
+      // (1) regra de retenção da empresa para o código do serviço
+      const dirRegra=ehSaida?'tomado':'prestado', cod=String(nf.cod_servico||'').replace(/\D/g,'');
+      if(naoDesc.length&&cod){
+        const lista=[..._lancctbRetIgnGet(eid)];
+        const ja=lista.find(r=>r.acao!=='descontar'&&r.escopo==='todos'&&(r.dir||'ambos')===dirRegra&&r.filtro==='cod'&&String(r.cod||'')===cod);
+        if(ja) ja.impostos=[...new Set([...(ja.impostos||[]),...naoDesc])]; else lista.push({escopo:'todos',cnpj:null,dir:dirRegra,acao:'nao',filtro:'cod',cod,desc:null,impostos:naoDesc});
+        _lancctbRetIgnSet(eid,lista);
+        console.info('Retenção que bate: NF '+nf.numero+' (serviço '+cod+') — não desconta '+naoDesc.join(', '));
+      }
+      // (2) vários pagamentos para a mesma NF: uma parcela por pagamento
+      if(sub.length>=2){
+        const ord=sub.slice().sort((x,y)=>String(x.d).localeCompare(String(y.d)));
+        const { error: eU } = await _supaClient.from('notas_fiscais_parcelas').update({ valor_parcela:ord[0].v/100, data_vencimento:ord[0].d }).eq('id',p.id).eq('status_conciliacao','pendente');
+        if(eU){ console.warn('Dividir parcela (retenção):',eU); continue; }
+        const novas=ord.slice(1).map((x,k)=>({ nf_id:p.nf_id, empresa_eid:String(eid), numero_parcela:(Number(p.numero_parcela)||1)+1+k, valor_parcela:x.v/100, data_vencimento:x.d, status_conciliacao:'pendente', data_emissao:nf.data_emissao, tipo:'nfse', direcao:nf.direcao }));
+        const { error: eI } = await _supaClient.from('notas_fiscais_parcelas').insert(novas);
+        if(eI){ console.warn('Nova parcela (retenção):',eI); await _supaClient.from('notas_fiscais_parcelas').update({ valor_parcela:p.valor_parcela, data_vencimento:p.data_vencimento }).eq('id',p.id); continue; }
+      }
+      sub.forEach(x=>usadas.add(x.id)); nfsFeitas.add(nf.id); n++;
+    }
+  }catch(e){ console.warn('Retenção que bate:',e); }
+  return n;
+}
 async function _lancctbProcessarFonteRegistro(modo){
   if(!_lancctbExtratoContaSel){ toast('Selecione uma conta bancária primeiro','err'); return; }
   const info=LANCCTB_MODO_INFO[modo];
@@ -40259,7 +40316,8 @@ async function _lancctbProcessarFonteRegistro(modo){
   // 26/11/2026: vários pagamentos/recebimentos do mesmo CNPJ que somam UMA NF → divide a parcela e roda o matching de novo só para eles
   if(!resultado.erro&&(modo==='comprovantes_pagamento'||modo==='comprovantes_recebimento')){ try{
     if(statusEl) statusEl.textContent='Procurando pagamentos que somam uma NF…';
-    const nDiv=await _lancctbVariosPagamentosUmaNf(_lancctbEidAtual,_lancctbExtratoContaSel,modo==='comprovantes_pagamento');
+    const nRet=await _lancctbRetencaoQueBate(_lancctbEidAtual,_lancctbExtratoContaSel,modo==='comprovantes_pagamento'); // 17/12/2026: acha as retenções que fazem o valor bater e grava a regra do código do serviço
+    const nDiv=(await _lancctbVariosPagamentosUmaNf(_lancctbEidAtual,_lancctbExtratoContaSel,modo==='comprovantes_pagamento'))+nRet;
     if(nDiv){ const r2=await _lancctbRodarMatching(_lancctbEidAtual,_lancctbExtratoContaSel,(msg)=>{ if(statusEl) statusEl.textContent=msg; },modo,true);
       if(r2&&!r2.erro){ ['resolvNF','resolvSubsetSum','resolvSocio','resolvVt','resolvRegra'].forEach(k=>{ resultado[k]=(resultado[k]||0)+(r2[k]||0); }); resultado.aindaPendente=r2.aindaPendente; resultado.nfDivididas=nDiv; } }
   }catch(e){ console.warn('Vários pagamentos → 1 NF:',e); } }
