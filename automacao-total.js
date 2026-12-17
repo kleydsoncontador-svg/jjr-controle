@@ -1507,7 +1507,10 @@
     // por último, com tudo importado: classificar e, se zerar, gerar o TXT
     if (tem('lanc') || tem('txt')) {
       // todas as empresas: só quem tem a tarefa, está sem balancete e ainda não tem o TXT do mês
-      const txt = acharLinha('txt'), lista = eid ? [eid] : aplicaveis(txt, m).filter(x => semBal(x.eid, m) && (situacaoReal(txt, x.eid, m, AT.run[m] && AT.run[m].linhas.txt) || {}).st !== 'ok').map(x => String(x.eid));
+      // 17/12/2026: TXT do mês já gerado (à mão ou aqui) = lançamentos cumpridos; vale também com a empresa escolhida no topo
+      const txt = acharLinha('txt'), jaOk = x => (situacaoReal(txt, x, m, AT.run[m] && AT.run[m].linhas.txt) || {}).st === 'ok';
+      const lista = eid ? (jaOk(eid) ? [] : [eid]) : aplicaveis(txt, m).filter(x => semBal(x.eid, m) && !jaOk(x.eid)).map(x => String(x.eid));
+      if (eid && !lista.length) toast('Esta empresa já tem o TXT de ' + mmaa(m) + ' gerado: lançamentos considerados cumpridos, não processei de novo.', 'ok');
       lista.forEach(x => {
         // 14/12/2026: empresa em que o Fluxo é a base do Registro Contábil (Rufato, Fast Lube, Karater…): sobe o fluxo do mês ANTES de processar pagamentos/recebimentos
         const fluxoJaFeito = !!eid && tem('fluxo');
