@@ -84,6 +84,29 @@
       if(!d&&!saldoAnt){ L.tipo='cont'; linhasDados.push(L); return; }
       L.d=d; L.tipo=saldoAnt?'saldoAnt':'data'; linhasDados.push(L);
     });
+    // Santander Empresas (17/12/2026, SQ2 Gerenciamento #92): a descrição de cada lançamento fica CENTRALIZADA na vertical em volta da linha da data
+    // (uma linha ~9 pt ACIMA e outra ~6 pt ABAIXO). Sem este ajuste, a linha de cima era colada no lançamento ANTERIOR e todos os históricos ficavam trocados.
+    // Cada linha de continuação vai para a linha-âncora mais próxima no eixo y (limite 24 pt; o que estiver mais longe — rodapé/resumo — é descartado);
+    // o número do "Documento" (só zeros) sai do histórico.
+    if(/santander\s+empresas/i.test(txtTudo)){
+      var ancs=linhasDados.filter(function(L){ return L.tipo==='data'; });
+      ancs.forEach(function(A){ A.items=A.items.filter(function(i){ return !/^\d{8,}$/.test(T(i)); }); });
+      linhasDados.forEach(function(L){
+        if(L.tipo!=='cont') return;
+        var best=null, dm=1e9; ancs.forEach(function(A){ if(A.pg!==L.pg) return; var dd=Math.abs(A.y-L.y); if(dd<dm){ dm=dd; best=A; } });
+        L.dono=(best&&dm<=24)?best:null; L.antes=!!best&&L.y>best.y;
+      });
+      var novoDados=[];
+      linhasDados.forEach(function(L){
+        if(L.tipo==='cont') return;
+        novoDados.push(L);
+        if(L.tipo==='data'){
+          var ant=[], dep=[]; linhasDados.forEach(function(C){ if(C.tipo==='cont'&&C.dono===L){ (C.antes?ant:dep).push(C); } });
+          novoDados=novoDados.concat(ant,dep);
+        }
+      });
+      linhasDados=novoDados;
+    }
     // ───────── colunas numéricas: pelo cabeçalho, ou por agrupamento das bordas direitas ─────────
     var numericos=[]; linhasDados.forEach(function(L){ if(L.tipo!=='data'&&L.tipo!=='saldoAnt') return; L.items.forEach(function(i){ if(RE_MONEY.test(T(i))) numericos.push(R(i)); }); });
     if(!numericos.length) return null;
@@ -156,7 +179,8 @@
       var L=linhasDados[idx], its=L.items;
       if(L.tipo==='cont'){
         if(ultimo){ var ht=its.filter(function(i){ return !RE_MONEY.test(T(i))&&!RE_DATA.test(T(i)); }).map(T).join(' ').replace(/\s+/g,' ').trim();
-          if(ht&&ht.length<160&&!/^(saldo|total|p[áa]g|folha|ag[êe]ncia|conta\b|extrato|aviso|em caso|ouvidoria|sac\b)/i.test(ht)) ultimo.historico=(ultimo.historico+' '+ht).trim(); }
+          // "p[áa]g" sozinho descartava descrições que começam com "Pagamento…"; agora só "Pág. 1"/"Página 1"
+          if(ht&&ht.length<160&&!/^(saldo|total|p[áa]g(?:ina|\.)?\s*\d|folha|ag[êe]ncia|conta\b|extrato|aviso|em caso|ouvidoria|sac\b)/i.test(ht)) ultimo.historico=((ultimo.historico==='(sem histórico)'?'':ultimo.historico+' ')+ht).trim(); }
         continue;
       }
       var valores={valor:null,deb:null,cred:null,saldo:null}, txtHist=[];
