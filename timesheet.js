@@ -241,19 +241,23 @@
 
   // 15/12/2026: ao processar uma empresa pela Automação Total (“Processar por empresa”), a Evolução já começa sozinha: Início se ainda não começou; Volta se estava pausada;
   // se já está em andamento, não faz nada; se já tem Término, deixa como está (nunca marca Término). Sem a pergunta de confirmação.
-  async function iniciarAuto(eid, fech) {
+  // 17/12/2026: opts.solto = true (processamento feito pelo Claude/script, não por ele): registra Início/Volta na Evolução mas NÃO trava a empresa no topo
+  // (motivo começa com "Início automático", que o sincTrava ignora) — ele precisa ficar livre para olhar outras empresas.
+  async function iniciarAuto(eid, fech, opts) {
+    const solto = !!(opts && opts.solto);
     try {
       if (!cache[fech]) await carregar(fech);
       const emp = (S.emps() || []).find(e => String(e.eid) === String(eid)) || {};
       const st = estado(eid, fech), fim = !!st.termino && (!st.inicio || st.termino.criado_em >= st.inicio.criado_em);
       if (fim) { toast('A Evolução desta empresa já tem Término em ' + fech.slice(5) + '/' + fech.slice(0, 4) + ' — não mexi.', 'sub'); return 'termino'; }
-      if (st.inicio && !st.pausado) { travar(eid); return 'andamento'; }
+      if (st.inicio && !st.pausado) { if (!solto) travar(eid); return 'andamento'; }
       const tipo = st.pausado ? 'volta' : 'inicio';
-      const { error } = await _supaClient.from('timesheet_eventos').insert({ empresa_eid: String(eid), empresa_nome: emp.nome || null, fechamento: fech, tipo, motivo: tipo === 'volta' ? 'Retorno da automação' : null, usuario: usuario() });
+      const motivo = solto ? 'Início automático (' + (tipo === 'volta' ? 'retorno da automação' : 'processamento') + ')' : (tipo === 'volta' ? 'Retorno da automação' : null);
+      const { error } = await _supaClient.from('timesheet_eventos').insert({ empresa_eid: String(eid), empresa_nome: emp.nome || null, fechamento: fech, tipo, motivo, usuario: usuario() });
       if (error) { toast('Não consegui iniciar a Evolução: ' + error.message, 'err'); return 'erro'; }
       toast((tipo === 'volta' ? 'Volta' : 'Início') + ' registrado na Evolução ✓', 'ok'); delete cache[fech]; await carregar(fech);
-      if (tipo === 'inicio') await iniciarAnteriores(eid, fech, emp); else await voltarAnteriores(eid, fech, emp, 'Retorno da automação');
-      travar(eid); return tipo;
+      if (tipo === 'inicio') await iniciarAnteriores(eid, fech, emp); else await voltarAnteriores(eid, fech, emp, solto ? 'Início automático (retorno da automação)' : 'Retorno da automação');
+      if (!solto) travar(eid); return tipo;
     } catch (e) { console.warn('iniciarAuto', e); return 'erro'; }
   }
 
