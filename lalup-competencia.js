@@ -24,7 +24,7 @@
 
   // ───────── dados ─────────
   const regime = eid => S.g('lalup_regime_' + eid) || 'caixa';
-  const ativo = eid => regime(eid) === 'competencia';
+  const ativo = eid => !root._lalupModoAntigo; // 17/12/2026: o LALUP de TODAS as empresas usa a apuração competência (emissão) + caixa (recebimento); o diferido antigo fica num botão de apoio
   const setRegime = (eid, v) => S.s('lalup_regime_' + eid, v);
   const getNotas = eid => S.g('lalup_comp_notas_' + eid) || [];
   const setNotas = (eid, a) => S.s('lalup_comp_notas_' + eid, a);
@@ -451,10 +451,10 @@
     const caixa = document.getElementById('lalupBtnsCaixa'); if (caixa) caixa.style.display = 'none';
     const tb = (a, r) => `<button class="btn ${st.aba === a ? 'bp' : 'bo'} bsm" onclick="LalupComp.setAba('${a}')">${r}</button>`;
     const n = getNotas(eid).length, vazio = n === 0;
-    const barra = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px"><span style="font-size:12px;font-weight:700;color:#166534;background:#dcfce7;padding:3px 10px;border-radius:10px">Regime: COMPETÊNCIA (base = valor bruto pela data de emissão)</span>`
+    const barra = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px"><span style="font-size:12px;font-weight:700;color:#166534;background:#dcfce7;padding:3px 10px;border-radius:10px">Emissão = competência (valor bruto) · Recebimento = caixa</span>`
       + `<label class="btn bo bsm" style="cursor:pointer;margin:0">📥 Importar Faturamento (emissão)<input type="file" accept=".xls,.xlsx" style="display:none" onchange="LalupComp.importarFaturamento(this)"></label>`
       + `<label class="btn bo bsm" style="cursor:pointer;margin:0">📥 Importar Recebimentos<input type="file" accept=".xls,.xlsx" style="display:none" onchange="LalupComp.importarRecebimentos(this)"></label>`
-      + `<button class="btn bo bsm" onclick="LalupComp.formParametros()">⚙️ Parâmetros</button><button class="btn bo bsm" onclick="LalupComp.formContas()">🏦 Contas contábeis</button><button class="btn bo bsm" onclick="LalupComp.exportarExcel()">Excel</button></div>`
+      + `<button class="btn bo bsm" onclick="LalupComp.formParametros()">⚙️ Parâmetros</button><button class="btn bo bsm" onclick="LalupComp.formContas()">🏦 Contas contábeis</button><button class="btn bo bsm" onclick="LalupComp.exportarExcel()">Excel</button><button class="btn bo bsm" onclick="LalupComp.modoAntigo()" title="Abre o controle antigo de tributos diferidos (importação de NFs/baixas)">Diferido (antigo)</button></div>`
       + `<div style="display:flex;gap:8px;margin-bottom:12px">${tb('resumo', 'Resumo mensal')}${tb('emissao', 'Emissão (por nota)')}${tb('recebimento', 'Recebimento')}${tb('trimestral', 'Apuração trimestral')}</div>`;
     let corpo = vazio ? '<div style="text-align:center;color:var(--gray);padding:40px 20px">Nenhuma nota lançada. Use "Importar Faturamento (emissão)" para subir a planilha (Data de emissão, Nº NF, Razão social, Valor bruto, Valor líquido, Data de pagamento).</div>'
       : st.aba === 'emissao' ? telaEmissao(eid) : st.aba === 'recebimento' ? telaRecebimento(eid) : st.aba === 'trimestral' ? telaTrimestral(eid) : telaResumo(eid);
@@ -462,5 +462,5 @@
   }
 
   root.LalupComp = { ativo, regime, setRegime, render, setAba, setFiltro, setFiltroBusca: v => { st.busca = v; clearTimeout(st._t); st._t = setTimeout(render, 250); }, toggleFeito, cardIr, cardVai, cardScroll, importarFaturamento, importarRecebimentos,
-    formContas, salvarContas, formParametros, salvarParametros, fechar, gerarTxtEmissao, gerarTxtRecebimento, gerarTxtReestimativa, gerarTxtReversao, exportarExcel, integrarGanhos, calcMes, calcTri, ajusteDoMes, _getNotas: getNotas };
+    formContas, salvarContas, formParametros, salvarParametros, fechar, gerarTxtEmissao, gerarTxtRecebimento, gerarTxtReestimativa, gerarTxtReversao, exportarExcel, integrarGanhos, modoAntigo: () => { root._lalupModoAntigo = true; if (typeof renderLalupGerenciador === 'function') renderLalupGerenciador(st.eid); }, calcMes, calcTri, ajusteDoMes, _getNotas: getNotas };
 })(window);
