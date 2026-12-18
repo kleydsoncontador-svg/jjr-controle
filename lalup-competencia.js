@@ -29,7 +29,7 @@
   const getNotas = eid => S.g('lalup_comp_notas_' + eid) || [];
   const setNotas = (eid, a) => S.s('lalup_comp_notas_' + eid, a);
   const getFeito = eid => S.g('lalup_comp_feito_' + eid) || {};
-  const cfgPadrao = () => ({ perc: 32, acresc: 3.2, limMes: 416666.67, limTri: 1250000, adMes: 20000, adTri: 60000, aliqIRPJ: 15, aliqAdic: 10, aliqCSLL: 9, aliqPIS: 0.65, aliqCOFINS: 3, acrescIRPJIni: '2026-01', acrescCSLLIni: '2026-04', fin: {} });
+  const cfgPadrao = () => ({ perc: 32, acrescFator26: 10, acrescFator27: 20, limMes: 416666.67, limTri: 1250000, adMes: 20000, adTri: 60000, aliqIRPJ: 15, aliqAdic: 10, aliqCSLL: 9, aliqPIS: 0.65, aliqCOFINS: 3, acrescIRPJIni: '2026-01', acrescCSLLIni: '2026-04', fin: {} });
   const getCfg = eid => Object.assign(cfgPadrao(), S.g('lalup_comp_cfg_' + eid) || {});
   const setCfg = (eid, c) => S.s('lalup_comp_cfg_' + eid, c);
 
@@ -45,6 +45,11 @@
     return r;
   }
 
+  // Acréscimo LC 224/2025 (10% sobre o percentual de presunção = +3,2 pontos) → LC 239/2026: 20% (+6,4 pontos) a partir de 2027.
+  // IRPJ: 20% desde jan/2027. CSLL: 20% só a partir de mar/2027 (jan–fev/2027 ainda 10%). Mesma regra da Apuração do Presumido.
+  const fatorLC = (c, mk, tipo) => { const ano = parseInt(mk.slice(0, 4), 10), m = parseInt(mk.slice(5), 10); const f26 = N(c.acrescFator26) / 100, f27 = N(c.acrescFator27) / 100;
+    if (ano >= 2027) return (tipo === 'csll' && ano === 2027 && m < 3) ? f26 : f27; return f26; };
+  const ptsLC = (c, mk, tipo) => N(c.perc) * fatorLC(c, mk, tipo);   // pontos percentuais sobre o excedente
   // ───────── cálculo mensal ─────────
   function calcMes(eid, mk, notasTodas) {
     const c = getCfg(eid), notas = (notasTodas || getNotas(eid)).filter(n => String(n.emissao).slice(0, 7) === mk && !n.cancelada)
@@ -52,8 +57,8 @@
     const rec = R2(notas.reduce((s, n) => s + N(n.bruto), 0));
     const finM = R2(N((c.fin || {})[mk]));
     const presT = R2(rec * c.perc / 100);
-    const acI = mk >= c.acrescIRPJIni ? R2(c.acresc / 100 * Math.max(0, rec - c.limMes)) : 0;
-    const acC = mk >= c.acrescCSLLIni ? R2(c.acresc / 100 * Math.max(0, rec - c.limMes)) : 0;
+    const acI = mk >= c.acrescIRPJIni ? R2(ptsLC(c, mk, 'irpj') / 100 * Math.max(0, rec - c.limMes)) : 0;
+    const acC = mk >= c.acrescCSLLIni ? R2(ptsLC(c, mk, 'csll') / 100 * Math.max(0, rec - c.limMes)) : 0;
     const baseI = R2(presT + acI + finM), baseC = R2(presT + acC + finM);
     const irpjT = R2(baseI * c.aliqIRPJ / 100);
     const adicT = R2(Math.max(0, baseI - c.adMes) * c.aliqAdic / 100);
@@ -79,8 +84,10 @@
     const c = getCfg(eid), ms = mesesDoTri(ano, q), mm = ms.map(m => calcMes(eid, m));
     const rec = R2(mm.reduce((s, m) => s + m.rec, 0)), fin = R2(mm.reduce((s, m) => s + m.finM, 0));
     const presQ = R2(rec * c.perc / 100);
-    const acI = ms[0] >= c.acrescIRPJIni ? R2(c.acresc / 100 * Math.max(0, rec - c.limTri)) : 0;
-    const acC = ms[0] >= c.acrescCSLLIni ? R2(c.acresc / 100 * Math.max(0, rec - c.limTri)) : 0;
+    const acI = ms[0] >= c.acrescIRPJIni ? R2(ptsLC(c, ms[0], 'irpj') / 100 * Math.max(0, rec - c.limTri)) : 0;
+    let ptsC = ptsLC(c, ms[0], 'csll');
+    if (ano === 2027 && q === 1) { const fr = rec > 0 ? mm[2].rec / rec : 1 / 3; ptsC = N(c.perc) * (N(c.acrescFator26) / 100 * (1 - fr) + N(c.acrescFator27) / 100 * fr); } // CSLL 20% só a partir de março/2027
+    const acC = ms[0] >= c.acrescCSLLIni ? R2(ptsC / 100 * Math.max(0, rec - c.limTri)) : 0;
     const baseI = R2(presQ + acI + fin), baseC = R2(presQ + acC + fin);
     const irpjQ = R2(baseI * c.aliqIRPJ / 100), adicQ = R2(Math.max(0, baseI - c.adTri) * c.aliqAdic / 100), csllQ = R2(baseC * c.aliqCSLL / 100);
     const somaM = k => R2(mm.reduce((s, m) => s + m[k], 0));
@@ -228,7 +235,7 @@
     let finParts = { finM, irpj: 0, irpjAdicional: 0, csll: 0, rec: 0 };
     {
       const brut = out.map(x => R2(x.f * N(x.n.bruto))), rec = R2(brut.reduce((s, v) => s + v, 0));
-      const presT = R2(rec * c.perc / 100), acI = mk >= c.acrescIRPJIni ? R2(c.acresc / 100 * Math.max(0, rec - c.limMes)) : 0, acC = mk >= c.acrescCSLLIni ? R2(c.acresc / 100 * Math.max(0, rec - c.limMes)) : 0;
+      const presT = R2(rec * c.perc / 100), acI = mk >= c.acrescIRPJIni ? R2(ptsLC(c, mk, 'irpj') / 100 * Math.max(0, rec - c.limMes)) : 0, acC = mk >= c.acrescCSLLIni ? R2(ptsLC(c, mk, 'csll') / 100 * Math.max(0, rec - c.limMes)) : 0;
       const baseI = R2(presT + acI + finM), baseC = R2(presT + acC + finM), irpjT = R2(baseI * c.aliqIRPJ / 100), adicT = R2(Math.max(0, baseI - c.adMes) * c.aliqAdic / 100), csllT = R2(baseC * c.aliqCSLL / 100);
       const finI = finM ? R2(finM * c.aliqIRPJ / 100) : 0, finA = baseI > 0 && finM ? R2(adicT * finM / baseI) : 0, finC = finM ? R2(finM * c.aliqCSLL / 100) : 0;
       const pres = ratear(presT, brut), aI = ratear(acI, brut), aC = ratear(acC, brut), bI = pres.map((v, i) => R2(v + aI[i])), bC = pres.map((v, i) => R2(v + aC[i]));
@@ -301,7 +308,7 @@
   function formParametros() {
     const eid = st.eid, c = getCfg(eid), meses = mesesComDados(eid);
     const f = (id, rot, v, passo) => `<label style="font-size:12px;color:var(--slate)">${rot}<input id="lcp_${id}" class="si" type="number" step="${passo || 'any'}" value="${v}" style="width:100%"></label>`;
-    let h = '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">' + f('perc', 'Presunção serviços (%)', c.perc) + f('acresc', 'Acréscimo LC 224 (pontos %)', c.acresc) + f('limMes', 'Limite do acréscimo / mês (R$)', c.limMes) + f('limTri', 'Limite do acréscimo / trimestre (R$)', c.limTri)
+    let h = '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">' + f('perc', 'Presunção serviços (%)', c.perc) + f('acrescFator26', 'Acréscimo na presunção em 2026 (%) — LC 224', c.acrescFator26) + f('acrescFator27', 'Acréscimo na presunção a partir de 2027 (%) — LC 239', c.acrescFator27) + f('limMes', 'Limite do acréscimo / mês (R$)', c.limMes) + f('limTri', 'Limite do acréscimo / trimestre (R$)', c.limTri)
       + f('adMes', 'Limite do adicional / mês (R$)', c.adMes) + f('adTri', 'Limite do adicional / trimestre (R$)', c.adTri) + f('aliqIRPJ', 'IRPJ (%)', c.aliqIRPJ) + f('aliqAdic', 'Adicional IRPJ (%)', c.aliqAdic) + f('aliqCSLL', 'CSLL (%)', c.aliqCSLL)
       + f('aliqPIS', 'PIS (%)', c.aliqPIS) + f('aliqCOFINS', 'COFINS (%)', c.aliqCOFINS) + '</div>'
       + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px"><label style="font-size:12px;color:var(--slate)">Acréscimo do IRPJ vale a partir de (AAAA-MM)<input id="lcp_acrescIRPJIni" class="si" value="' + E(c.acrescIRPJIni) + '" style="width:100%"></label><label style="font-size:12px;color:var(--slate)">Acréscimo da CSLL vale a partir de (AAAA-MM)<input id="lcp_acrescCSLLIni" class="si" value="' + E(c.acrescCSLLIni) + '" style="width:100%"></label></div>'
@@ -312,7 +319,7 @@
   }
   function salvarParametros() {
     const eid = st.eid, c = getCfg(eid), g = id => document.getElementById('lcp_' + id);
-    ['perc', 'acresc', 'limMes', 'limTri', 'adMes', 'adTri', 'aliqIRPJ', 'aliqAdic', 'aliqCSLL', 'aliqPIS', 'aliqCOFINS'].forEach(k => { c[k] = parseFloat(g(k).value); if (isNaN(c[k])) c[k] = cfgPadrao()[k]; });
+    ['perc', 'acrescFator26', 'acrescFator27', 'limMes', 'limTri', 'adMes', 'adTri', 'aliqIRPJ', 'aliqAdic', 'aliqCSLL', 'aliqPIS', 'aliqCOFINS'].forEach(k => { c[k] = parseFloat(g(k).value); if (isNaN(c[k])) c[k] = cfgPadrao()[k]; });
     c.acrescIRPJIni = (g('acrescIRPJIni').value || '').trim() || c.acrescIRPJIni; c.acrescCSLLIni = (g('acrescCSLLIni').value || '').trim() || c.acrescCSLLIni;
     c.fin = c.fin || {}; mesesComDados(eid).forEach(m => { c.fin[m] = R2(parseFloat(g('fin_' + m).value) || 0); });
     setCfg(eid, c); fechar(); toast('Parâmetros salvos.', 'ok'); render();
@@ -439,7 +446,7 @@
       const R = v => fm(v);
       h += `<h4 style="margin:14px 0 6px;color:#1E3558">Apuração trimestral ${a}</h4><div class="tw" style="overflow-x:auto"><table class="data" style="width:100%;max-width:900px"><thead><tr>${th('Linha', 'left')}${ts.map(t => th(t.q + 'º tri' + (t.fechado ? '' : ' (parcial)'))).join('')}</tr></thead><tbody>`
         + linha('Faturamento (valor bruto)', t => R(t.rec)) + linha('× ' + c.perc + '% (presunção)', t => R(R2(t.rec * c.perc / 100))) + linha('Excedente de R$ ' + fm(c.limTri), t => R(Math.max(0, t.rec - c.limTri)))
-        + linha('Acréscimo IRPJ (' + c.acresc + '% do excedente)', t => R(t.acI)) + linha('Acréscimo CSLL (' + c.acresc + '% do excedente)', t => R(t.acC)) + linha('Receitas financeiras', t => R(t.fin))
+        + linha('Acréscimo IRPJ (' + (N(c.perc) * N(c.acrescFator26) / 100).toFixed(1).replace('.', ',') + '% do excedente em 2026; ' + (N(c.perc) * N(c.acrescFator27) / 100).toFixed(1).replace('.', ',') + '% desde 2027)', t => R(t.acI)) + linha('Acréscimo CSLL (LC 224/239; 2027: 10% jan–fev, 20% desde março)', t => R(t.acC)) + linha('Receitas financeiras', t => R(t.fin))
         + linha('Base IRPJ', t => R(t.baseI), 1) + linha('Base CSLL', t => R(t.baseC), 1) + linha('IRPJ 15%', t => R(R2(t.baseI * c.aliqIRPJ / 100))) + linha('Adicional ' + c.aliqAdic + '% s/ o que passa de R$ ' + fm(c.adTri), t => R(t.adicQ))
         + linha('IRPJ devido', t => R(t.irpjQ), 1) + linha('CSLL ' + c.aliqCSLL + '%', t => R(t.csllQ), 1)
         + linha('Já reconhecido mês a mês (IRPJ+Adic.+CSLL)', t => R(t.ms.reduce((s, m) => { const x = calcMes(eid, m); return s + x.irpjT + x.adicT + x.csllT; }, 0)))
