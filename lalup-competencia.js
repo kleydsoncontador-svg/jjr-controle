@@ -1,7 +1,7 @@
 /* LALUP por COMPETÊNCIA (pedido do dono, 17/12/2026 — empresa SET #12: tributa por competência, base = valor bruto pela data de emissão).
    • Aba "Emissão": uma linha por nota fiscal (importada da planilha de faturamento) com presunção, acréscimo (LC 224/2025), IRPJ 15%, adicional 10% (rateado),
      CSLL 9%, PIS 0,65% e COFINS 3% por nota. O cálculo é MENSAL (limites do mês) e a diferença para o cálculo TRIMESTRAL entra como ajuste no mês de fechamento do trimestre.
-   • Receitas financeiras (balancete) entram só na base do IRPJ/CSLL (não no PIS/COFINS) e ficam numa linha própria do mês.
+   • Receitas financeiras (Ganhos e Rendimentos, Renda Tributável por caixa) entram só na base do IRPJ/CSLL (não no PIS/COFINS) e ficam numa linha própria do mês.
    • Aba "Recebimento": recebimentos por nota (da própria planilha de faturamento ou de planilha de recebimentos) → estorno proporcional dos tributos com as contas de recebimento.
    • TXT: emissão (provisão) e recebimento (estorno), com as contas informadas pelo dono (as mesmas gravadas em lalup_contas_<eid>: diferido = emissão, baixa = recebimento).
    • Nunca ajusta valor: o arredondamento de centavos do rateio fica na maior nota; a soma das notas é sempre igual ao total do mês.
@@ -50,12 +50,22 @@
   const fatorLC = (c, mk, tipo) => { const ano = parseInt(mk.slice(0, 4), 10), m = parseInt(mk.slice(5), 10); const f26 = N(c.acrescFator26) / 100, f27 = N(c.acrescFator27) / 100;
     if (ano >= 2027) return (tipo === 'csll' && ano === 2027 && m < 3) ? f26 : f27; return f26; };
   const ptsLC = (c, mk, tipo) => N(c.perc) * fatorLC(c, mk, tipo);   // pontos percentuais sobre o excedente
+  // Receita financeira = Ganhos e Rendimentos, linha "Renda Tributável" (rendimento bruto s/ resgates − IOF), somada de todas as aplicações do mês.
+  // Lucro presumido tributa a receita financeira por caixa; por isso NÃO vem do balancete. Só conta se a empresa estiver como "Tributável" em Ganhos.
+  function finDoMes(eid, mk) {
+    try {
+      if (typeof getGanhos !== 'function' || (typeof _ganhoEhTributavel === 'function' && !_ganhoEhTributavel(eid))) return 0;
+      const k = mk.slice(5) + '/' + mk.slice(0, 4); let v = 0;
+      Object.values(getGanhos(eid) || {}).forEach(a => { const d = (a.dados || {})[k]; if (d) v += N(d.bruto) - N(d.iof); });
+      return R2(v);
+    } catch (e) { return 0; }
+  }
   // ───────── cálculo mensal ─────────
   function calcMes(eid, mk, notasTodas) {
     const c = getCfg(eid), notas = (notasTodas || getNotas(eid)).filter(n => String(n.emissao).slice(0, 7) === mk && !n.cancelada)
       .sort((a, b) => String(a.emissao).localeCompare(String(b.emissao)) || N(a.nf) - N(b.nf));
     const rec = R2(notas.reduce((s, n) => s + N(n.bruto), 0));
-    const finM = R2(N((c.fin || {})[mk]));
+    const finM = finDoMes(eid, mk);
     const presT = R2(rec * c.perc / 100);
     const acI = mk >= c.acrescIRPJIni ? R2(ptsLC(c, mk, 'irpj') / 100 * Math.max(0, rec - c.limMes)) : 0;
     const acC = mk >= c.acrescCSLLIni ? R2(ptsLC(c, mk, 'csll') / 100 * Math.max(0, rec - c.limMes)) : 0;
@@ -231,7 +241,7 @@
       out.push({ n, r, f, v: { irpj: R2(lin.irpj * f), irpjAdicional: R2(lin.irpjAdicional * f), csll: R2(lin.csll * f), pis: R2(lin.pis * f), cofins: R2(lin.cofins * f), irpjAc: R2(lin.irpjAc * f), csllAc: R2(lin.csllAc * f) } });
     }));
     // REESTIMATIVA: no recebimento (caixa) o acréscimo da LC 224 e o adicional são recalculados com o recebido do mês; a diferença para o que foi provisionado (e estornado) é a reestimativa
-    const c = getCfg(eid), finM = R2(N(c.finCaixa && c.finCaixa[mk] != null ? c.finCaixa[mk] : (c.fin || {})[mk]));
+    const c = getCfg(eid), finM = finDoMes(eid, mk);
     let finParts = { finM, irpj: 0, irpjAdicional: 0, csll: 0, rec: 0 };
     {
       const brut = out.map(x => R2(x.f * N(x.n.bruto))), rec = R2(brut.reduce((s, v) => s + v, 0));
@@ -312,8 +322,8 @@
       + f('adMes', 'Limite do adicional / mês (R$)', c.adMes) + f('adTri', 'Limite do adicional / trimestre (R$)', c.adTri) + f('aliqIRPJ', 'IRPJ (%)', c.aliqIRPJ) + f('aliqAdic', 'Adicional IRPJ (%)', c.aliqAdic) + f('aliqCSLL', 'CSLL (%)', c.aliqCSLL)
       + f('aliqPIS', 'PIS (%)', c.aliqPIS) + f('aliqCOFINS', 'COFINS (%)', c.aliqCOFINS) + '</div>'
       + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px"><label style="font-size:12px;color:var(--slate)">Acréscimo do IRPJ vale a partir de (AAAA-MM)<input id="lcp_acrescIRPJIni" class="si" value="' + E(c.acrescIRPJIni) + '" style="width:100%"></label><label style="font-size:12px;color:var(--slate)">Acréscimo da CSLL vale a partir de (AAAA-MM)<input id="lcp_acrescCSLLIni" class="si" value="' + E(c.acrescCSLLIni) + '" style="width:100%"></label></div>'
-      + '<h4 style="margin:16px 0 6px;color:#1E3558">Receitas financeiras do mês (conta 3.1.3.01.000001 do balancete)</h4><p style="font-size:12px;color:var(--slate);margin:0 0 8px">Entram só na base do IRPJ e da CSLL (não entram no PIS/COFINS).</p><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">'
-      + meses.map(m => `<label style="font-size:12px;color:var(--slate)">${mkLabel(m)}<input id="lcp_fin_${m}" class="si" type="number" step="0.01" value="${N((c.fin || {})[m])}" style="width:100%"></label>`).join('') + '</div>'
+      + '<h4 style="margin:16px 0 6px;color:#1E3558">Receitas financeiras do mês — vêm de Ganhos e Rendimentos (Renda Tributável)</h4><p style="font-size:12px;color:var(--slate);margin:0 0 8px">Rendimento bruto s/ resgates − IOF, somando as aplicações. Entram só na base do IRPJ e da CSLL (não entram no PIS/COFINS). Para mudar, corrija em Ganhos e Rendimentos.</p><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">'
+      + meses.map(m => `<div style="font-size:12px;color:var(--slate)">${mkLabel(m)}<div style="font-size:14px;font-weight:700;color:var(--ink)">R$ ${fm(finDoMes(eid, m))}</div></div>`).join('') + '</div>'
       + '<div style="display:flex;gap:8px;margin-top:16px"><button class="btn" onclick="LalupComp.salvarParametros()" style="background:#166534;color:#fff;padding:8px 16px;border:none;border-radius:6px;cursor:pointer">💾 Salvar</button><button class="btn bo" onclick="LalupComp.fechar()">Cancelar</button></div>';
     modal('Parâmetros - LALUP por competência', h, 760);
   }
@@ -321,7 +331,6 @@
     const eid = st.eid, c = getCfg(eid), g = id => document.getElementById('lcp_' + id);
     ['perc', 'acrescFator26', 'acrescFator27', 'limMes', 'limTri', 'adMes', 'adTri', 'aliqIRPJ', 'aliqAdic', 'aliqCSLL', 'aliqPIS', 'aliqCOFINS'].forEach(k => { c[k] = parseFloat(g(k).value); if (isNaN(c[k])) c[k] = cfgPadrao()[k]; });
     c.acrescIRPJIni = (g('acrescIRPJIni').value || '').trim() || c.acrescIRPJIni; c.acrescCSLLIni = (g('acrescCSLLIni').value || '').trim() || c.acrescCSLLIni;
-    c.fin = c.fin || {}; mesesComDados(eid).forEach(m => { c.fin[m] = R2(parseFloat(g('fin_' + m).value) || 0); });
     setCfg(eid, c); fechar(); toast('Parâmetros salvos.', 'ok'); render();
   }
 
@@ -376,7 +385,7 @@
       }
       return `<div style="flex:0 0 100%;scroll-snap-align:start;box-sizing:border-box;padding:0 4px"><div style="border:1px solid var(--border);border-top:4px solid ${cor};border-radius:8px;padding:8px 12px;background:var(--white);font-size:12px">
         <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px"><b style="color:${cor};font-size:15px">${c.q}º trimestre/${c.ano}</b><span style="font-size:11px;color:var(--slate)">${tit} · ${c.qtd} ${tipo === 'emissao' ? 'nota(s)' : 'recebimento(s)'}</span></div>
-        <div style="display:flex;gap:28px;flex-wrap:wrap;margin:4px 0 6px">${topo(c.rotBase, c.base)}${topo('Receitas financeiras (' + (tipo === 'recebimento' && c.integrado ? 'Ganhos tributáveis' : 'balancete') + ')', tipo === 'emissao' ? c.fin : c.fp.fin)}</div>
+        <div style="display:flex;gap:28px;flex-wrap:wrap;margin:4px 0 6px">${topo(c.rotBase, c.base)}${topo('Receitas financeiras (Ganhos tributáveis)', tipo === 'emissao' ? c.fin : c.fp.fin)}</div>
         <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="color:var(--slate);font-size:11px;text-transform:uppercase"><th style="text-align:left;padding:4px 10px"></th><th style="text-align:right;padding:4px 10px">IRPJ 15%</th><th style="text-align:right;padding:4px 10px">Adicional 10%</th><th style="text-align:right;padding:4px 10px">CSLL 9%</th><th style="text-align:right;padding:4px 10px">PIS</th><th style="text-align:right;padding:4px 10px">COFINS</th><th style="text-align:right;padding:4px 10px">Total</th></tr></thead><tbody>${corpo}</tbody></table></div></div></div>`; };
     return `<div style="position:relative;margin:14px 0 6px"><div style="display:flex;align-items:center;gap:6px"><button class="btn bo bsm" onclick="LalupComp.cardIr('${tipo}',-1)" title="Trimestre anterior">‹</button>
       <div id="lalupCards_${tipo}" onscroll="LalupComp.cardScroll('${tipo}',this)" style="flex:1;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:thin">${cs.map(card).join('')}</div><button class="btn bo bsm" onclick="LalupComp.cardIr('${tipo}',1)" title="Próximo trimestre">›</button></div>
@@ -433,7 +442,7 @@
     const T = { v: 0, irpj: 0, adic: 0, csll: 0, pis: 0, cof: 0, ri: 0, ra: 0, rc: 0, vi: 0, va: 0, vc: 0 };
     const corpo = lista.map(x => { T.ri += Math.max(0, x.rees.irpj); T.ra += Math.max(0, x.rees.irpjAdicional); T.rc += Math.max(0, x.rees.csll); T.vi += Math.max(0, -x.rees.irpj); T.va += Math.max(0, -x.rees.irpjAdicional); T.vc += Math.max(0, -x.rees.csll); T.v += N(x.r.valor); T.irpj += x.v.irpj; T.adic += x.v.irpjAdicional; T.csll += x.v.csll; T.pis += x.v.pis; T.cof += x.v.cofins;
       return `<tr><td style="text-align:left">${dbr(x.r.data)}</td><td style="text-align:left">${E(x.n.nf)}</td><td style="text-align:left">${E(x.n.cliente)}</td>${td(fm(x.n.liquido))}${td(fm(x.r.valor))}${td((x.f * 100).toFixed(2).replace('.', ',') + '%')}${td(fm(x.v.irpj))}${td('<span style="color:var(--slate)">'+fm(x.v.irpjAc)+'</span>')}${td(fm(x.v.irpjAdicional))}${td(fm(x.v.csll))}${td('<span style="color:var(--slate)">'+fm(x.v.csllAc)+'</span>')}${td(fm(x.v.pis))}${td(fm(x.v.cofins))}${td(fm(Math.max(0, -x.rees.irpj)))}${td(fm(Math.max(0, -x.rees.irpjAdicional)))}${td(fm(Math.max(0, -x.rees.csll)))}${td(fm(Math.max(0, x.rees.irpj)))}${td(fm(Math.max(0, x.rees.irpjAdicional)))}${td(fm(Math.max(0, x.rees.csll)))}<td style="text-align:left;font-size:11px;color:var(--slate)">${E(x.r.origem || '')}</td></tr>`; }).join('');
-    return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><select class="si" style="padding:4px 6px;font-size:12px" onchange="LalupComp.setFiltro('mes',this.value)"><option value="">Todos os meses</option>${opcoesMes(meses).map(o => `<option value="${o[0]}" ${st.mes === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select><button class="btn bo bsm" onclick="LalupComp.integrarGanhos()" title="Traz a renda tributável de Ganhos e Rendimentos como receita financeira do caixa">📈 Integrar Ganhos e Rendimentos</button><span style="font-size:12px;color:var(--slate)">${lista.length} recebimento(s) — estorno proporcional ao valor recebido</span></div>`
+    return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><select class="si" style="padding:4px 6px;font-size:12px" onchange="LalupComp.setFiltro('mes',this.value)"><option value="">Todos os meses</option>${opcoesMes(meses).map(o => `<option value="${o[0]}" ${st.mes === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select><span style="font-size:12px;color:var(--slate)">${lista.length} recebimento(s) — estorno proporcional ao valor recebido</span></div>`
       + `<div class="tw" style="overflow:auto;max-height:calc(100vh - 300px)"><table class="data" style="width:100%"><thead><tr>${th('Recebido em', 'left')}${th('NF', 'left')}${th('Cliente', 'left')}${th('Valor líquido da NF')}${th('Valor recebido')}${th('Proporção')}${th('Estorno IRPJ')}${th('(IRPJ s/ acréscimo)')}${th('Estorno Adicional')}${th('Estorno CSLL')}${th('(CSLL s/ acréscimo)')}${th('Estorno PIS')}${th('Estorno COFINS')}${th('Reversão IRPJ')}${th('Reversão Adicional')}${th('Reversão CSLL')}${th('Reest. IRPJ')}${th('Reest. Adicional')}${th('Reest. CSLL')}${th('Origem', 'left')}</tr></thead><tbody>${corpo}`
       + `<tr style="font-weight:700;background:var(--ink3)"><td colspan="4">Total</td>${td(fm(T.v))}${td('')}${td(fm(T.irpj))}${td('')}${td(fm(T.adic))}${td(fm(T.csll))}${td('')}${td(fm(T.pis))}${td(fm(T.cof))}${td(fm(T.vi))}${td(fm(T.va))}${td(fm(T.vc))}${td(fm(T.ri))}${td(fm(T.ra))}${td(fm(T.rc))}${td('')}</tr></tbody></table></div><p style="font-size:12px;color:var(--slate);margin-top:8px">Na baixa o acréscimo da LC 224 e o adicional são recalculados pelo recebido do mês (caixa). Se o apurado ficou MENOR que o provisionado, a diferença é <b>reversão de provisão</b>; se ficou MAIOR, é <b>reestimativa</b> (complemento).</p>`;
   }
