@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-17-99">
+<meta name="app-build" content="2026-12-17-100">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -61077,8 +61077,11 @@ async function _aplicfinParseSantanderContaMax(pdf){
   };
 }
 // ── Santander · ContaMax "Posição Consolidada Trimestral" (Internet Banking) — pedido do usuário 21/12/2026 (SQ2 Gerenciamento) ──
-// Tabela com UMA LINHA POR MÊS (vários meses no mesmo PDF): só vale a linha do mês do arquivo (competência pelo nome "..._2026.01" ou "2026-01").
+// Tabela com UMA LINHA POR MÊS (vários meses no mesmo PDF): só vale a linha do mês do arquivo (competência pelo nome "..._2026-01" ou "2026.01").
 // Colunas: Saldo bruto anterior | Aplicações | Resgates brutos | (A) rend. s/ resgatado | (B) s/ não resgatado | Total (A+B) | Saldo bruto final | Saldo líquido final | Rend. das aplicações resgatadas (base IR/IOF) | IOF | IR.
+// REGRA: mês com asterisco (*) = "em aberto" = valores provisórios → NÃO preenche (pede outro extrato em que o mês esteja fechado).
+// O mês anterior, quando fechado neste mesmo extrato, também é devolvido em .anterior (é o valor definitivo: o extrato do mês seguinte corrige o anterior).
+// A linha do mês pode quebrar: o nome "Abril 2026" numa linha e os 11 valores na linha de baixo — junta até completar 11 valores.
 // Mesmas chaves do modelo santander_cdb_contamax (o mapeamento é o mesmo). Resgate = líquido creditado = resgates brutos − IOF − IR.
 async function _aplicfinParseSantanderContaMaxTrimestral(pdf,nomeArquivo){
   const norm=s=>String(s).toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/\s+/g,' ').trim();
@@ -61093,49 +61096,74 @@ async function _aplicfinParseSantanderContaMaxTrimestral(pdf,nomeArquivo){
   const todo=linhas.map(l=>l.n).join(' | ');
   if(!/CONTAMAX EMPRESARIAL/.test(todo)||!/POSICAO CONSOLIDADA (MENSAL|TRIMESTRAL)/.test(todo)||/MOVIMENTACAO MENSAL/.test(todo)) return null;
   const NOMES=['JANEIRO','FEVEREIRO','MARCO','ABRIL','MAIO','JUNHO','JULHO','AGOSTO','SETEMBRO','OUTUBRO','NOVEMBRO','DEZEMBRO'];
+  const reMes=/\b(JANEIRO|FEVEREIRO|MARCO|ABRIL|MAIO|JUNHO|JULHO|AGOSTO|SETEMBRO|OUTUBRO|NOVEMBRO|DEZEMBRO) (20\d{2})\b( ?\*)?/;
   const linhasMes={};
-  linhas.forEach(l=>{ const m=l.n.match(/^(JANEIRO|FEVEREIRO|MARCO|ABRIL|MAIO|JUNHO|JULHO|AGOSTO|SETEMBRO|OUTUBRO|NOVEMBRO|DEZEMBRO) (\d{4})\b(.*)$/); if(m){ const k=m[2]+'-'+String(NOMES.indexOf(m[1])+1).padStart(2,'0'); linhasMes[k]={ resto:l.txt, aberto:/\*/.test(m[3]) }; } });
+  for(let i=0;i<linhas.length;i++){
+    const m=linhas[i].n.match(reMes); if(!m) continue;
+    const k=m[2]+'-'+String(NOMES.indexOf(m[1])+1).padStart(2,'0');
+    if(linhasMes[k]) continue;
+    const idx=linhas[i].n.indexOf(m[0])+m[0].length;
+    // valores do resto da linha (usa o texto original na mesma posição aproximada: separa pelo nome do mês)
+    const orig=linhas[i].txt; const mo=orig.search(/20\d{2}/);
+    let v=numsDe(mo>=0?orig.slice(mo+4):orig);
+    for(let j=i+1;j<linhas.length&&v.length<11;j++){
+      if(reMes.test(linhas[j].n)||/^\* ?EM ABERTO|^\(\d\) /.test(linhas[j].n)) break;
+      v=v.concat(numsDe(linhas[j].txt));
+    }
+    linhasMes[k]={ v:v.slice(0,11), aberto:!!m[3] };
+  }
   const chaves=Object.keys(linhasMes).sort();
   if(!chaves.length) return { error:'LINHA_MES_NAO_ENCONTRADA' };
   const f=String(nomeArquivo||'');
-  let competence=null, m=f.match(/(20\d{2})[.\-_ ](0[1-9]|1[0-2])(?!\d)/);
-  if(m) competence=m[1]+'-'+m[2];
-  const warnings=[], validations=[];
+  let competence=null, mm=f.match(/(20\d{2})[.\-_ ](0[1-9]|1[0-2])(?!\d)/);
+  if(mm) competence=mm[1]+'-'+mm[2];
+  const warnings=[];
   if(!competence){ const fechados=chaves.filter(k=>!linhasMes[k].aberto); competence=fechados[fechados.length-1]||chaves[chaves.length-1]; warnings.push('Não achei o mês no nome do arquivo — usei '+competence+' (último mês fechado da tabela).'); }
   const L=linhasMes[competence];
   if(!L) return { error:'LINHA_MES_NAO_ENCONTRADA', detail:'o PDF não tem a linha de '+competence };
-  if(L.aberto) warnings.push('O mês '+competence+' está "em aberto" no extrato (parcial).');
-  const v=numsDe(L.resto);
-  if(v.length<11) return { error:'LINHA_MES_INCOMPLETA', detail:'achei '+v.length+' valores na linha de '+competence+' (esperava 11)' };
-  const [saldoAnt,aplic,resgBrutos,vA,vB,vTotal,saldoFinal,saldoLiquido,rendResgatado,iofRaw,irRaw]=v.slice(0,11);
-  const iof=Math.abs(iofRaw), irrf=Math.abs(irRaw);
+  if(L.aberto) return { error:'MES_EM_ABERTO', detail:competence };
   const r2=x=>x==null?null:Math.round(x*100)/100;
-  const ok=(nome,x,y,det)=>{ const o=Math.abs(x-y)<=0.02; validations.push({name:nome,ok:o,detail:det+': '+r2(x)+' vs '+r2(y)}); return o; };
-  ok('total_a_mais_b',vA+vB,vTotal,'(A)+(B) = total no mês');
-  const reconOk=ok('reconciliacao',saldoAnt+aplic-resgBrutos+vTotal,saldoFinal,'Saldo anterior + aplicações − resgates + rendimento = saldo final');
-  if(!reconOk) return { error:'SANTANDER_CONTAMAX_RECONCILIATION_ERROR', detail:'anterior + aplicações − resgates + rendimento = '+r2(saldoAnt+aplic-resgBrutos+vTotal).toFixed(2)+', mas o saldo final lido é '+r2(saldoFinal).toFixed(2) };
-  validations.filter(x=>!x.ok).forEach(x=>warnings.push('Conferência não bateu — '+x.detail));
-  const liquido=r2(resgBrutos-iof-irrf);
-  const M='santander_cdb_contamax', sec='Posição Consolidada Trimestral → linha de '+competence;
-  const mk=(k,label,val,calc)=>({key:M+'.'+k,label,section:sec,product:null,value:r2(val),calculationType:calc||'DIRECT_TOTAL'});
-  const sources=[
-    mk('movement.redeemed_yield','Rendimento das aplicações RESGATADAS (base IR/IOF) = Rendimento bruto s/ resgates',rendResgatado),
-    mk('movement.iof','IOF',iof),
-    mk('movement.taxable_income','Renda tributável (rendimento resgatado − IOF)',rendResgatado-iof,'CALCULATED'),
-    mk('movement.irrf','IR (valor positivo)',irrf),
-    mk('movement.applications','Aplicações',aplic),
-    mk('movement.net_credited','Resgate líquido (resgates brutos − IOF − IR)',liquido,'CALCULATED'),
-    mk('movement.gross_redemptions','Resgates brutos',resgBrutos),
-    mk('position.month_yield_total','Rendimento apurado no mês: Total (A+B)',vTotal),
-    mk('position.month_yield_redeemed','Rendimento sobre valor resgatado (A)',vA),
-    mk('position.month_yield_not_redeemed','Rendimento sobre valor não resgatado (B)',vB),
-    mk('position.previous_gross_balance','Saldo bruto anterior',saldoAnt),
-    mk('position.final_gross_balance','Saldo bruto final (= Saldo bruto atualizado)',saldoFinal),
-    mk('position.final_net_balance','Saldo líquido final (não usar no quadro)',saldoLiquido),
-  ];
-  return { bank:'SANTANDER', model:M, competence, account:null,
-    fingerprint:_aplicfinFingerprint('SANTANDER',M,['CONTAMAX EMPRESARIAL','POSICAO CONSOLIDADA','SALDO BRUTO FINAL']),
-    productMode:'single', products:[], sources, validations, warnings, pageCount:pdf.numPages };
+  const montar=(comp,row,avisos)=>{
+    if(row.v.length<11) return { error:'LINHA_MES_INCOMPLETA', detail:'achei '+row.v.length+' valores na linha de '+comp+' (esperava 11)' };
+    const [saldoAnt,aplic,resgBrutos,vA,vB,vTotal,saldoFinal,saldoLiquido,rendResgatado,iofRaw,irRaw]=row.v;
+    const iof=Math.abs(iofRaw), irrf=Math.abs(irRaw);
+    const validations=[], warns=avisos.slice();
+    const ok=(nome,x,y,det)=>{ const o=Math.abs(x-y)<=0.02; validations.push({name:nome,ok:o,detail:det+': '+r2(x)+' vs '+r2(y)}); return o; };
+    ok('total_a_mais_b',vA+vB,vTotal,'(A)+(B) = total no mês');
+    const reconOk=ok('reconciliacao',saldoAnt+aplic-resgBrutos+vTotal,saldoFinal,'Saldo anterior + aplicações − resgates + rendimento = saldo final');
+    if(!reconOk) return { error:'SANTANDER_CONTAMAX_RECONCILIATION_ERROR', detail:comp+': anterior + aplicações − resgates + rendimento = '+r2(saldoAnt+aplic-resgBrutos+vTotal).toFixed(2)+', mas o saldo final lido é '+r2(saldoFinal).toFixed(2) };
+    validations.filter(x=>!x.ok).forEach(x=>warns.push('Conferência não bateu — '+x.detail));
+    const liquido=r2(resgBrutos-iof-irrf);
+    const M='santander_cdb_contamax', sec='Posição Consolidada Trimestral → linha de '+comp;
+    const mk=(k,label,val,calc)=>({key:M+'.'+k,label,section:sec,product:null,value:r2(val),calculationType:calc||'DIRECT_TOTAL'});
+    const sources=[
+      mk('movement.redeemed_yield','Rendimento das aplicações RESGATADAS (base IR/IOF) = Rendimento bruto s/ resgates',rendResgatado),
+      mk('movement.iof','IOF',iof),
+      mk('movement.taxable_income','Renda tributável (rendimento resgatado − IOF)',rendResgatado-iof,'CALCULATED'),
+      mk('movement.irrf','IR (valor positivo)',irrf),
+      mk('movement.applications','Aplicações',aplic),
+      mk('movement.net_credited','Resgate líquido (resgates brutos − IOF − IR)',liquido,'CALCULATED'),
+      mk('movement.gross_redemptions','Resgates brutos',resgBrutos),
+      mk('position.month_yield_total','Rendimento apurado no mês: Total (A+B)',vTotal),
+      mk('position.month_yield_redeemed','Rendimento sobre valor resgatado (A)',vA),
+      mk('position.month_yield_not_redeemed','Rendimento sobre valor não resgatado (B)',vB),
+      mk('position.previous_gross_balance','Saldo bruto anterior',saldoAnt),
+      mk('position.final_gross_balance','Saldo bruto final (= Saldo bruto atualizado)',saldoFinal),
+      mk('position.final_net_balance','Saldo líquido final (não usar no quadro)',saldoLiquido),
+    ];
+    return { bank:'SANTANDER', model:M, competence:comp, account:null,
+      fingerprint:_aplicfinFingerprint('SANTANDER',M,['CONTAMAX EMPRESARIAL','POSICAO CONSOLIDADA','SALDO BRUTO FINAL']),
+      productMode:'single', products:[], sources, validations, warnings:warns, pageCount:pdf.numPages };
+  };
+  const res=montar(competence,L,warnings);
+  if(res.error) return res;
+  // mês anterior (mesmo ano), só se estiver FECHADO neste extrato: o valor definitivo vem daqui
+  const [aa,mes]=competence.split('-').map(Number);
+  if(mes>1){
+    const ka=aa+'-'+String(mes-1).padStart(2,'0'), La=linhasMes[ka];
+    if(La&&!La.aberto){ const ant=montar(ka,La,[]); if(!ant.error) res.anterior=ant; }
+  }
+  return res;
 }
 // Colunas numéricas do Bradesco são alinhadas à DIREITA — a borda direita do
 // valor fica ~alinhada com a borda direita do rótulo do cabeçalho. Casa pela
@@ -62052,9 +62080,16 @@ async function _ganhoExtrairDeterministico(file,eid,pid,statusEl){
     const santanderCmTri=await _aplicfinParseSantanderContaMaxTrimestral(pdfXp,file.name);
     if(santanderCmTri){
       if(santanderCmTri.error){
-        toast('Santander ContaMax (posição consolidada): '+({LINHA_MES_NAO_ENCONTRADA:'não achei a linha do mês no PDF',LINHA_MES_INCOMPLETA:'a linha do mês veio incompleta',SANTANDER_CONTAMAX_RECONCILIATION_ERROR:'os números não fecham entre si'}[santanderCmTri.error]||santanderCmTri.error)+(santanderCmTri.detail?' ('+santanderCmTri.detail+')':'')+'. Nada foi gravado.','err');
+        toast('Santander ContaMax (posição consolidada): '+({LINHA_MES_NAO_ENCONTRADA:'não achei a linha do mês no PDF',LINHA_MES_INCOMPLETA:'a linha do mês veio incompleta',SANTANDER_CONTAMAX_RECONCILIATION_ERROR:'os números não fecham entre si',MES_EM_ABERTO:'o mês '+(santanderCmTri.detail||'')+' está com asterisco (em aberto) neste extrato — valores provisórios'}[santanderCmTri.error]||santanderCmTri.error)+(santanderCmTri.error==='MES_EM_ABERTO'?'. NÃO preenchi. Envie um extrato mais novo, em que esse mês apareça sem asterisco.':(santanderCmTri.detail?' ('+santanderCmTri.detail+')':'')+'. Nada foi gravado.'),'err');
         if(statusEl) statusEl.textContent='';
         return 'NAO_RECONHECIDO';
+      }
+      // O mês anterior, fechado neste extrato, é o valor definitivo: corrige-o primeiro (só se esta aplicação já está ligada — senão abre a tela de mapear do mês do arquivo)
+      if(santanderCmTri.anterior){
+        try{
+          const mapOk=await _aplicfinCarregarMapeamento(eid,santanderCmTri.model,pid);
+          if(mapOk&&mapOk.length) await _ganhoAplicarParserSemIA(eid,pid,santanderCmTri.anterior,file,statusEl);
+        }catch(e){ console.error('mês anterior ContaMax:',e); }
       }
       return await _ganhoAplicarParserSemIA(eid,pid,santanderCmTri,file,statusEl);
     }
