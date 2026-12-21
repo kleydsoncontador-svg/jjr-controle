@@ -78,6 +78,8 @@
     if(banco){ const nsb=ns.replace(banco.replace(/ /g,''),''); const semBanco=doCliente.filter(f=>f.pastas.some(p=>sem(p)===nsb)&&(norm(f.nome).includes(banco)||(/comprovante/.test(n)&&/pagamento/.test(n)&&/salario/.test(norm(f.nome))))); if(semBanco.length) return {arquivos:semBanco}; }
     if(/^aplic /.test(n)){
       const prod=n.replace(/^aplic /,'').split(' ').filter(t=>t&&t!==banco&&!['banco','de','do'].includes(t));
+      // 21/12/2026 (SQ2, ContaMax): o arquivo "Posição Consolidada Trimestral ContaMax_AAAA-MM" não traz "CDB" nem "Empresarial" — palavras genéricas do produto não são exigidas (se sobrar ao menos uma palavra própria, ex.: "contamax")
+      const proprias=prod.filter(t=>!['cdb','empresarial','empresa','fundo','fundos','investimento','investimentos','aplicacao','aplicacoes'].includes(t)); if(proprias.length) prod.splice(0,prod.length,...proprias);
       const proprios=doCliente.filter(f=>{ const nf=norm(f.nome); return f.pastas.some(p=>norm(p).includes('aplicac'))&&prod.length&&prod.every(t=>(' '+nf+' ').includes(' '+t+' '))&&(!banco||!bancoDe(nf)||bancoDe(nf)===banco); });
       // Itaú: o extrato CONSOLIDADO da conta corrente já traz as aplicações (Fundos/Aut Mais etc.) — vale também para o item da aplicação (pedido do dono 09/12/2026)
       const consol=banco==='itau'?doCliente.filter(f=>f.pastas.some(ehPastaExtrato)&&bancoDe(norm(f.nome))===banco&&/ consolidado/.test(' '+norm(f.nome))):[];
