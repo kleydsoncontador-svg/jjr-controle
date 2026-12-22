@@ -501,7 +501,8 @@ html.dark-mode .calc-item.cmp{background:#fff;color:#111;border-color:#fff}
     (S.emps() || []).forEach(e => {
       if (soEid && String(e.eid) !== String(soEid)) return;
       let lista = []; try { lista = (typeof lucSocGet === 'function' ? lucSocGet(e.eid) : []) || []; } catch (x) { }
-      const add = (nome, doc, pct) => { nome = String(nome || '').trim(); if (!nome) return; const k = String(e.eid) + '|' + nome.toUpperCase(); if (vistos.has(k)) return; vistos.add(k); out.push({ nome, doc: doc || '', pct: pct || '', eid: String(e.eid), empresa: e.nome }); };
+      // 22/12/2026: se a pessoa está no Cadastro de Sócios, vale o nome (e o CPF) de lá — Lucros e quadro da Receita deixam de aparecer duas vezes com grafias diferentes
+      const add = (nome, doc, pct) => { nome = String(nome || '').trim(); if (!nome) return; try { const r = window.Socios && window.Socios.achar({ doc, nome }); if (r) { nome = r.nome; doc = doc || r.doc || ''; } } catch (x) { /* segue com o nome original */ } const k = String(e.eid) + '|' + nome.toUpperCase(); if (vistos.has(k)) return; vistos.add(k); out.push({ nome, doc: doc || '', pct: pct || '', eid: String(e.eid), empresa: e.nome }); };
       lista.forEach(x => add(x.nome, x.doc, x.pct));
       (e.sociosRfb || []).forEach(x => add(x.nome, '', x.percentual));
     });

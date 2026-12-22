@@ -41,14 +41,23 @@
   const periodoTxt = () => { const f = x => x ? x.slice(5, 7) + '/' + x.slice(0, 4) : ''; return P.de && P.ate ? f(P.de) + ' a ' + f(P.ate) : ''; };
 
   // ---------- pessoas: todos os sócios de todas as empresas, agrupados por CPF (ou nome, sem CPF) ----------
+  // 22/12/2026: quando a pessoa está no Cadastro de Sócios, o nome, o CPF e o endereço vêm de lá (o Lucros / Dividendos continua sendo a fonte das empresas e dos valores).
+  // Quem aparece no Lucros uma vez com CPF e outra sem passa a ser a mesma pessoa. "keysAlt" guarda as chaves antigas (endereços já salvos não se perdem).
   function pessoas() {
-    const m = new Map();
+    const m = new Map(), CS = root.Socios; let regs = [];
+    try { regs = CS ? CS.todos() : []; } catch (x) { regs = []; }
     (S.emps() || []).forEach(e => {
       const tipo = (e.fechamentoStatus && e.fechamentoStatus.tipo) || 'ativo'; if (tipo === 'saida' || tipo === 'extincao') return;
       lucSocGet(e.eid).forEach(s => {
-        const k = dig(s.doc) ? 'c' + dig(s.doc) : 'n' + norm(s.nome); if (!norm(s.nome)) return;
-        if (!m.has(k)) m.set(k, { key: k, nome: s.nome, cpf: s.doc || '', vinculos: [] });
-        m.get(k).vinculos.push({ eid: e.eid, sid: s.id, nomeEmp: e.nome, cnpj: e.cnpj, simples: /simples/i.test(String(e.reg || e.tributacao || '')) });
+        if (!norm(s.nome)) return;
+        let reg = null; try { reg = CS ? CS.achar({ doc: s.doc, nome: s.nome }, regs) : null; } catch (x) { reg = null; }
+        const cpfReg = reg ? dig(reg.doc) : '', kAnt = dig(s.doc) ? 'c' + dig(s.doc) : 'n' + norm(s.nome);
+        const k = (cpfReg || dig(s.doc)) ? 'c' + (cpfReg || dig(s.doc)) : 'n' + norm(s.nome);
+        if (!m.has(k)) m.set(k, { key: k, nome: reg ? reg.nome : s.nome, cpf: (reg && reg.doc) || s.doc || '', reg: reg, keysAlt: [], vinculos: [] });
+        const it = m.get(k);
+        if (reg && !it.reg) { it.reg = reg; it.nome = reg.nome; it.cpf = reg.doc || it.cpf; }
+        [kAnt, 'n' + norm(s.nome)].forEach(ka => { if (ka !== k && it.keysAlt.indexOf(ka) < 0) it.keysAlt.push(ka); });
+        it.vinculos.push({ eid: e.eid, sid: s.id, nomeEmp: e.nome, cnpj: e.cnpj, simples: /simples/i.test(String(e.reg || e.tributacao || '')) });
       });
     });
     return [...m.values()].sort((a, b) => norm(a.nome).localeCompare(norm(b.nome)));
@@ -86,7 +95,9 @@
     const c = cfgGet();
     if (!P.contador) { P.contador = c.contador || 'João Theizi Mimura Junior'; P.crc = c.crc || 'CRC: 1SP177.672/O-6'; }
     if (!P.data) P.data = hoje();
-    P.end = P.end || (c.end && c.end[P.key]) || '';
+    // endereço do texto: o que foi ajustado à mão nesta tela (só guardado se for diferente do cadastro) > o do Cadastro de Sócios
+    const endCad = () => (pes.reg && root.Socios) ? root.Socios.enderecoTexto(pes.reg) : '';
+    if (!P.end) P.end = (c.end && (c.end[P.key] || (pes.keysAlt || []).map(k => c.end[k]).find(Boolean))) || endCad();
     if (!Object.keys(P.rows).length && pes.vinculos.length) {
       el.innerHTML = '<div style="color:var(--slate);font-size:13px">Calculando…</div>';
       for (const v of pes.vinculos) { P.rows[v.eid] = await calcular(v); if (!(v.eid in P.sel)) P.sel[v.eid] = true; }
@@ -124,7 +135,7 @@
     const q = id => el.querySelector('#' + id);
     const lv = (id, atual) => { const x = q(id); return x ? x.value : atual; };
     const ler = () => { P.nat = lv('dpNat', P.nat); P.resp = lv('dpResp', P.resp); P.inf = lv('dpInf', P.inf); P.end = lv('dpEnd', P.end); P.data = lv('dpData', P.data); P.cidade = lv('dpCid', P.cidade); P.contador = lv('dpCont', P.contador); P.crc = lv('dpCrc', P.crc); const tx = lv('dpTexto', P.texto); if (tx !== P.texto) { P.texto = tx; P.textoManual = true; } };
-    const salvaCfg = () => { cfgSet('contador', P.contador); cfgSet('crc', P.crc); const e = Object.assign({}, cfgGet().end || {}); e[P.key] = P.end; cfgSet('end', e); };
+    const salvaCfg = () => { cfgSet('contador', P.contador); cfgSet('crc', P.crc); const e = Object.assign({}, cfgGet().end || {}); if (P.end && P.end !== endCad()) e[P.key] = P.end; else delete e[P.key]; cfgSet('end', e); };
     q('dpPes').onchange = () => { P.key = q('dpPes').value; P.rows = {}; P.sel = {}; P.end = ''; P.textoManual = false; render(el); };
     q('dpAno').onchange = () => { P.ano = q('dpAno').value; P.de = ''; P.ate = ''; P.rows = {}; render(el); };
     q('dpDe').onchange = () => { P.de = q('dpDe').value; P.rows = {}; render(el); };
