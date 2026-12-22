@@ -360,6 +360,9 @@
       return { conflito: mesmoNome.length > 1 && !d ? 'há mais de um sócio chamado "' + x.nome + '" no Cadastro de Sócios e aqui não há CPF para saber qual é'
         : 'já existe "' + x.nome + '" no Cadastro de Sócios' + (cpfDig(x.doc) ? ' com outro CPF (' + fmtDoc(x.doc) + ')' : '') };
     }
+    // foi excluído do cadastro e voltou a aparecer numa tela (ex.: salvo de novo no Lucros): recupera a ficha antiga em vez de criar outra
+    const rx = achar({ doc: dados.doc, nome: dados.nome }, todos(true).filter(x => x.excluido));
+    if (rx) { const rr = Object.assign({}, rx, { excluido: false }); delete rr.excluidoEm; delete rr.excluidoPor; salvarReg(rr); return { rec: rr, criado: false, restaurado: true }; }
     const rec = novoRegistro({ nome: tratarNome(dados.nome, d), doc: d, nascimento: nasc, origem: dados.origem || 'tela' });
     delete rec.pais;   // veio só de uma tela (nome/CPF): o país do endereço não é conhecido
     salvarReg(rec);
@@ -478,7 +481,8 @@
   const pctDiverge = v => v.pctRfb != null && v.pctLuc != null && Math.abs(v.pctRfb - v.pctLuc) > 0.01;
 
   // ───────────────────────── tela ─────────────────────────
-  const ST = { view: 'lista', id: null, rec: null, novo: false, sujo: false, busca: '', filtro: 'todos', pendente: '', cepUlt: '', deFora: false };
+  const COL0 = () => ({ nome: '', doc: '', cid: '', email: '', cel: '', emp: '', empSel: '', cad: '' });
+  const ST = { view: 'lista', id: null, rec: null, novo: false, sujo: false, busca: '', filtro: 'todos', pendente: '', cepUlt: '', deFora: false, col: COL0(), vars: [], padrao: null };
   const raiz = () => document.getElementById('sociosRoot');
   function estilo() {
     if (document.getElementById('sociosCss')) return;
@@ -500,51 +504,84 @@
   function voltar() { if (typeof root._navVoltar === 'function') root._navVoltar(); else if (typeof root.goPage === 'function') root.goPage('home'); }
 
   // ── lista ──
+  const OPC_CAD = [['', 'Todos'], ['ok', 'Completo'], ['inc', 'Incompleto'], ['f:CPF/CNPJ', 'Falta CPF/CNPJ'], ['f:CEP', 'Falta CEP'], ['f:Endereço', 'Falta endereço'], ['f:Número', 'Falta número'], ['f:Cidade', 'Falta cidade'], ['f:UF', 'Falta UF'], ['f:Nascimento', 'Falta nascimento'], ['f:Estado civil', 'Falta estado civil']];
+  const OPC_TIPO = [['todos', 'Todos'], ['pf', 'Só pessoas (CPF)'], ['pj', 'Só empresas (CNPJ)'], ['exc', 'Excluídos (para recuperar)']];
   function renderLista() {
     const el = raiz(); if (!el) return;
     ST.view = 'lista';
+    const C = ST.col;
+    const opts = (lista, atual) => lista.map(o => '<option value="' + H(o[0]) + '"' + (atual === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('');
+    // Filtro embaixo de cada título (padrão do site: todas as colunas têm filtro, sempre abaixo dos títulos)
+    const caixa = (k, ph, estilo) => '<input class="si" id="socF_' + k + '" placeholder="' + ph + '" value="' + H(C[k]) + '" oninput="Socios._col(\'' + k + '\',this.value)" style="' + (estilo || 'width:100%') + ';font-size:11px">';
+    const th = (corpo, extra) => '<th style="background:var(--ink2);padding:3px 4px;text-transform:none;font-weight:400;' + (extra || '') + '">' + corpo + '</th>';
+    const filtros = '<tr class="pdf-pular">' + th(caixa('nome', '🔎')) + th(caixa('doc', '🔎')) + th(caixa('cid', '🔎')) + th(caixa('email', '🔎')) + th(caixa('cel', '🔎'))
+      + th('<div style="display:flex;gap:4px"><select class="si" id="socF_empSel" onchange="Socios._col(\'empSel\',this.value)" style="width:auto;font-size:11px">' + opts([['', 'Todas'], ['com', 'Com empresa'], ['sem', 'Sem empresa']], C.empSel) + '</select>' + caixa('emp', '🔎 empresa', 'flex:1;min-width:90px;width:auto') + '</div>')
+      + th('<select class="si" id="socF_cad" onchange="Socios._col(\'cad\',this.value)" style="width:100%;font-size:11px">' + opts(OPC_CAD, C.cad) + '</select>')
+      + th('<button type="button" class="btn bo bsm" style="padding:2px 8px;font-size:11px" title="Limpar todos os filtros" onclick="Socios._limpar()">✕</button>', 'text-align:center') + '</tr>';
     el.innerHTML = '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px;padding-right:72px">'
       + '<button class="btn bo bsm" onclick="Socios.voltar()">‹ Voltar</button>'
       + '<div class="ptitle" style="margin:0">Cadastro de Sócios</div><span id="socContador" style="font-size:12px;color:var(--slate)"></span></div>'
-      + '<div class="psub">Clique em um sócio para ver e editar a ficha completa. Aqui ficam os dados pessoais; a participação em cada empresa aparece no fim da ficha.</div>'
+      + '<div class="psub">Clique em um sócio para ver e editar a ficha completa. Aqui ficam os dados pessoais; a participação em cada empresa aparece no fim da ficha. Use os campos embaixo de cada título para filtrar.</div>'
       + '<div style="margin:10px 0 12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">'
       + '<input class="si" id="socBusca" placeholder="🔎 Buscar nome, CPF/CNPJ, cidade ou empresa..." style="width:320px" value="' + H(ST.busca) + '" oninput="Socios._busca(this.value)">'
-      + '<select class="fi" id="socFiltro" style="width:auto" onchange="Socios._filtro(this.value)">'
-      + [['todos', 'Todos'], ['pf', 'Só pessoas (CPF)'], ['pj', 'Só empresas (CNPJ)'], ['com', 'Com empresa'], ['sem', 'Sem empresa'], ['inc', 'Cadastro incompleto']].map(o => '<option value="' + o[0] + '"' + (ST.filtro === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>'
+      + '<select class="fi" id="socFiltro" style="width:auto" onchange="Socios._filtro(this.value)">' + opts(OPC_TIPO, ST.filtro) + '</select>'
       + '<button class="btn bp bsm" onclick="Socios.novo()">＋ Novo sócio</button>'
       + '<button class="btn bo bsm" onclick="Socios.importarDominio()" title="Importa a planilha Cadastro de Sócios do Domínio (Excel)">Importar do Domínio</button>'
       + '<button class="btn bo bsm" onclick="Socios.conferir()" title="Compara o cadastro com os sócios que já estão nas telas de Empresas, Lucros e DIRPF">Conferir com as telas</button>'
       + '<input type="file" id="socArquivo" accept=".xlsx,.xls" style="display:none" onchange="Socios._arquivo(this)"></div>'
       + '<div class="tw" style="overflow-x:auto;max-height:calc(100vh - 250px);overflow-y:auto"><table class="data" style="width:100%"><thead style="position:sticky;top:0;z-index:4"><tr style="background:var(--ink2)">'
-      + ['Nome', 'CPF / CNPJ', 'Cidade / UF', 'E-mail', 'Celular', 'Empresas', 'Cadastro'].map(h => '<th style="background:var(--ink2);color:#fff;white-space:nowrap">' + h + '</th>').join('')
-      + '</tr></thead><tbody id="socCorpo"></tbody></table></div>';
+      + ['Nome', 'CPF / CNPJ', 'Cidade / UF', 'E-mail', 'Celular', 'Empresas', 'Cadastro', ''].map(h => '<th style="background:var(--ink2);color:#fff;white-space:nowrap">' + h + '</th>').join('')
+      + '</tr>' + filtros + '</thead><tbody id="socCorpo"></tbody></table></div>';
     renderCorpo();
   }
   function renderCorpo() {
     const corpo = document.getElementById('socCorpo'); if (!corpo) return;
+    const exc = ST.filtro === 'exc', C = ST.col;
     const regs = todos(), idx = indice(regs), q = norm(ST.busca), qd = dig(ST.busca);
-    let lista = regs.map(r => ({ r, v: idx.vinc.get(r.id) || [], f: faltas(r) }));
+    let lista = (exc ? todos(true).filter(r => r.excluido) : regs).map(r => ({ r, v: idx.vinc.get(r.id) || [], f: faltas(r) }));
     lista = lista.filter(x => {
       const pj = tipoDoc(x.r.doc) === 'J';
       switch (ST.filtro) { case 'pf': return !pj; case 'pj': return pj; case 'com': return x.v.length > 0; case 'sem': return x.v.length === 0; case 'inc': return x.f.length > 0; default: return true; }
     });
     if (q) lista = lista.filter(x => norm([x.r.nome, x.r.cidade, x.r.email, x.v.map(v => v.empresa).join(' ')].join(' ')).includes(q) || (qd.length >= 3 && cpfDig(x.r.doc).includes(qd)));
+    // filtros de cada coluna (valem todos juntos)
+    const F = { nome: norm(C.nome), doc: norm(C.doc), docD: dig(C.doc), cid: norm(C.cid), email: norm(C.email), cel: norm(C.cel), celD: dig(C.cel), emp: norm(C.emp) };
+    lista = lista.filter(x => {
+      const r = x.r;
+      if (F.nome && !norm(r.nome).includes(F.nome)) return false;
+      if (F.doc && !(F.docD ? cpfDig(r.doc).includes(F.docD) : norm(fmtDoc(r.doc)).includes(F.doc))) return false;
+      if (F.cid && !norm([r.cidade, r.uf].filter(Boolean).join(' / ')).includes(F.cid)) return false;
+      if (F.email && !norm(r.email).includes(F.email)) return false;
+      if (F.cel && !(F.celD ? dig(r.celular).includes(F.celD) : norm(r.celular).includes(F.cel))) return false;
+      if (C.empSel === 'com' && !x.v.length) return false;
+      if (C.empSel === 'sem' && x.v.length) return false;
+      if (F.emp && !norm(x.v.map(v => v.empresa).join(' ')).includes(F.emp)) return false;
+      if (C.cad === 'ok' && x.f.length) return false;
+      if (C.cad === 'inc' && !x.f.length) return false;
+      if (C.cad.indexOf('f:') === 0 && x.f.indexOf(C.cad.slice(2)) < 0) return false;
+      return true;
+    });
     lista.sort((a, b) => norm(a.r.nome).localeCompare(norm(b.r.nome), 'pt-BR'));
     const c = document.getElementById('socContador');
-    if (c) c.textContent = lista.length + ' de ' + regs.length + ' sócios · ' + regs.filter(r => (idx.vinc.get(r.id) || []).length).length + ' com empresa';
-    if (!lista.length) { corpo.innerHTML = '<tr><td colspan="7" style="padding:22px;text-align:center;color:var(--slate)">' + (regs.length ? 'Nenhum sócio encontrado com esse filtro.' : 'Nenhum sócio cadastrado ainda. Use “Importar do Domínio” ou “＋ Novo sócio”.') + '</td></tr>'; return; }
+    if (c) c.textContent = exc ? lista.length + ' sócio(s) excluído(s) — use “Restaurar” para recuperar' : lista.length + ' de ' + regs.length + ' sócios · ' + regs.filter(r => (idx.vinc.get(r.id) || []).length).length + ' com empresa';
+    if (!lista.length) { corpo.innerHTML = '<tr><td colspan="8" style="padding:22px;text-align:center;color:var(--slate)">' + (exc ? 'Nenhum sócio excluído.' : regs.length ? 'Nenhum sócio encontrado com esse filtro.' : 'Nenhum sócio cadastrado ainda. Use “Importar do Domínio” ou “＋ Novo sócio”.') + '</td></tr>'; return; }
     corpo.innerHTML = lista.map(x => {
       const r = x.r, pj = tipoDoc(r.doc) === 'J', n = x.v.length;
       const emps = n ? x.v.slice(0, 2).map(v => v.empresa).join(' · ') + (n > 2 ? ' · +' + (n - 2) : '') : '<span style="color:var(--slate)">—</span>';
-      const cad = x.f.length ? '<span class="sbadge" style="background:#FEF3C7;color:#92400E" title="Falta: ' + H(x.f.join(', ')) + '">faltam ' + x.f.length + '</span>' : '<span class="sbadge" style="background:#DCFCE7;color:#166534">completo</span>';
-      return '<tr class="slin" onclick="Socios.abrirFicha(\'' + H(r.id) + '\')"><td style="font-weight:600">' + H(r.nome) + (pj ? ' <span class="sbadge" style="background:#E0E7FF;color:#3730A3">empresa</span>' : '') + '</td>'
+      const cad = exc ? '<span class="sbadge" style="background:#FEE2E2;color:#991B1B" title="Excluído por ' + H(r.excluidoPor || '—') + '">excluído ' + H(fmtData(String(r.excluidoEm || '').slice(0, 10)) || '') + '</span>'
+        : x.f.length ? '<span class="sbadge" style="background:#FEF3C7;color:#92400E" title="Falta: ' + H(x.f.join(', ')) + '">faltam ' + x.f.length + '</span>' : '<span class="sbadge" style="background:#DCFCE7;color:#166534">completo</span>';
+      const acao = exc ? '<button type="button" class="btn bo bsm" title="Recuperar este sócio" onclick="event.stopPropagation();Socios.restaurar(\'' + H(r.id) + '\')">Restaurar</button>'
+        : '<button type="button" class="btn bd bsm" title="Excluir este sócio do cadastro" onclick="event.stopPropagation();Socios.pedirExclusao(\'' + H(r.id) + '\')">🗑</button>';
+      return '<tr' + (exc ? '' : ' class="slin" onclick="Socios.abrirFicha(\'' + H(r.id) + '\')"') + '><td style="font-weight:600">' + H(r.nome) + (pj ? ' <span class="sbadge" style="background:#E0E7FF;color:#3730A3">empresa</span>' : '') + '</td>'
         + '<td style="font-family:var(--mono);font-size:12px;white-space:nowrap">' + H(fmtDoc(r.doc) || '—') + '</td>'
         + '<td>' + H([r.cidade, r.uf].filter(Boolean).join(' / ') || '—') + '</td><td>' + H(r.email || '—') + '</td><td style="white-space:nowrap">' + H(r.celular || '—') + '</td>'
-        + '<td style="font-size:12px" title="' + H(x.v.map(v => v.empresa).join('\n')) + '">' + (n ? '<b>' + n + '</b> · ' : '') + emps + '</td><td>' + cad + '</td></tr>';
+        + '<td style="font-size:12px" title="' + H(x.v.map(v => v.empresa).join('\n')) + '">' + (n ? '<b>' + n + '</b> · ' : '') + emps + '</td><td>' + cad + '</td><td style="text-align:center;white-space:nowrap">' + acao + '</td></tr>';
     }).join('');
   }
   const _busca = v => { ST.busca = v; renderCorpo(); };
   const _filtro = v => { ST.filtro = v; renderCorpo(); };
+  const _col = (k, v) => { ST.col[k] = v; renderCorpo(); };
+  const _limpar = () => { ST.col = COL0(); ST.busca = ''; ST.filtro = 'todos'; renderLista(); };
 
   // ── ficha ──
   function novo() { ST.novo = true; ST.id = null; ST.rec = novoRegistro({}); ST.sujo = false; ST.cepUlt = ''; renderFicha(); }
@@ -580,10 +617,11 @@
       + '<div class="ptitle" style="margin:0" id="socTitulo">' + H(ST.novo ? 'Novo sócio' : rec.nome) + '</div>'
       + '<span id="socTipo" class="sbadge" style="background:#E0E7FF;color:#3730A3;display:' + (pj ? 'inline-block' : 'none') + '">empresa (CNPJ)</span>'
       + '<span style="flex:1"></span><button class="btn bp" onclick="Socios.salvarFicha()">Salvar</button>'
-      + (ST.novo ? '' : '<button class="btn bd" onclick="Socios.excluir()" title="Só é possível excluir sócio que não está em nenhuma empresa">Excluir</button>') + '</div>'
+      + (ST.novo ? '' : '<button class="btn bd" onclick="Socios.excluir()" title="Excluir este sócio do Cadastro de Sócios (avisa antes se ele está em outras telas)">🗑 Excluir</button>') + '</div>'
       + '<div style="background:var(--white);border:0.5px solid var(--border);border-radius:var(--r2);padding:20px 24px;box-shadow:var(--shadow)">'
       + GRUPOS.map((g, i) => '<div class="sh"' + (i === 0 ? ' style="margin-top:0;padding-top:0;border-top:none"' : '') + '>' + g.titulo + '</div><div class="sg' + (g.pf ? ' spf' : '') + '">' + g.campos.map(c => campoHtml(c, rec)).join('') + '</div>').join('')
-      + '<div class="sh">Empresas em que é sócio</div>' + vinculosHtml(vin, ST.novo) + '</div>';
+      + '<div class="sh">Empresas em que é sócio</div>' + vinculosHtml(vin, ST.novo)
+      + '<div class="sh">Nome em cada tela</div>' + nomesHtml(rec, ST.novo) + '</div>';
     const ta = el.querySelector('textarea[data-k="obs"]'); if (ta) ta.value = rec.obs || '';
     aplicarPJ();
     if (!el._socL) {
@@ -687,15 +725,52 @@
     if (ST.deFora) { ST.deFora = false; voltar(); return; }   // ficha aberta a partir de outra tela (ex.: Cadastro de Empresas): volta para ela
     renderLista();
   }
-  function excluir() {
-    if (ST.novo || !ST.rec) return;
-    const vin = indice(todos()).vinc.get(ST.rec.id) || [];
-    if (vin.length) { aviso('Este sócio está em ' + vin.length + ' empresa(s). Retire o nome dele nas empresas antes de excluir.', 'err'); return; }
-    if (!confirm('Excluir o sócio "' + ST.rec.nome + '"? Ele sai do cadastro (o registro fica guardado no banco e pode ser recuperado).')) return;
-    const rec = Object.assign({}, porId(ST.rec.id) || ST.rec, { excluido: true, excluidoEm: agoraIso(), excluidoPor: quem() });
-    salvarReg(rec); ST.sujo = false; aviso('Sócio excluído.', 'ok');
-    if (ST.deFora) { ST.deFora = false; voltar(); return; }
+  // ── exclusão (só o Kleydson: o site esconde toda lixeira dos demais) ──
+  const podeExcluir = () => { try { return typeof root._ehKleydson === 'function' ? !!root._ehKleydson(root.currentUser) : true; } catch (e) { return true; } };
+  // Onde este sócio aparece nas outras telas (para avisar antes de excluir)
+  function ondeEsta(id) {
+    const r = porId(id); if (!r) return null;
+    const idx = indice(todos()), vin = idx.vinc.get(id) || [], dirpf = [];
+    try { (S.g('dirpf_pessoas') || []).forEach(p => { const q = p && idx.quemE('', p.cpf, p.nome); if (q && q.id === id) dirpf.push(p); }); } catch (e) { /* sem DIRPF */ }
+    return { rec: r, rfb: vin.filter(v => v.fontes.indexOf('Cadastro de Empresas') >= 0), luc: vin.filter(v => v.fontes.indexOf('Lucros / Dividendos') >= 0), dirpf };
+  }
+  function pedirExclusao(id) {
+    if (!podeExcluir()) { aviso('A exclusão de sócios é só do Kleydson.', 'err'); return; }
+    const o = ondeEsta(id); if (!o) { aviso('Sócio não encontrado.', 'err'); return; }
+    const lim = (arr, f) => '<ul style="margin:4px 0 8px 20px;padding:0">' + arr.slice(0, 12).map(f).join('') + (arr.length > 12 ? '<li>… e mais ' + (arr.length - 12) + '</li>' : '') + '</ul>';
+    const pct = p => (p == null ? '' : ' — participação ' + fmtPct(p));
+    const blocos = (o.rfb.length ? '<div><b>Cadastro de Empresas</b> (sócio da empresa)' + lim(o.rfb, v => '<li>' + H(v.empresa + pct(v.pctRfb)) + '</li>') + '</div>' : '')
+      + (o.luc.length ? '<div><b>Lucros / Dividendos</b>' + lim(o.luc, v => '<li>' + H(v.empresa + pct(v.pctLuc)) + '</li>') + '</div>' : '')
+      + (o.dirpf.length ? '<div><b>DIRPF</b> (pessoa física cadastrada)' + lim(o.dirpf, p => '<li>' + H(p.nome) + '</li>') + '</div>' : '');
+    const nome = '<b>' + H(o.rec.nome) + '</b>';
+    const html = '<div style="font-size:13.5px;line-height:1.55">'
+      + (blocos
+        ? '⚠ ' + nome + ' está cadastrado em outras telas:<div style="margin:6px 0 10px;padding:8px 12px;background:#FEF3C7;color:#451A03;border-radius:6px">' + blocos + '</div>'
+          + 'Se você excluir, o sócio <b>sai do Cadastro de Sócios</b>. Nessas telas as linhas dele <b>continuam como estão</b> (nada é apagado de lá), mas deixam de estar ligadas à ficha do Cadastro de Sócios. Para tirá-lo de uma empresa, retire a linha dele na tela da própria empresa.'
+          + '<div style="margin-top:6px;font-size:12.5px;color:var(--slate)">Enquanto ele continuar nessas telas, o botão “Conferir com as telas” vai apontá-lo como faltando no cadastro.</div>'
+        : nome + ' não aparece em nenhuma empresa nem no DIRPF. Ao excluir, ele sai do Cadastro de Sócios.')
+      + '<div style="margin-top:8px;font-size:12.5px;color:var(--slate)">A ficha fica guardada e pode ser recuperada depois, pelo filtro “Excluídos”.</div></div>'
+      + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn bo" onclick="closeModal(\'sociosExcModal\')">Cancelar</button>'
+      + '<button class="btn bd" onclick="Socios._excluirConfirmado(\'' + H(id) + '\')">🗑 Excluir mesmo</button></div>';
+    janela('sociosExcModal', blocos ? 'Este sócio está em outras telas' : 'Excluir sócio', html, 640);
+  }
+  function _excluirConfirmado(id) {
+    if (!podeExcluir()) return;
+    closeModal('sociosExcModal');
+    const r = porId(id); if (!r) { if (ST.view === 'lista') renderCorpo(); return; }
+    salvarReg(Object.assign({}, r, { excluido: true, excluidoEm: agoraIso(), excluidoPor: quem() }));
+    ST.sujo = false;
+    aviso('“' + r.nome + '” saiu do Cadastro de Sócios. Para recuperar, use o filtro “Excluídos”.', 'ok');
+    if (ST.view === 'ficha' && ST.deFora) { ST.deFora = false; voltar(); return; }
     renderLista();
+  }
+  function excluir() { if (ST.novo || !ST.rec) return; pedirExclusao(ST.rec.id); }
+  function restaurar(id) {
+    const r = temCache() ? cccCache[PREFIXO + id] : null; if (!r || !r.excluido) return;
+    const d = cpfDig(r.doc), dup = d && todos().find(x => cpfDig(x.doc) === d);
+    if (dup) { aviso('Não dá para recuperar: já existe outro sócio com o mesmo CPF/CNPJ (' + dup.nome + ').', 'err'); return; }
+    const rec = Object.assign({}, r, { excluido: false }); delete rec.excluidoEm; delete rec.excluidoPor;
+    salvarReg(rec); aviso('“' + r.nome + '” voltou para o Cadastro de Sócios.', 'ok'); renderCorpo();
   }
   function abrirEmpresa(eid) {
     if (ST.sujo && !confirm('Há alterações que ainda não foram salvas. Sair sem salvar?')) return;
@@ -844,8 +919,10 @@
   // Cria quem falta e completa CPF/nascimento vazios. Nunca altera dado já preenchido, nem as telas de origem.
   async function complementar() {
     const rel = diagnostico(), ts = agoraIso(), q = quem(), pares = [], regs = todos();
-    const criaveis = rel.faltando.filter(criavel);
+    const criaveis = rel.faltando.filter(criavel), excluidos = todos(true).filter(x => x.excluido); let restaurados = 0;
     criaveis.forEach(f => {
+      const rx = achar({ doc: f.doc, nome: f.nome }, excluidos);   // já esteve no cadastro e foi excluído: volta a mesma ficha
+      if (rx) { const rr = Object.assign({}, rx, { excluido: false, atualizadoEm: ts, atualizadoPor: q }); delete rr.excluidoEm; delete rr.excluidoPor; pares.push([PREFIXO + rr.id, rr]); restaurados++; return; }
       const o = novoRegistro({ nome: tratarNome(f.nome, f.doc), doc: cpfDig(f.doc), nascimento: f.nascimento || '', origem: 'telas-' + ts.slice(0, 10) + ' (' + f.fontes.join(', ') + ')' });
       delete o.pais;   // veio só das telas: o país do endereço não é conhecido (há sócios estrangeiros), não presume "Brasil"
       pares.push([PREFIXO + o.id, o]);
@@ -855,13 +932,13 @@
     rel.nascPreencher.forEach(d => { const r = regs.find(x => x.id === d.id); if (r) { const o = ja[d.id] || (ja[d.id] = Object.assign({}, r)); o.nascimento = d.nascimento; o.atualizadoEm = ts; o.atualizadoPor = q; } });
     Object.keys(ja).forEach(id => pares.push([PREFIXO + id, ja[id]]));
     const n = pares.length ? await gravarLote(pares) : 0;
-    return { criados: criaveis.length, completados: Object.keys(ja).length, gravados: n, naoCriados: rel.faltando.length - criaveis.length };
+    return { criados: criaveis.length - restaurados, restaurados, completados: Object.keys(ja).length, gravados: n, naoCriados: rel.faltando.length - criaveis.length };
   }
   async function _complementar() {
     const b = document.getElementById('socConfOk'); if (b) { b.disabled = true; b.textContent = 'Gravando…'; }
     try {
       const r = await complementar();
-      aviso('Cadastro completado: ' + r.criados + ' sócios novos e ' + r.completados + ' completados.' + (r.naoCriados ? ' ' + r.naoCriados + ' com nome parecido ficaram de fora para você conferir.' : ''), 'ok');
+      aviso('Cadastro completado: ' + r.criados + ' sócios novos' + (r.restaurados ? ', ' + r.restaurados + ' recuperados dos excluídos' : '') + ' e ' + r.completados + ' completados.' + (r.naoCriados ? ' ' + r.naoCriados + ' com nome parecido ficaram de fora para você conferir.' : ''), 'ok');
       closeModal('sociosConfModal'); if (ST.view === 'lista') renderLista();
     } catch (e) { console.error(e); aviso('Não deu para completar: ' + (e.message || e), 'err'); if (b) { b.disabled = false; b.textContent = 'Tentar de novo'; } }
   }
@@ -873,6 +950,157 @@
     return regs.map(r => ({ valor: cont[norm(r.nome)] > 1 && r.doc ? r.nome + ' — ' + fmtDoc(r.doc) : r.nome, rotulo: fmtDoc(r.doc) || 'sem CPF' }));
   }
 
+  // ───────────────────────── nome em cada tela ─────────────────────────
+  // Onde este sócio aparece nas telas (Cadastro de Empresas, Lucros / Dividendos, DIRPF), com o nome do jeito que está escrito em cada uma.
+  function ocorrencias(id) {
+    const r = porId(id); if (!r) return [];
+    const idx = indice(todos());
+    const eh = (sid, doc, nome) => { const q = idx.quemE(sid, doc, nome); return !!q && q.id === id; };
+    const out = [{ tipo: 'cad', tela: 'Cadastro de Sócios', onde: '', nome: r.nome }];
+    empresasTodas().forEach(emp => {
+      (emp.sociosRfb || []).forEach(s => { if (s && eh(s.socioId, '', s.nome)) out.push({ tipo: 'rfb', tela: 'Cadastro de Empresas', onde: emp.nome, eid: emp.eid, nome: s.nome }); });
+      lucRows(emp.eid).forEach(l => { if (l && !/tesouraria/i.test(String(l.nome || '')) && eh('', l.doc, l.nome)) out.push({ tipo: 'luc', tela: 'Lucros / Dividendos', onde: emp.nome, eid: emp.eid, nome: l.nome }); });
+    });
+    try { (S.g('dirpf_pessoas') || []).forEach(p => { if (p && eh('', p.cpf, p.nome)) out.push({ tipo: 'dirpf', tela: 'DIRPF', onde: '', nome: p.nome }); }); } catch (e) { /* sem DIRPF */ }
+    return out;
+  }
+  // mesmos nomes (letra por letra) ficam juntos; o do cadastro vem primeiro
+  function variantesNome(oc) {
+    const v = [];
+    oc.forEach(o => { let x = v.find(y => y.nome === o.nome); if (!x) { x = { nome: o.nome, locais: [] }; v.push(x); } x.locais.push(o); });
+    return v;
+  }
+  const localTxt = o => o.tipo === 'cad' ? 'Cadastro de Sócios' : o.tela + (o.onde ? ' — ' + o.onde : '');
+  function nomesHtml(rec, novo) {
+    if (novo) { ST.vars = []; return '<div style="color:var(--slate);font-size:13px">Salve o sócio primeiro. Depois você vê aqui como o nome dele está escrito em cada tela e escolhe o padrão.</div>'; }
+    const vars = variantesNome(ocorrencias(rec.id)), igual = vars.length === 1;
+    ST.vars = vars.map(x => x.nome);
+    const linhas = vars.map((x, i) => {
+      const atual = x.nome === rec.nome;
+      const onde = x.locais.slice(0, 6).map(o => H(localTxt(o))).join('<br>') + (x.locais.length > 6 ? '<br><span style="color:var(--slate)">… e mais ' + (x.locais.length - 6) + '</span>' : '');
+      const acao = atual && igual ? '<span style="color:#16a34a;font-weight:600;white-space:nowrap">✓ igual em todas as telas</span>'
+        : '<button type="button" class="btn ' + (atual ? 'bo' : 'bp') + ' bsm" onclick="Socios.padronizar(' + i + ')">Usar este nome em todas as telas</button>';
+      return '<tr><td style="font-weight:600">' + H(x.nome) + (atual ? ' <span class="sbadge" style="background:#DCFCE7;color:#166534">padrão atual</span>' : '') + '</td><td style="font-size:12px">' + onde + '</td><td style="text-align:right">' + acao + '</td></tr>';
+    }).join('');
+    return '<div style="font-size:13px;color:var(--slate);margin-bottom:8px">' + (igual ? 'O nome está escrito igual em todas as telas onde este sócio aparece.' : 'O nome está escrito de jeitos diferentes. Clique em “Usar este nome em todas as telas” no que será o padrão: ele passa a valer em todos os módulos.') + '</div>'
+      + '<div class="tw" style="overflow-x:auto"><table class="data" style="width:100%"><thead><tr style="background:var(--ink2)">' + ['Como está escrito', 'Onde está escrito assim', ''].map(h => '<th style="background:var(--ink2);color:#fff;white-space:nowrap">' + h + '</th>').join('') + '</tr></thead><tbody>' + linhas + '</tbody></table></div>'
+      + '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px"><b style="font-size:12.5px">Outro nome:</b><input class="fi" id="socNomeOutro" placeholder="Digite o nome que será o padrão" style="flex:1;min-width:240px" onchange="Socios._nomeOutro(this)"><button type="button" class="btn bo bsm" onclick="Socios.padronizar(-1)">Usar este nome em todas as telas</button></div>';
+  }
+  const _nomeOutro = inp => { inp.value = tratarNome(inp.value, cpfDig(ST.rec && ST.rec.doc)); };
+  function planejarPadrao(id, nome) {
+    const oc = ocorrencias(id);
+    return { oc, mudancas: oc.filter(o => o.nome !== nome), diferente: !oc.some(o => nkey(o.nome) === nkey(nome)) };
+  }
+  function padronizar(i) {
+    if (ST.view !== 'ficha' || ST.novo || !ST.id) return;
+    if (ST.sujo) { aviso('Salve as alterações da ficha antes de padronizar o nome.', 'err'); return; }
+    let nome;
+    if (i < 0) { const f = document.getElementById('socNomeOutro'); nome = tratarNome((f && f.value) || '', cpfDig(ST.rec.doc)); if (f) f.value = nome; }
+    else nome = ST.vars[i];
+    nome = String(nome == null ? '' : nome).trim().replace(/\s+/g, ' ');
+    if (!nkey(nome)) { aviso('Digite o nome que será o padrão.', 'err'); return; }
+    const plano = planejarPadrao(ST.id, nome);
+    if (!plano.mudancas.length) { aviso('O nome já está escrito assim em todas as telas.', 'ok'); return; }
+    ST.padrao = { id: ST.id, nome };
+    const linhas = plano.mudancas.map(m => '<tr><td style="font-size:12px">' + H(localTxt(m)) + '</td><td style="font-size:12px">' + H(m.nome) + '</td><td style="font-size:12px;font-weight:600">' + H(nome) + '</td></tr>').join('');
+    const html = '<div style="font-size:13.5px;line-height:1.55">O nome vai ficar <b>' + H(nome) + '</b> em todas as telas. Isto troca o nome em <b>' + plano.mudancas.length + '</b> lugar(es):'
+      + '<div class="tw" style="overflow:auto;max-height:260px;margin:8px 0"><table class="data" style="width:100%"><thead><tr>' + ['Onde', 'Era', 'Fica'].map(h => '<th style="background:var(--ink2);color:#fff">' + h + '</th>').join('') + '</tr></thead><tbody>' + linhas + '</tbody></table></div>'
+      + (plano.diferente ? '<div style="margin:6px 0;padding:8px 10px;background:#FEE2E2;color:#7F1D1D;border-radius:6px;font-size:12.5px">Atenção: este nome é diferente de todos os que já estão nas telas (não é só caixa alta ou acento). Confira se é a mesma pessoa/empresa.</div>' : '')
+      + '<div style="font-size:12.5px;color:var(--slate)">Só o nome muda: percentuais, valores, contas e demais dados não são mexidos. No Cadastro de Empresas, o que o site guarda pelo nome do sócio (integralização de capital) acompanha a troca.</div></div>'
+      + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn bo" onclick="closeModal(\'sociosPadModal\')">Cancelar</button><button class="btn bp" id="socPadOk" onclick="Socios._padraoConfirmar()">Trocar o nome em todas as telas</button></div>';
+    janela('sociosPadModal', 'Padronizar o nome', html, 760);
+  }
+  // Troca o nome em todas as telas. Cada tela é gravada de forma "atômica" (lê o dado mais novo do banco, troca só o nome e só grava se ninguém mexeu no meio); nada além do nome é alterado.
+  // `io` existe só para teste: { gravar(chave, montarNovoValor), gravarCad(pares) }.
+  async function aplicarPadrao(id, nome, io) {
+    const r0 = porId(id); if (!r0) throw new Error('Sócio não encontrado.');
+    io = io || {};
+    const gravar = io.gravar || root.ccGravarAtomico;
+    if (typeof gravar !== 'function') throw new Error('A gravação segura não está disponível — atualize a página (Ctrl+F5).');
+    const gravarCad = io.gravarCad || (pares => gravarLote(pares));
+    const idx = indice(todos()), ts = agoraIso(), qm = quem(), oc = ocorrencias(id), falhas = [], log = [];
+    const eh = (sid, doc, n) => { const x = idx.quemE(sid, doc, n); return !!x && x.id === id; };
+    let trocados = 0;
+    // 1) o próprio cadastro
+    if (r0.nome !== nome) {
+      await gravarCad([[PREFIXO + id, Object.assign({}, r0, { nome, atualizadoEm: ts, atualizadoPor: qm })]]);
+      trocados++; log.push({ tela: 'Cadastro de Sócios', de: r0.nome, para: nome });
+    }
+    // 2) Cadastro de Empresas (o capital integralizado é guardado pelo NOME do sócio: a chave acompanha a troca)
+    if (oc.some(o => o.tipo === 'rfb' && o.nome !== nome)) {
+      const mud = [];
+      try {
+        await gravar('emps', cur => {
+          if (!Array.isArray(cur)) throw new Error('lista de empresas não encontrada no banco');
+          mud.length = 0;
+          return cur.map(emp => {
+            if (!emp || !Array.isArray(emp.sociosRfb)) return emp;
+            let mudou = false;
+            const lista = emp.sociosRfb.map(s => {
+              if (!s || s.nome === nome || !eh(s.socioId, '', s.nome)) return s;
+              mudou = true; mud.push({ eid: emp.eid, empresa: emp.nome, de: s.nome });
+              return Object.assign({}, s, { nome, socioId: id });
+            });
+            return mudou ? Object.assign({}, emp, { sociosRfb: lista }) : emp;
+          });
+        });
+        mud.forEach(m => { trocados++; log.push({ tela: 'Cadastro de Empresas', onde: m.empresa, de: m.de, para: nome }); });
+        for (const m of mud) {
+          const k = 'capintegr_' + m.eid; if (S.g(k) == null) continue;
+          try {
+            await gravar(k, cur => {
+              if (!cur || typeof cur !== 'object' || !cur.integ || typeof cur.integ !== 'object') return cur;
+              const integ = Object.assign({}, cur.integ);
+              Object.keys(integ).forEach(kn => { if ((kn === m.de || nkey(kn) === nkey(m.de)) && kn !== nome && !(nome in integ)) { integ[nome] = integ[kn]; delete integ[kn]; } });
+              return Object.assign({}, cur, { integ });
+            });
+          } catch (e) { falhas.push('capital integralizado de ' + m.empresa + ' (' + (e.message || e) + ')'); }
+        }
+      } catch (e) { falhas.push('Cadastro de Empresas (' + (e.message || e) + ')'); }
+    }
+    // 3) Lucros / Dividendos (uma chave por empresa; a ordem dos sócios não muda, pois as marcações de pagamento usam a posição)
+    const lucEids = oc.filter(o => o.tipo === 'luc' && o.nome !== nome).map(o => o.eid).filter((e, i, a) => a.indexOf(e) === i);
+    for (const eid of lucEids) {
+      const emp = empresasTodas().find(e => String(e.eid) === String(eid)), mud = [];
+      try {
+        await gravar('luc_soc2_' + eid, cur => {
+          if (!Array.isArray(cur)) throw new Error('lista de sócios não encontrada no banco');
+          mud.length = 0;
+          return cur.map(l => { if (!l || l.nome === nome || /tesouraria/i.test(String(l.nome || '')) || !eh('', l.doc, l.nome)) return l; mud.push(l.nome); return Object.assign({}, l, { nome }); });
+        });
+        mud.forEach(de => { trocados++; log.push({ tela: 'Lucros / Dividendos', onde: emp ? emp.nome : String(eid), de, para: nome }); });
+      } catch (e) { falhas.push('Lucros / Dividendos de ' + (emp ? emp.nome : eid) + ' (' + (e.message || e) + ')'); }
+    }
+    try { if (typeof _lucCalcCache !== 'undefined') _lucCalcCache = {}; } catch (e) { /* cache do Lucros não existe */ }
+    // 4) DIRPF
+    if (oc.some(o => o.tipo === 'dirpf' && o.nome !== nome)) {
+      const mud = [];
+      try {
+        await gravar('dirpf_pessoas', cur => {
+          if (!Array.isArray(cur)) throw new Error('lista de pessoas não encontrada no banco');
+          mud.length = 0;
+          return cur.map(p => { if (!p || p.nome === nome || !eh('', p.cpf, p.nome)) return p; mud.push(p.nome); return Object.assign({}, p, { nome }); });
+        });
+        mud.forEach(de => { trocados++; log.push({ tela: 'DIRPF', de, para: nome }); });
+      } catch (e) { falhas.push('DIRPF (' + (e.message || e) + ')'); }
+    }
+    // 5) registro do que foi trocado (para conferir ou desfazer depois)
+    if (log.length) { try { await gravar('cadsociolog_nomes', cur => (Array.isArray(cur) ? cur : []).concat([{ em: ts, por: qm, socioId: id, para: nome, trocas: log }]).slice(-300)); } catch (e) { console.warn('Registro de trocas de nome', e); } }
+    _limparIdx();
+    return { trocados, falhas, log };
+  }
+  async function _padraoConfirmar() {
+    const p = ST.padrao; if (!p) return;
+    const b = document.getElementById('socPadOk'); if (b) { b.disabled = true; b.textContent = 'Trocando…'; }
+    try {
+      const r = await aplicarPadrao(p.id, p.nome);
+      closeModal('sociosPadModal'); ST.padrao = null;
+      aviso(r.falhas.length ? 'Nome trocado em ' + r.trocados + ' lugar(es), mas não deu em: ' + r.falhas.join('; ') + '. Clique de novo para completar.' : 'Pronto: o nome ficou “' + p.nome + '” em todas as telas (' + r.trocados + ' lugar(es)).', r.falhas.length ? 'err' : 'ok');
+      const f = porId(p.id);
+      if (ST.view === 'ficha' && ST.id === p.id && f) { ST.rec = JSON.parse(JSON.stringify(f)); ST.sujo = false; renderFicha(); }
+    } catch (e) { console.error(e); aviso('Não deu para trocar o nome: ' + (e.message || e), 'err'); if (b) { b.disabled = false; b.textContent = 'Tentar de novo'; } }
+  }
+
   // Nome a MOSTRAR numa tela que guarda o nome do jeito da Receita (caixa alta, sem acento): se o cadastro tem a mesma pessoa/empresa (mesmo nome, mudando só caixa, acento ou pontuação), mostra a escrita do cadastro.
   // É só para exibir: quem chama continua guardando o nome original. Nome que difere de verdade (sobrenome a mais ou a menos, erro de digitação) aparece como está.
   function nomeParaTela(nome, id) {
@@ -881,7 +1109,8 @@
   }
 
   const API = { abrir, irPara, voltar, novo, abrirFicha, fechar, salvarFicha, excluir, abrirEmpresa, buscarCep, importarDominio, conferir, diagnostico, complementar,
-    _busca, _filtro, _arquivo, _confirmarImportacao, _complementar,
+    _busca, _filtro, _col, _limpar, _arquivo, _confirmarImportacao, _complementar,
+    pedirExclusao, _excluirConfirmado, restaurar, ondeEsta, padronizar, _nomeOutro, _padraoConfirmar, ocorrencias, planejarPadrao, aplicarPadrao,
     todos, porId, achar, garantir, nomeParaTela, nkey, sugestoes, indice, enderecoTexto, opcoesLista, docFmt: fmtDoc, fmtData, dataIso: _data, titulo, tipoDoc, cpfDig, faltas, montarPlano, parseDominio, registroDeDominio };
   root.Socios = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = { nkey, nomeInvalido, digDif, ehPJ, nomePJ, tratarNome, nomesParecidos, cpfDig, titulo, parseDominio, registroDeDominio, mesclar, cpfValido, cnpjValido, fmtDoc, fmtCep, fmtFone, fmtData, achar, norm, tratar, normalizar, enderecoTexto, numPct, montarPlano };

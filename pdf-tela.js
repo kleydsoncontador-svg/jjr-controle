@@ -29,6 +29,7 @@
   function tabela(tb) {
     const head = [], body = [];
     Array.from(tb.rows).forEach(tr => {
+      if (tr.classList && tr.classList.contains('pdf-pular')) return;   // linha de filtros
       if (!visivel(tr) || (tr.parentElement !== tb && !visivel(tr.parentElement))) return;
       const cels = Array.from(tr.cells).filter(visivel).map(td => ({ content: limpar(textoDe(td)), colSpan: td.colSpan || 1, rowSpan: td.rowSpan || 1 }));
       if (!cels.length) return;
