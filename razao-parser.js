@@ -19,7 +19,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 (function(root){
   'use strict';
-  var VERSAO='razao-parser 1.0';
+  var VERSAO='razao-parser 1.1';
 
   // ── utilidades numéricas (centavos inteiros, sem ponto flutuante) ────────
   function centavos(str){
@@ -68,9 +68,11 @@
     });
     return linhas;
   }
-  function textoHistorico(items){
-    // só a coluna Histórico "de verdade" (x≈81); cópias em x=1/146/288/416 são artefato da camada de texto
-    var h=items.filter(function(i){ return i.x>=COL.hist.xmin && i.x<=COL.hist.xmax && !RE_DATA.test(i.str); })
+  function textoHistorico(items, incluirDatas){
+    // só a coluna Histórico "de verdade" (x≈81); cópias em x=1/146/288/416 são artefato da camada de texto.
+    // Na linha do lançamento, data em x≈81 é cópia da coluna Data (fora); numa linha de CONTINUAÇÃO do histórico, uma data
+    // sozinha ("... pagamento a maior em" / "18/01/2026") é texto do histórico e entra (incluirDatas).
+    var h=items.filter(function(i){ return i.x>=COL.hist.xmin && i.x<=COL.hist.xmax && (incluirDatas || !RE_DATA.test(i.str)); })
                .sort(function(a,b){ return a.x-b.x; }).map(function(i){ return String(i.str).replace(/\s+/g,' ').trim(); });
     // se por acaso a mesma linha veio duplicada exatamente, mantém uma
     var out=[]; h.forEach(function(t){ if(out.indexOf(t)<0) out.push(t); });
@@ -143,6 +145,18 @@
           contaAtual.totais.push({pagina:pg.num, deb:td?centavos(td.str):null, cred:tc?centavos(tc.str):null, aposLanc:contaAtual.lancs.length});
           ultimoLanc=null; return;
         }
+        // ── data solta no FIM de um histórico que quebrou de linha ("... pagamento a maior em" / "18/01/2026") ──
+        // Nesse PDF o texto do histórico se repete em x≈1/81/146/288/416; a data do lançamento de verdade aparece UMA vez só,
+        // na coluna Data, junto do número e dos valores. Data repetida na coluna Histórico, sem número nem valor = continuação
+        // do histórico (antes virava um "lançamento" fantasma sem valor, com a data errada, e quebrava o Total do mês).
+        var iDataSolta=its.filter(function(i){ return i.x<COL.data.xmax&&RE_DATA.test(String(i.str).trim()); })[0];
+        if(iDataSolta){
+          var dSolta=String(iDataSolta.str).trim();
+          var copiaNoHist=its.some(function(i){ return i!==iDataSolta&&i.x>=COL.hist.xmin&&i.x<=COL.hist.xmax&&String(i.str).trim()===dSolta; });
+          var temNumOuValor=its.some(function(i){ var s=String(i.str).trim(), rr=r(i);
+            return (rr>=COL.numero.rmin&&rr<=COL.numero.rmax&&/^\d+$/.test(s)) || (rr>=COL.deb.rmin&&rr<=COL.deb.rmax&&RE_VAL.test(s)) || (rr>=COL.cred.rmin&&rr<=COL.cred.rmax&&RE_VAL.test(s)); });
+          if(copiaNoHist&&!temNumOuValor){ if(ultimoLanc) ultimoLanc.historico=(ultimoLanc.historico+' '+dSolta).trim(); return; }
+        }
         // ── lançamento ──
         var iData=its.filter(function(i){ return i.x<COL.data.xmax&&RE_DATA.test(String(i.str).trim()); })[0];
         if(iData){
@@ -162,7 +176,7 @@
           contaAtual.lancs.push(lc); ultimoLanc=lc; return;
         }
         // ── continuação do histórico (linhas só com texto na coluna Histórico) ──
-        var ht=textoHistorico(its);
+        var ht=textoHistorico(its,true);
         var soHist=its.every(function(i){ return (i.x>=COL.hist.xmin&&i.x<=COL.hist.xmax) || Math.abs(i.x-1)<2 || Math.abs(i.x-146)<2 || Math.abs(i.x-288)<2 || Math.abs(i.x-416)<2 || (i.x>=COL.hist.xmax && r(i)<330) || i.str==='-'; });
         if(ht && soHist && ultimoLanc){ ultimoLanc.historico=(ultimoLanc.historico+' '+ht).trim(); return; }
         if(ht && contaAtual && !ultimoLanc && soHist){ return; } // rótulo solto
