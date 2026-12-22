@@ -9,7 +9,7 @@
    • Exclusão é só "marcar como excluído" (o registro continua no banco) e só vale para sócio sem empresa.
    • Importação do Domínio: planilha "Cadastro de Sócios" (relatório do Domínio em Excel). Re-importar nunca sobrescreve o que já está
      preenchido: só completa campo vazio e avisa a divergência.
-   • A escrita é padronizada (nada em caixa alta) por titulo(). */
+   • A escrita é padronizada (nada em caixa alta) por titulo() — exceto o NOME de sócio PJ (empresa), que pode ficar em caixa alta (pedido do dono, 22/12/2026). */
 (function (root) {
   'use strict';
 
@@ -18,7 +18,7 @@
   const norm = s => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
   const dig = s => String(s == null ? '' : s).replace(/\D/g, '');
   // CPF que perdeu o zero à esquerda (9 ou 10 dígitos) é reconhecido como o CPF de 11 dígitos (mesma regra do site: cpfDigitos)
-  const cpfDig = s => { let d = dig(s); if (d.length >= 9 && d.length <= 10) d = d.padStart(11, '0'); return d; };
+  const cpfDig = s => { let d = dig(s); if (d.length >= 9 && d.length <= 10) d = d.padStart(11, '0'); else if (d.length === 12 || d.length === 13) d = d.padStart(14, '0'); return d; };
   const H = s => (typeof root.esc === 'function' ? root.esc(s) : String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'));
   const aviso = (m, t) => { if (typeof root.toast === 'function') root.toast(m, t || 'ok'); else if (typeof alert === 'function') alert(m); };
   const quem = () => { try { return (root.currentUser && (root.currentUser.nome || root.currentUser.login)) || ''; } catch (e) { return ''; } };
@@ -60,6 +60,24 @@
       return w.split('-').map((p, j) => _palavra(p, i === 0 && j === 0, tudo, part, ant)).join('-');
     }).join(' ');
   }
+
+  // Sócio PJ (empresa): o NOME dela pode ficar em CAIXA ALTA ("tudo em caixa alta pega mal, a não ser nome de empresa sócia PJ").
+  // É PJ quem tem CNPJ (14 dígitos) ou, sem documento, quem traz a forma jurídica no nome (Ltda, S/A, Eireli, Participações...). CPF de 11 dígitos é sempre pessoa.
+  const FORMA_PJ = /(^|[^A-Z0-9])(LTDA|LTD|S\/A|S\.A\.?U?|S\/S|S\.L\.U?|EIRELI|EPP|SPE|LLC|INC|CORP|GMBH|CIA|HOLDINGS?|PARTICIPACOES|PARTICIPACAO|EMPREENDIMENTOS|INVESTIMENTOS|ADMINISTRADORA|INCORPORADORA|COMERCIO|INDUSTRIA|SERVICOS)([^A-Z0-9]|$)/;
+  function ehPJ(nome, doc) {
+    const d = cpfDig(doc);
+    if (d.length === 14) return true;
+    if (d.length === 11) return false;
+    const n = norm(nome);
+    return FORMA_PJ.test(n) || / ME$/.test(n);
+  }
+  // razão social em caixa alta fica como está; só arruma se vier TUDO em minúsculas
+  function nomePJ(txt) {
+    const s = String(txt == null ? '' : txt).replace(/\s+/g, ' ').trim();
+    const letras = s.replace(/[^A-Za-zÀ-ÖØ-öø-ÿ]/g, '');
+    return letras && letras === letras.toLowerCase() ? titulo(s) : s;
+  }
+  const tratarNome = (txt, doc) => (ehPJ(txt, doc) ? nomePJ(txt) : titulo(txt));
 
   function cpfValido(c) {
     const d = dig(c); if (d.length !== 11 || /^(\d)\1+$/.test(d)) return false;
@@ -146,11 +164,12 @@
   const MAPA_CIDADE = new Map(CIDADES_ACENTO.map(c => [_chaveCidade(c), c]));
   const cidadeComAcento = v => MAPA_CIDADE.get(_chaveCidade(v)) || v;
 
-  function tratar(k, v) {
+  function tratar(k, v, doc) {
     const t = TRAT[k]; v = v == null ? '' : v;
     if (t === 'n') { const n = typeof v === 'number' ? v : parseFloat(String(v).replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return isNaN(n) || n === 0 ? '' : n; }
     v = String(v).trim();
     if (!v) return '';
+    if (k === 'nome') return tratarNome(v, doc);
     if (t === 't') return (k === 'cidade' || k === 'naturalidade') ? cidadeComAcento(titulo(v)) : titulo(v);
     if (t === 'e') return titulo(v, { endereco: true });
     if (t === 'u') return v.toUpperCase();
@@ -162,7 +181,7 @@
   }
   function normalizar(rec) {
     const o = Object.assign({}, rec);
-    TODOS_CAMPOS.forEach(c => { if (c[0] in o) o[c[0]] = tratar(c[0], o[c[0]]); });
+    TODOS_CAMPOS.forEach(c => { if (c[0] in o) o[c[0]] = tratar(c[0], o[c[0]], rec.doc); });
     return o;
   }
 
@@ -220,7 +239,7 @@
     const avisos = [], cod = _t(raw.codigo).replace(/\.0+$/, '');
     const d = cpfDig(_t(raw.doc)), pj = d.length === 14;
     const nomeOriginal = _t(raw.nome);
-    const r = { id: 'd' + cod, codDominio: Number(cod) || null, nome: titulo(nomeOriginal), doc: d };
+    const r = { id: 'd' + cod, codDominio: Number(cod) || null, nome: tratarNome(nomeOriginal, d), doc: d };
     const put = (k, v) => { v = tratar(k, v); if (v !== '' && v != null) r[k] = v; };
     put('endereco', _t(raw.endereco)); put('numero', _t(raw.numero).replace(/\.0+$/, '')); put('complemento', _t(raw.complemento)); put('bairro', _t(raw.bairro));
     const cidDom = _t(raw.cidade);
@@ -339,7 +358,7 @@
       return { conflito: mesmoNome.length > 1 && !d ? 'há mais de um sócio chamado "' + x.nome + '" no Cadastro de Sócios e aqui não há CPF para saber qual é'
         : 'já existe "' + x.nome + '" no Cadastro de Sócios' + (cpfDig(x.doc) ? ' com outro CPF (' + fmtDoc(x.doc) + ')' : '') };
     }
-    const rec = novoRegistro({ nome: titulo(dados.nome), doc: d, nascimento: nasc, origem: dados.origem || 'tela' });
+    const rec = novoRegistro({ nome: tratarNome(dados.nome, d), doc: d, nascimento: nasc, origem: dados.origem || 'tela' });
     if (tipoDoc(rec.doc) === 'J') delete rec.pais;
     salvarReg(rec);
     return { rec, criado: true };
@@ -365,6 +384,20 @@
     if (!r.cep) f.push('CEP'); if (!r.endereco) f.push('Endereço'); if (!r.numero) f.push('Número'); if (!r.cidade) f.push('Cidade'); if (!r.uf) f.push('UF');
     if (!pj) { if (!r.nascimento) f.push('Nascimento'); if (!r.estadoCivil) f.push('Estado civil'); }
     return f;
+  }
+
+  // Nomes parecidos (mesmas palavras, ignorando "de/da/do/e" e letras soltas): evita criar de novo quem já está no cadastro com o nome escrito um pouco diferente
+  const _STOP = new Set(['DE', 'DA', 'DO', 'DAS', 'DOS', 'E', 'DEL', 'DELLA', 'VAN', 'VON', 'DER', 'Y']);
+  const _tok = t => norm(t).replace(/[^A-Z0-9 ]/g, ' ').split(' ').filter(x => x.length > 1 && !_STOP.has(x));
+  function nomesParecidos(nome, regs) {
+    const a = _tok(nome); if (a.length < 2) return [];
+    const na = norm(nome);
+    return regs.filter(r => {
+      if (norm(r.nome) === na) return false;
+      const b = _tok(r.nome); if (b.length < 2) return false;
+      const sb = new Set(b); let inter = 0; a.forEach(x => { if (sb.has(x)) inter++; });
+      return inter >= 2 && inter / Math.min(a.length, b.length) >= 0.66;
+    }).slice(0, 3);
   }
 
   // ───────────────────────── vínculos com as empresas ─────────────────────────
@@ -546,7 +579,7 @@
       el.addEventListener('change', e => {
         const k = e.target && e.target.dataset && e.target.dataset.k; if (!k) return; ST.sujo = true;
         if (e.target.tagName === 'SELECT' || e.target.type === 'date') return;
-        const v = tratar(k, e.target.value);
+        const v = tratar(k, e.target.value, k === 'nome' ? cpfDig((el.querySelector('[data-k="doc"]') || {}).value) : undefined);
         e.target.value = (k === 'doc' || k === 'cpfConjuge') ? fmtDoc(v) : (k === 'valorAluguel' && v !== '' ? Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : v);
         if (k === 'doc') { statusDoc(); aplicarPJ(); }
       });
@@ -612,7 +645,8 @@
   }
   function lerFicha() {
     const el = raiz(), rec = Object.assign({}, ST.rec);
-    el.querySelectorAll('[data-k]').forEach(f => { const k = f.dataset.k; rec[k] = tratar(k, f.value); });
+    const doc = cpfDig((el.querySelector('[data-k="doc"]') || {}).value);
+    el.querySelectorAll('[data-k]').forEach(f => { const k = f.dataset.k; rec[k] = tratar(k, f.value, doc); });
     return rec;
   }
   function salvarFicha() {
@@ -751,7 +785,7 @@
         const mesmoNome = regs.filter(x => norm(x.nome) === norm(c.nome));
         if (mesmoNome.length && c.doc) { rel.docDiferente.push({ id: mesmoNome[0].id, nome: mesmoNome[0].nome, cadastro: fmtDoc(mesmoNome[0].doc) || '(vazio)', tela: fmtDoc(c.doc), onde }); return; } // mesmo nome, CPF diferente: só avisa, não duplica
         if (mesmoNome.length) { rel.avisos.push({ nome: c.nome, motivo: 'há mais de um sócio com este nome no cadastro e a tela não tem CPF', onde }); return; }
-        rel.faltando.push({ nome: c.nome, doc: c.doc, nascimento: c.nascimento, fontes: c.fontes.map(f => f.tipo).filter((x, i, a) => a.indexOf(x) === i), onde });
+        rel.faltando.push({ nome: c.nome, doc: c.doc, nascimento: c.nascimento, fontes: c.fontes.map(f => f.tipo).filter((x, i, a) => a.indexOf(x) === i), onde, parecidos: nomesParecidos(c.nome, regs).map(r => ({ id: r.id, nome: r.nome, doc: fmtDoc(r.doc) })) });
         return;
       }
       if (norm(reg.nome) !== norm(c.nome) && c.fontes.some(f => norm(f.nome) !== norm(reg.nome))) rel.nomeDiferente.push({ id: reg.id, cadastro: reg.nome, tela: c.fontes.map(f => f.nome).filter((x, i, a) => norm(x) !== norm(reg.nome) && a.indexOf(x) === i).join(' / '), doc: fmtDoc(reg.doc), onde });
@@ -769,12 +803,14 @@
     rel.semEmpresa = regs.filter(r => !(idx.vinc.get(r.id) || []).length).length;
     return rel;
   }
+  const criavel = f => !!cpfDig(f.doc) || !f.parecidos.length;   // com CPF a identidade está clara; sem CPF e com nome parecido, só o usuário sabe
   function conferir() {
-    const rel = diagnostico();
+    const rel = diagnostico(), criaveis = rel.faltando.filter(criavel);
     const tab = (cols, linhas) => linhas.length ? '<div class="tw" style="overflow-x:auto;max-height:240px;overflow-y:auto;margin:6px 0 12px"><table class="data" style="width:100%"><thead><tr>' + cols.map(c => '<th style="background:var(--ink2);color:#fff">' + c + '</th>').join('') + '</tr></thead><tbody>' + linhas.map(l => '<tr>' + l.map(c => '<td style="font-size:12px">' + H(c) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' : '';
     const sec = (t, n, corpo, cor) => '<div style="margin-top:10px"><b style="color:' + (cor || 'var(--ink)') + '">' + t + ': ' + n + '</b>' + (n ? corpo : '') + '</div>';
     const html = '<div style="font-size:13px;line-height:1.5">Cadastro de Sócios: <b>' + rel.registro + '</b> sócios · nas telas de Empresas, Lucros e DIRPF: <b>' + rel.candidatos + '</b> pessoas/empresas diferentes · sem empresa ligada: ' + rel.semEmpresa + '.'
-      + sec('Estão nas telas e faltam no cadastro', rel.faltando.length, tab(['Nome', 'CPF/CNPJ', 'Onde está'], rel.faltando.map(f => [f.nome, fmtDoc(f.doc) || '—', f.onde])), '#166534')
+      + sec('Estão nas telas e faltam no cadastro', rel.faltando.length, '<div style="font-size:12px;color:var(--slate);margin-top:4px">Quem não tem CPF e tem nome parecido com alguém do cadastro <b>não é criado</b> (para não duplicar): confira se é a mesma pessoa.</div>'
+        + tab(['Nome', 'CPF/CNPJ', 'Onde está', 'Parecido com (já no cadastro)'], rel.faltando.map(f => [f.nome, fmtDoc(f.doc) || '—', f.onde, f.parecidos.map(x => x.nome + (x.doc ? ' (' + x.doc + ')' : '')).join(' · ') + (f.parecidos.length && !cpfDig(f.doc) ? ' — não será criado' : '')])), '#166534')
       + sec('CPF/CNPJ preenchido nas telas e vazio no cadastro', rel.docPreencher.length, tab(['Nome', 'CPF/CNPJ'], rel.docPreencher.map(f => [f.nome, fmtDoc(f.doc)])), '#166534')
       + sec('Nome diferente com o mesmo CPF', rel.nomeDiferente.length, tab(['No cadastro', 'Na tela', 'CPF/CNPJ', 'Onde'], rel.nomeDiferente.map(f => [f.cadastro, f.tela, f.doc, f.onde])), '#B45309')
       + sec('CPF diferente para o mesmo nome', rel.docDiferente.length, tab(['Nome', 'No cadastro', 'Na tela', 'Onde'], rel.docDiferente.map(f => [f.nome, f.cadastro, f.tela, f.onde])), '#B45309')
@@ -782,15 +818,16 @@
       + sec('Percentual diferente entre Cadastro de Empresas e Lucros', rel.pctDiferente.length, tab(['Sócio', 'Empresa', 'Cad. Empresas', 'Lucros'], rel.pctDiferente.map(f => [f.nome, f.empresa, fmtPct(f.cadastroEmpresas), fmtPct(f.lucros)])), '#B45309')
       + sec('Sócios do Lucros / Dividendos sem CPF (nada é alterado lá)', rel.semCpfNasTelas.length, tab(['Nome no Lucros', 'Empresa', 'CPF que o Cadastro de Sócios já tem'], rel.semCpfNasTelas.map(f => [f.nome, f.empresa, f.cadastro || 'não tem'])), '#B45309')
       + '</div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn bo" onclick="closeModal(\'sociosConfModal\')">Fechar</button>'
-      + '<button class="btn bp" id="socConfOk" onclick="Socios._complementar()"' + (rel.faltando.length || rel.docPreencher.length || rel.nascPreencher.length ? '' : ' disabled') + '>Completar o cadastro (' + (rel.faltando.length + rel.docPreencher.length + rel.nascPreencher.length) + ')</button></div>';
+      + '<button class="btn bp" id="socConfOk" onclick="Socios._complementar()"' + (criaveis.length || rel.docPreencher.length || rel.nascPreencher.length ? '' : ' disabled') + '>Completar o cadastro (' + (criaveis.length + rel.docPreencher.length + rel.nascPreencher.length) + ')</button></div>';
     janela('sociosConfModal', 'Conferência com as telas', html, 900);
     return rel;
   }
   // Cria quem falta e completa CPF/nascimento vazios. Nunca altera dado já preenchido, nem as telas de origem.
   async function complementar() {
     const rel = diagnostico(), ts = agoraIso(), q = quem(), pares = [], regs = todos();
-    rel.faltando.forEach(f => {
-      const o = novoRegistro({ nome: titulo(f.nome), doc: cpfDig(f.doc), nascimento: f.nascimento || '', origem: 'telas-' + ts.slice(0, 10) + ' (' + f.fontes.join(', ') + ')' });
+    const criaveis = rel.faltando.filter(criavel);
+    criaveis.forEach(f => {
+      const o = novoRegistro({ nome: tratarNome(f.nome, f.doc), doc: cpfDig(f.doc), nascimento: f.nascimento || '', origem: 'telas-' + ts.slice(0, 10) + ' (' + f.fontes.join(', ') + ')' });
       if (tipoDoc(o.doc) === 'J') delete o.pais;
       pares.push([PREFIXO + o.id, o]);
     });
@@ -799,13 +836,13 @@
     rel.nascPreencher.forEach(d => { const r = regs.find(x => x.id === d.id); if (r) { const o = ja[d.id] || (ja[d.id] = Object.assign({}, r)); o.nascimento = d.nascimento; o.atualizadoEm = ts; o.atualizadoPor = q; } });
     Object.keys(ja).forEach(id => pares.push([PREFIXO + id, ja[id]]));
     const n = pares.length ? await gravarLote(pares) : 0;
-    return { criados: rel.faltando.length, completados: Object.keys(ja).length, gravados: n };
+    return { criados: criaveis.length, completados: Object.keys(ja).length, gravados: n, naoCriados: rel.faltando.length - criaveis.length };
   }
   async function _complementar() {
     const b = document.getElementById('socConfOk'); if (b) { b.disabled = true; b.textContent = 'Gravando…'; }
     try {
       const r = await complementar();
-      aviso('Cadastro completado: ' + r.criados + ' sócios novos e ' + r.completados + ' completados.', 'ok');
+      aviso('Cadastro completado: ' + r.criados + ' sócios novos e ' + r.completados + ' completados.' + (r.naoCriados ? ' ' + r.naoCriados + ' com nome parecido ficaram de fora para você conferir.' : ''), 'ok');
       closeModal('sociosConfModal'); if (ST.view === 'lista') renderLista();
     } catch (e) { console.error(e); aviso('Não deu para completar: ' + (e.message || e), 'err'); if (b) { b.disabled = false; b.textContent = 'Tentar de novo'; } }
   }
@@ -821,5 +858,5 @@
     _busca, _filtro, _arquivo, _confirmarImportacao, _complementar,
     todos, porId, achar, garantir, sugestoes, indice, enderecoTexto, opcoesLista, docFmt: fmtDoc, fmtData, dataIso: _data, titulo, tipoDoc, cpfDig, faltas, montarPlano, parseDominio, registroDeDominio };
   root.Socios = API;
-  if (typeof module !== 'undefined' && module.exports) module.exports = { titulo, parseDominio, registroDeDominio, mesclar, cpfValido, cnpjValido, fmtDoc, fmtCep, fmtFone, fmtData, achar, norm, tratar, normalizar, enderecoTexto, numPct, montarPlano };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { ehPJ, nomePJ, tratarNome, nomesParecidos, cpfDig, titulo, parseDominio, registroDeDominio, mesclar, cpfValido, cnpjValido, fmtDoc, fmtCep, fmtFone, fmtData, achar, norm, tratar, normalizar, enderecoTexto, numPct, montarPlano };
 })(typeof window !== 'undefined' ? window : globalThis);
