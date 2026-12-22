@@ -873,9 +873,16 @@
     return regs.map(r => ({ valor: cont[norm(r.nome)] > 1 && r.doc ? r.nome + ' — ' + fmtDoc(r.doc) : r.nome, rotulo: fmtDoc(r.doc) || 'sem CPF' }));
   }
 
+  // Nome a MOSTRAR numa tela que guarda o nome do jeito da Receita (caixa alta, sem acento): se o cadastro tem a mesma pessoa/empresa (mesmo nome, mudando só caixa, acento ou pontuação), mostra a escrita do cadastro.
+  // É só para exibir: quem chama continua guardando o nome original. Nome que difere de verdade (sobrenome a mais ou a menos, erro de digitação) aparece como está.
+  function nomeParaTela(nome, id) {
+    const r = id ? porId(id) : null;
+    return r && r.nome && nkey(r.nome) === nkey(nome) ? r.nome : nome;
+  }
+
   const API = { abrir, irPara, voltar, novo, abrirFicha, fechar, salvarFicha, excluir, abrirEmpresa, buscarCep, importarDominio, conferir, diagnostico, complementar,
     _busca, _filtro, _arquivo, _confirmarImportacao, _complementar,
-    todos, porId, achar, garantir, sugestoes, indice, enderecoTexto, opcoesLista, docFmt: fmtDoc, fmtData, dataIso: _data, titulo, tipoDoc, cpfDig, faltas, montarPlano, parseDominio, registroDeDominio };
+    todos, porId, achar, garantir, nomeParaTela, nkey, sugestoes, indice, enderecoTexto, opcoesLista, docFmt: fmtDoc, fmtData, dataIso: _data, titulo, tipoDoc, cpfDig, faltas, montarPlano, parseDominio, registroDeDominio };
   root.Socios = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = { nkey, nomeInvalido, digDif, ehPJ, nomePJ, tratarNome, nomesParecidos, cpfDig, titulo, parseDominio, registroDeDominio, mesclar, cpfValido, cnpjValido, fmtDoc, fmtCep, fmtFone, fmtData, achar, norm, tratar, normalizar, enderecoTexto, numPct, montarPlano };
 })(typeof window !== 'undefined' ? window : globalThis);
