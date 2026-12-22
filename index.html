@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-22-109">
+<meta name="app-build" content="2026-12-22-110">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -53500,6 +53500,45 @@ function _lancctbParseValorFlex(s){
   return neg?-v:v;
 }
 
+// ── Itaú Empresas — "Lançamentos" em EXCEL (achado 22/12/2026: EDG #149, out e nov/2026 — "Nenhuma linha válida encontrada", o leitor genérico não achava Saída/Entrada) ──
+// Mesmo modelo do PDF "Lançamentos do período": cabeçalho solto (Nome, Agência, Conta, Período) e a tabela Data | Lançamento | Razão Social | CPF/CNPJ | Valor (R$) | Saldo (R$);
+// valor COM SINAL (negativo = saída); "SALDO ANTERIOR" e "SALDO TOTAL DISPONÍVEL DIA" são marcadores de saldo, não lançamento. Histórico = Lançamento + " — " + Razão Social,
+// igual ao do PDF (o mesmo lançamento fica com o mesmo texto nas duas origens). Aplicação/resgate Aut Mais não mudam o saldo TOTAL impresso: devolvidos em somaTransfAplicAut para a conferência.
+function _lancctbParsearExtratoItauLancamentosXlsx(wb){
+  const ws=wb.Sheets[wb.SheetNames[0]]; if(!ws) return null;
+  // o Excel do Itaú declara a dimensão errada ("A1:F13" num arquivo de 135 linhas) e o SheetJS leria só as 13 primeiras: refaz o intervalo pelas células que existem de verdade
+  try{ let r1=1e9,c1=1e9,r2=-1,c2=-1; for(const k of Object.keys(ws)){ if(k[0]==='!') continue; const a=XLSX.utils.decode_cell(k); if(a.r<r1)r1=a.r; if(a.c<c1)c1=a.c; if(a.r>r2)r2=a.r; if(a.c>c2)c2=a.c; } if(r2>=0) ws['!ref']=XLSX.utils.encode_range({s:{r:r1,c:c1},e:{r:r2,c:c2}}); }catch(e){ console.warn('Itaú Excel: não refiz a dimensão',e); }
+  const aoa=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''});
+  if(!aoa.length) return null;
+  const n=x=>String(x==null?'':x).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+  const hIdx=aoa.findIndex(r=>/^data$/.test(n(r[0]))&&/^lancamentos?$/.test(n(r[1]))&&/^razao social$/.test(n(r[2]))&&/^(cpf\/cnpj|cnpj\/cpf)$/.test(n(r[3]))&&/^valor \(r\$\)$/.test(n(r[4]))&&/^saldo \(r\$\)$/.test(n(r[5])));
+  if(hIdx<0) return null;
+  const pad=x=>String(x).padStart(2,'0');
+  const diaIso=v=>{
+    if(v instanceof Date&&!isNaN(v)) return v.getFullYear()+'-'+pad(v.getMonth()+1)+'-'+pad(v.getDate());
+    if(typeof v==='number'&&v>20000&&v<80000){ const t=new Date(Math.round((v-25569)*86400000)); return t.getUTCFullYear()+'-'+pad(t.getUTCMonth()+1)+'-'+pad(t.getUTCDate()); }
+    return _lancctbDataIsoFlex(v);
+  };
+  const num=v=>{ if(typeof v==='number') return v; const x=_lancctbParseValorFlex(v); return isNaN(x)?0:x; };
+  const cents=v=>Math.round(v*100);
+  const lancamentos=[], saldosDoDia=[]; let saldoAnteriorDoc=null;
+  for(let i=hIdx+1;i<aoa.length;i++){
+    const r=aoa[i];
+    const data=diaIso(r[0]); if(!data) continue;
+    const lanc=String(r[1]==null?'':r[1]).replace(/\s+/g,' ').trim();
+    if(/^saldo anterior$/.test(n(lanc))){ if(r[5]!==''&&r[5]!=null) saldoAnteriorDoc=Math.round(num(r[5])*100)/100; continue; }
+    if(/^saldo total disponivel dia$/.test(n(lanc))){ if(r[5]!==''&&r[5]!=null) saldosDoDia.push({data,saldo:Math.round(num(r[5])*100)/100}); continue; }
+    if(r[4]===''||r[4]==null) continue;                    // linha sem valor de movimentação
+    const v=num(r[4]); if(!v) continue;
+    const raz=String(r[2]==null?'':r[2]).replace(/\s+/g,' ').trim(), cnpj=String(r[3]==null?'':r[3]).trim();
+    lancamentos.push({data, historico:(lanc+(raz?' — '+raz:'')).trim()||'(sem histórico)', valor_entrada:v>0?cents(v)/100:0, valor_saida:v<0?cents(-v)/100:0, documento:cnpj||null});
+  }
+  if(!lancamentos.length) return null;
+  const ehAut=h=>window.ItauExtratoParsers&&ItauExtratoParsers.ehTransfAplicAut?ItauExtratoParsers.ehTransfAplicAut(h):/^(APL|RES)\s+APLIC\s+AUT\s+MAIS\b/i.test(String(h||'').trim());
+  const somaTransfAplicAut={entrada:0,saida:0}; lancamentos.forEach(l=>{ if(ehAut(l.historico)){ somaTransfAplicAut.entrada+=l.valor_entrada||0; somaTransfAplicAut.saida+=l.valor_saida||0; } });
+  saldosDoDia.sort((a,b)=>a.data<b.data?-1:1);
+  return { lancamentos, saldoAnteriorDoc, saldoFinalDoc:saldosDoDia.length?saldosDoDia[saldosDoDia.length-1].saldo:null, somaTransfAplicAut, layout:'Itaú Empresas (lançamentos do período, Excel)' };
+}
 // ── C/C em Excel montada pelo escritório ("Fluxo de Caixa em Excel/Extrato Banco … C-C …xlsx") — pedido do usuário 11/10/2026 (Nexus, Santander C/C 13003041) ──
 // Colunas A–N (Data do lancamento | Descrição/Histórico | Vlr. à crédito | Vlr. à débito | Cnpj/CPF | Juros | Multa | Desconto | VLR TOTAL | DOCUMENTO | …).
 // Regras combinadas: traz as colunas A a D (data, histórico, crédito, débito) + a CONTA CONTÁBIL (coluna M) entre parênteses no fim do histórico; a coluna SALDO é ignorada; data fora do mês da planilha
@@ -55443,7 +55482,7 @@ async function processarLancctbUploadExtrato(forcarIA){
       const wb=XLSX.read(buf,{type:'array',cellDates:true});
       // Formatos de C/C de marketplace/fintech (Mercado Pago, ShopeePay) —
       // leitura direta, sem IA, antes do mapeador genérico de colunas.
-      const recExcel=_lancctbParsearExtratoContaAzulXlsx(wb)||_lancctbParsearExtratoMercadoPagoXlsx(wb)||_lancctbParsearExtratoShopeePayXlsx(wb)||_lancctbParsearExtratoBBContaCorrenteXlsx(wb)||_lancctbParsearExtratoHotmartXlsx(wb)||_lancctbParsearExtratoJjrCcXlsx(wb)||_lancctbParsearExtratoCaixaTipoCdXlsx(wb)||_lancctbParsearExtratoCaixinhaXlsx(wb);
+      const recExcel=_lancctbParsearExtratoContaAzulXlsx(wb)||_lancctbParsearExtratoMercadoPagoXlsx(wb)||_lancctbParsearExtratoShopeePayXlsx(wb)||_lancctbParsearExtratoBBContaCorrenteXlsx(wb)||_lancctbParsearExtratoHotmartXlsx(wb)||_lancctbParsearExtratoJjrCcXlsx(wb)||_lancctbParsearExtratoCaixaTipoCdXlsx(wb)||_lancctbParsearExtratoCaixinhaXlsx(wb)||_lancctbParsearExtratoItauLancamentosXlsx(wb);
       if(recExcel){
         // 'excel' — precisa ser um dos valores aceitos por
         // lancamentos_extrato_origem_importacao_check (achado real
@@ -55455,7 +55494,8 @@ async function processarLancctbUploadExtrato(forcarIA){
         let confere='';
         if(recExcel.saldoAnteriorDoc!=null&&recExcel.saldoFinalDoc!=null){
           const somaE=lancamentos.reduce((s,l)=>s+(l.valor_entrada||0),0), somaS=lancamentos.reduce((s,l)=>s+(l.valor_saida||0),0);
-          const calc=Math.round((recExcel.saldoAnteriorDoc+somaE-somaS)*100)/100;
+          const _trX=recExcel.somaTransfAplicAut||{entrada:0,saida:0}; // Itaú Excel: aplicação/resgate Aut Mais não mudam o saldo TOTAL impresso (igual ao PDF)
+          const calc=Math.round((recExcel.saldoAnteriorDoc+(somaE-_trX.entrada)-(somaS-_trX.saida))*100)/100;
           confere=Math.abs(calc-recExcel.saldoFinalDoc)<0.05?' ✓ saldo final bate.':` ⚠ saldo calculado R$ ${_fmt(calc)} ≠ extrato R$ ${_fmt(recExcel.saldoFinalDoc)} — confira.`;
         } else if(recExcel.saldoFinalDoc!=null){
           const somaE=lancamentos.reduce((s,l)=>s+(l.valor_entrada||0),0), somaS=lancamentos.reduce((s,l)=>s+(l.valor_saida||0),0);
