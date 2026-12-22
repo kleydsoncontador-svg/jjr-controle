@@ -95,6 +95,11 @@
   // ───────── comprovantes: lê cada PDF/planilha e salva pelo mesmo caminho do botão "Salvar" ─────────
   async function comprovantes(tipo, eid, mes, rel, itens) {
     const t = TIPOS[tipo], ehRec = tipo === 'comp_rec', tp = ehRec ? 'recebimento' : 'pagamento';
+    // a empresa não pede este documento neste mês (nem na Visão geral, ou está N/A / S/M): não é falha, só não há o que importar — fica "pulada" (22/12/2026)
+    if (!itens || !itens.length) {
+      rel.linha('<b>' + t.nome + '</b> — a empresa não pede este documento em ' + mmaa(mes) + ' na Visão geral (nada a importar)');
+      return { ok: true, pulada: true, msg: 'Sem ' + t.nome.toLowerCase() + ' pedido na Visão geral em ' + mmaa(mes) + ' (nada a importar)', tipo: '' };
+    }
     const { meus, outros, semArquivo } = await arquivosDaEmpresa(tipo, mes, eid, itens);
     rel.linha('<b>' + t.nome + '</b> — ' + (meus.length ? meus.length + ' arquivo(s) para ler' : 'nenhum arquivo para ler em ' + mmaa(mes)));
     semArquivo.forEach(x => rel.linha('⚠ ' + E(x)));
@@ -351,7 +356,7 @@
         let r;
         try { r = await comprovantes(t, String(eid), mes, rel, pedidos[t]); }
         catch (e) { console.error(e); rel.linha('✗ <b>' + TIPOS[t].nome + ':</b> ' + E(e.message || e)); r = { ok: false, msg: String(e.message || e), tipo: 'nao_achou' }; }
-        if (window.AutomacaoTotal) await AutomacaoTotal.anotar(t, { [mes]: { [eid]: { st: r.ok ? 'ok' : 'falha', msg: r.msg, tipo: r.tipo || '' } } });
+        if (window.AutomacaoTotal) await AutomacaoTotal.anotar(t, { [mes]: { [eid]: { st: r.pulada ? 'pulada' : r.ok ? 'ok' : 'falha', msg: r.msg, tipo: r.tipo || '' } } });
       }
       rel.linha('<b>Terminou.</b>');
     }
