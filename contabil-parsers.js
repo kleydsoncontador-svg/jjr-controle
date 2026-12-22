@@ -20,6 +20,9 @@
   function r(it){ return it.x+it.w; }
   function T(it){ return String(it.str).trim(); }
   var RE_SALDO=/^(?:\d{1,3}(?:\.\d{3})*|\d+),\d\d[DC]?$/, RE_VAL=/^(?:\d{1,3}(?:\.\d{3})*|\d+),\d\d$/;
+  // Só no RESUMO do balancete o Domínio pode imprimir débito/crédito NEGATIVO ("-2.208,93": estorno maior que o lançado no mês — Balancete 11/2026 da SQ2, 22/12/2026)
+  var RE_SALDO_RES=/^-?(?:\d{1,3}(?:\.\d{3})*|\d+),\d\d[DC]?$/;
+  function centavosAss(str){ var s=String(str||'').trim(), neg=/^-/.test(s), c=centavos(neg?s.slice(1):s); return c===null?null:(neg?-c:c); }
   var RE_CNPJ=/\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}/, RE_PER=/(\d{2}\/\d{2}\/\d{4})\s*-\s*(\d{2}\/\d{2}\/\d{4})/;
   function soDigitos(s){ return String(s||'').replace(/\D/g,''); }
   function isoDeBR(d){ return d? d.slice(6)+'-'+d.slice(3,5)+'-'+d.slice(0,2):''; }
@@ -87,13 +90,13 @@
         if(/^RESUMO DO BALANCETE/.test(txt)){ noResumo=true; return; }
         if(noResumo){
           // linhas do RESUMO: rótulo à esquerda + 4 valores por FAIXA de coordenada (não pela ordem do texto)
-          var rot=its.filter(function(i){ return i.x<BAL.rotuloXmax && !RE_SALDO.test(T(i)); }).map(T).join(' ').trim();
-          var vals=its.filter(function(i){ return RE_SALDO.test(T(i)); });
+          var rot=its.filter(function(i){ return i.x<BAL.rotuloXmax && !RE_SALDO_RES.test(T(i)); }).map(T).join(' ').trim();
+          var vals=its.filter(function(i){ return RE_SALDO_RES.test(T(i)); });
           if(!rot||!vals.length) return;
           var A=vals.filter(function(i){ return naFaixa(i,BAL.rAnt); })[0], D=vals.filter(function(i){ return naFaixa(i,BAL.rDeb); })[0],
               C=vals.filter(function(i){ return naFaixa(i,BAL.rCred); })[0], U=vals.filter(function(i){ return naFaixa(i,BAL.rAtu); })[0];
           if(!A||!D||!C||!U){ aviso('RESUMO_LINHA_INCOMPLETA',pg.num,'Resumo "'+rot+'": não achei as 4 colunas por coordenada.'); return; }
-          res.resumo.push({chave:chaveResumo(rot), rotulo:rot, ant:parseSaldo(T(A)), deb:centavos(T(D)), cred:centavos(T(C)), atu:parseSaldo(T(U))});
+          res.resumo.push({chave:chaveResumo(rot), rotulo:rot, ant:parseSaldo(T(A)), deb:centavosAss(T(D)), cred:centavosAss(T(C)), atu:parseSaldo(T(U))});
           return;
         }
         // linhas de conta: código (borda direita ≈25), classificação (x≈30), descrição, 4 valores
