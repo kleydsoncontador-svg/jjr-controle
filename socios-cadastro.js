@@ -361,7 +361,7 @@
         : 'já existe "' + x.nome + '" no Cadastro de Sócios' + (cpfDig(x.doc) ? ' com outro CPF (' + fmtDoc(x.doc) + ')' : '') };
     }
     const rec = novoRegistro({ nome: tratarNome(dados.nome, d), doc: d, nascimento: nasc, origem: dados.origem || 'tela' });
-    if (tipoDoc(rec.doc) === 'J') delete rec.pais;
+    delete rec.pais;   // veio só de uma tela (nome/CPF): o país do endereço não é conhecido
     salvarReg(rec);
     return { rec, criado: true };
   }
@@ -847,7 +847,7 @@
     const criaveis = rel.faltando.filter(criavel);
     criaveis.forEach(f => {
       const o = novoRegistro({ nome: tratarNome(f.nome, f.doc), doc: cpfDig(f.doc), nascimento: f.nascimento || '', origem: 'telas-' + ts.slice(0, 10) + ' (' + f.fontes.join(', ') + ')' });
-      if (tipoDoc(o.doc) === 'J') delete o.pais;
+      delete o.pais;   // veio só das telas: o país do endereço não é conhecido (há sócios estrangeiros), não presume "Brasil"
       pares.push([PREFIXO + o.id, o]);
     });
     const ja = {};
