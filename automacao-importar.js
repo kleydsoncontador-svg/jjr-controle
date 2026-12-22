@@ -12,7 +12,8 @@
     fluxo: { nome: 'Fluxo de caixa', ext: /\.(pdf|xlsx?|xlsb|csv)$/i },
     aplic: { nome: 'Aplicações financeiras', ext: /\.(pdf|xlsx?)$/i },
     conv_pdf: { nome: 'Conversor (PDF)', ext: /\.pdf$/i },
-    conv_xls: { nome: 'Conversor (Excel)', ext: /\.xlsx?$/i }
+    conv_xls: { nome: 'Conversor (Excel)', ext: /\.xlsx?$/i },
+    conv_cartao: { nome: 'Conversor (PDF ou Excel)', ext: /\.(pdf|xlsx?)$/i }   // fatura do cartão Itaú: o PDF ou a planilha do portal (22/12/2026, Adelpe #89)
   };
 
   // Origem: a PASTA DE CLIENTES (pedido do dono 10/12/2026), com a mesma busca do "Verificar pastas":
@@ -62,7 +63,9 @@
     // planilha do banco guardada ao lado do PDF de mesmo nome (11/12/2026): vale só o PDF, para não lançar em dobro
     const semExt = k => norm(k.replace(/\.\w+$/, ''));
     const comPdf = new Set([...meus.keys()].filter(k => /\.pdf$/i.test(k)).map(semExt));
-    [meus, outros].forEach(mapa => [...mapa.keys()].forEach(k => { if (/\.(xls|html)$/i.test(k) && comPdf.has(semExt(k))) mapa.delete(k); }));
+    // fatura de cartão: o Excel (.xlsx) guardado ao lado do PDF de mesmo nome é a MESMA fatura — vale o PDF, para não lançar em dobro (22/12/2026)
+    const planilhaIgual = tipo === 'conv_cartao' ? /\.(xlsx?|html)$/i : /\.(xls|html)$/i;
+    [meus, outros].forEach(mapa => [...mapa.keys()].forEach(k => { if (planilhaIgual.test(k) && comPdf.has(semExt(k))) mapa.delete(k); }));
     return { meus: [...meus.values()].sort(ordem), outros: [...outros.values()].sort(ordem), semArquivo };
   }
   async function contasDaEmpresa(eid) {

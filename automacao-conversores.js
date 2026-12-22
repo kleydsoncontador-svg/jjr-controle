@@ -10,7 +10,8 @@
     falta: r => r.validacoes.semClassificacao ? r.validacoes.semClassificacao + ' linha(s) sem conta na fatura do cartão ' + nome : ''
   });
   const LISTA = [
-    cartao('Itau', 'itau', 'Itaú', a => getConvItauConfig(a), () => _convItauResultados, () => _convItauPendentes, a => processarConvItau(a), a => baixarConvItauTxt(a)),
+    // fatura Itaú: aceita o PDF OU a planilha do portal do Itaú (22/12/2026, Adelpe #89); os outros bancos seguem só PDF
+    Object.assign(cartao('Itau', 'itau', 'Itaú', a => getConvItauConfig(a), () => _convItauResultados, () => _convItauPendentes, a => processarConvItau(a), a => baixarConvItauTxt(a)), { tipo: 'conv_cartao' }),
     cartao('Sicoob', 'sicoob', 'Sicoob', a => getConvSicoobConfig(a), () => _convSicoobResultados, () => _convSicoobPendentes, a => processarConvSicoob(a), a => baixarConvSicoobTxt(a)),
     cartao('Banrisul', 'banrisul', 'Banrisul', a => getConvBanrisulConfig(a), () => _convBanrisulResultados, () => _convBanrisulPendentes, a => processarConvBanrisul(a), a => baixarConvBanrisulTxt(a)),
     cartao('Nubank', 'nubank', 'Nubank', a => getConvNubankConfig(a), () => _convNubankResultados, () => _convNubankPendentes, a => processarConvNubank(a), a => baixarConvNubankTxt(a)),

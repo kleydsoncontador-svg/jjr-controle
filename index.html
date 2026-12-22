@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-22-119">
+<meta name="app-build" content="2026-12-22-120">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -1086,8 +1086,9 @@ html.dark-mode span.af-sem-txt-badge, :root[data-theme="dark"] span.af-sem-txt-b
 <script src="contab-anterior.js?v=1"></script>
 <script src="timesheet.js?v=27"></script>
 <script src="automacao-total.js?v=90"></script>
-<script src="automacao-importar.js?v=17"></script>
-<script src="automacao-conversores.js?v=1"></script>
+<script src="cartao-itau-xlsx.js?v=1"></script>
+<script src="automacao-importar.js?v=18"></script>
+<script src="automacao-conversores.js?v=2"></script>
 <script src="pa-documentos.js?v=5"></script>
 <script src="avaliacao-equipe.js?v=5"></script>
 <script src="aval-banco.js?v=2"></script>
@@ -17949,7 +17950,7 @@ function renderConvItauProcessForm(eid,cfg){
       <button class="btn bo bsm" onclick="editarConvItauConfig('${eid}')" style="font-size:11px">&#9998; Editar conta crédito</button>
     </div>
     ${_convItauRegrasAbertas[eid]?renderConvItauRegrasPanel(eid,regras):''}
-    <div class="fg"><label class="fl">Fatura do Cartão Itaú (PDF)</label><input type="file" id="convItauArquivo_${eid}" accept=".pdf" class="fi"></div>
+    <div class="fg"><label class="fl">Fatura do Cartão Itaú (PDF ou Excel)</label><input type="file" id="convItauArquivo_${eid}" accept=".pdf,.xlsx,.xls" class="fi"></div>
     <div style="margin-top:8px"><label style="font-size:11px;color:var(--slate);display:block">Mês de fechamento contábil</label><input type="month" id="convItauFechamento_${eid}" class="fi" style="font-size:12px;width:160px"></div>
     <button class="btn bp bsm" id="convItauBtnProcessar_${eid}" onclick="processarConvItau('${eid}')" style="margin-top:10px">&#9881; Processar Arquivo</button>
     <div id="convItauStatus_${eid}" style="margin-top:8px;font-size:12px"></div>
@@ -18308,6 +18309,39 @@ function _convItauClassificar(descricao,regras,valor){
   });
   return melhor;
 }
+// ── Fatura Itaú em EXCEL (pedido do usuário 22/12/2026 — Adelpe #89, 11/2026): a planilha que o portal do Itaú Empresas exporta tem o mesmo desenho do PDF
+// (blocos por portador: nacionais, internacionais, produtos/encargos). Quem lê é o módulo CartaoItauXlsx (cartao-itau-xlsx.js), que devolve as MESMAS
+// transações do leitor de PDF — o resto (1ª parcela, NF, regras, TXT) é comum — e CONFERE a soma de cada bloco com os totais impressos da fatura.
+// PDF × Excel pelo conteúdo do arquivo (%PDF / zip do xlsx / OLE do xls); só se não der para saber vale a extensão.
+async function _convItauArquivoEhPlanilha(file){
+  try{
+    const b=new Uint8Array(await file.slice(0,8).arrayBuffer());
+    if(b[0]===0x25&&b[1]===0x50&&b[2]===0x44&&b[3]===0x46) return false;                                   // %PDF
+    if((b[0]===0x50&&b[1]===0x4B)||(b[0]===0xD0&&b[1]===0xCF&&b[2]===0x11&&b[3]===0xE0)) return true;      // zip (xlsx) / OLE (xls)
+  }catch(e){ console.warn('Fatura Itaú: não li o início do arquivo',e); }
+  return /\.(xlsx|xlsm|xls)$/i.test(file.name||'');
+}
+async function _convItauLerXlsx(file){
+  if(typeof XLSX==='undefined') return {ok:false,erro:'O leitor de planilhas não carregou. Atualize a página (F5) e tente de novo.'};
+  if(!window.CartaoItauXlsx) return {ok:false,erro:'O leitor da fatura em Excel não carregou. Atualize a página (F5) e tente de novo.'};
+  const wb=XLSX.read(await file.arrayBuffer(),{type:'array'});
+  let primeiro=null;
+  for(const nome of wb.SheetNames){
+    const ws=wb.Sheets[nome]; if(!ws) continue;
+    // o Excel do Itaú declara dimensão errada em alguns arquivos: refaz o intervalo pelas células que existem de verdade
+    try{ let r1=1e9,c1=1e9,r2=-1,c2=-1; for(const k of Object.keys(ws)){ if(k[0]==='!') continue; const a=XLSX.utils.decode_cell(k); if(a.r<r1)r1=a.r; if(a.c<c1)c1=a.c; if(a.r>r2)r2=a.r; if(a.c>c2)c2=a.c; } if(r2>=0) ws['!ref']=XLSX.utils.encode_range({s:{r:r1,c:c1},e:{r:r2,c:c2}}); }catch(e){ console.warn('Fatura Itaú Excel: não refiz a dimensão',e); }
+    const r=CartaoItauXlsx.parse(XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''}));
+    if(r.reconhecida) return r;
+    if(!primeiro) primeiro=r;
+  }
+  return primeiro||{ok:false,erro:'A planilha está vazia.'};
+}
+// fatura de outra empresa subida na empresa errada: compara a raiz (8 primeiros dígitos) do CNPJ da planilha com o da empresa; se um dos dois não existe, não barra
+function _convItauCnpjDiferente(eid,cnpjArquivo){
+  const a=String(cnpjArquivo||'').replace(/\D/g,''), cad=_cnpjPorEid(eid), b=String(cad||'').replace(/\D/g,'');
+  if(a.length<14||b.length<14||a.slice(0,8)===b.slice(0,8)) return '';
+  return 'Esta fatura é do CNPJ '+cnpjArquivo+', mas a empresa escolhida tem o CNPJ '+cad+'. Confira se o arquivo é da empresa certa.';
+}
 async function processarConvItau(eid){
   const btn=document.getElementById('convItauBtnProcessar_'+eid);
   _convItauSetStatus(eid,'','');
@@ -18315,25 +18349,41 @@ async function processarConvItau(eid){
   if(!cfg){_convItauSetStatus(eid,'Configure a conta crédito do cartão primeiro.','err');toast('Configure a conta crédito primeiro.','err');return;}
   const fileInput=document.getElementById('convItauArquivo_'+eid);
   const file=fileInput&&fileInput.files[0];
-  if(!file){_convItauSetStatus(eid,'Selecione o PDF da fatura antes de processar.','err');toast('Selecione o arquivo da fatura.','err');return;}
+  if(!file){_convItauSetStatus(eid,'Selecione a fatura (PDF ou Excel) antes de processar.','err');toast('Selecione o arquivo da fatura.','err');return;}
   const mesFechamento=document.getElementById('convItauFechamento_'+eid)?.value;
   if(!mesFechamento){_convItauSetStatus(eid,'Informe o mês de fechamento contábil antes de processar.','err');toast('Informe o mês de fechamento.','err');return;}
 
   if(btn){btn.disabled=true;btn.textContent='Processando…';}
-  _convItauSetStatus(eid,'Lendo PDF…','');
+  const ehPlanilha=await _convItauArquivoEhPlanilha(file);
+  _convItauSetStatus(eid,ehPlanilha?'Lendo planilha…':'Lendo PDF…','');
   toast('Processando fatura…','');
   try{
-    const paginas=await _convItauExtrairPaginas(file);
-    const modelo=_convItauDetectarModelo(paginas);
-    if(!modelo){
+    const transacoes=[];
+    let paginas=null,modelo=0;
+    if(ehPlanilha){
+      const lido=await _convItauLerXlsx(file);
+      if(!lido.ok){
+        _convItauSetStatus(eid,lido.erro||'Não consegui ler a planilha.','err');
+        toast('Fatura em Excel não lida: '+(lido.reconhecida?'a soma não bate com a fatura.':'modelo não reconhecido.'),'err');
+        _convItauResetBotao(eid);
+        return;
+      }
+      const outroCnpj=_convItauCnpjDiferente(eid,lido.cnpj);
+      if(outroCnpj){ _convItauSetStatus(eid,outroCnpj,'err'); toast('Fatura de outra empresa.','err'); _convItauResetBotao(eid); return; }
+      (lido.avisos||[]).forEach(a=>console.warn('Fatura Itaú (Excel):',a));
+      transacoes.push(...lido.transacoes);
+    }else{
+      paginas=await _convItauExtrairPaginas(file);
+      modelo=_convItauDetectarModelo(paginas);
+    }
+    if(!ehPlanilha&&!modelo){
       _convItauSetStatus(eid,'Não foi possível identificar o modelo desta fatura (layout não reconhecido).','err');
       toast('Modelo de fatura não reconhecido.','err');
       _convItauResetBotao(eid);
       return;
     }
-    const transacoes=[];
     let parar=false;
-    for(const pagina of paginas){
+    for(const pagina of (paginas||[])){
       if(parar)break;
       const linhas=modelo===1
         ?[..._convItauAgruparLinhas(pagina.itens.filter(i=>i.x<pagina.width*0.58)),..._convItauAgruparLinhas(pagina.itens.filter(i=>i.x>=pagina.width*0.58))]
@@ -18346,12 +18396,12 @@ async function processarConvItau(eid){
     }
 
     // 03/12/2026: o IOF das compras internacionais vem só como total ("Repasse de IOF em R$"), sem data própria — entra na data de emissão.
-    const textoTodo=paginas.flatMap(p=>_convItauAgruparLinhas(p.itens).map(l=>l.texto));
+    const textoTodo=(paginas||[]).flatMap(p=>_convItauAgruparLinhas(p.itens).map(l=>l.texto)); // (planilha: o repasse de IOF já vem tratado pelo leitor do Excel)
     const mIof=textoTodo.map(x=>x.match(/Repasse de IOF em R\$\s*([\d.]*\d,\d{2})/i)).find(Boolean), mEmi=textoTodo.map(x=>x.match(/(?:Emiss[ãa]o|Vencimento):\s*(\d{2}\/\d{2})\/\d{4}/i)).find(Boolean);
     if(transacoes.length&&mIof&&mEmi) transacoes.push({dataStr:mEmi[1],descricao:'IOF COMPRAS INTERNACIONAIS',valor:parseFloat(mIof[1].replace(/\./g,'').replace(',','.')),parcelaAtual:null,parcelaTotal:null});
 
     if(!transacoes.length){
-      _convItauSetStatus(eid,'Nenhum lançamento encontrado no PDF. Verifique se o arquivo é uma fatura válida.','err');
+      _convItauSetStatus(eid,'Nenhum lançamento encontrado '+(ehPlanilha?'na planilha':'no PDF')+'. Verifique se o arquivo é uma fatura válida.','err');
       toast('Nenhum lançamento encontrado.','err');
       _convItauResetBotao(eid);
       return;
@@ -18399,8 +18449,8 @@ async function processarConvItau(eid){
     _convItauResetBotao(eid);
   }catch(e){
     console.error(e);
-    _convItauSetStatus(eid,'Erro ao processar o PDF: '+e.message,'err');
-    toast('Erro ao processar o PDF: '+e.message,'err');
+    _convItauSetStatus(eid,'Erro ao processar '+(ehPlanilha?'a planilha':'o PDF')+': '+e.message,'err');
+    toast('Erro ao processar '+(ehPlanilha?'a planilha':'o PDF')+': '+e.message,'err');
     _convItauResetBotao(eid);
   }
 }
@@ -18585,7 +18635,8 @@ function _convItauGerarResultado(eid,transacoes,mesFechamento,regras){
     const debito=negativo?cfg.contaCredito:contaFornecedor;
     const credito=negativo?contaFornecedor:cfg.contaCredito;
     const nfT=t._nfSel||null;
-    const historicoBase=r&&r.historicoPersonalizado?r.historicoPersonalizado:(nfT?_convNfHistorico(nfT):t.descricao);
+    // compra internacional vinda do EXCEL: o PDF traz "USD37,50 US$37,50 R$5,28" dentro da descrição; no Excel isso fica à parte (a chave da regra sai limpa) e volta só no histórico — o mesmo texto do PDF
+    const historicoBase=r&&r.historicoPersonalizado?r.historicoPersonalizado:(nfT?_convNfHistorico(nfT):(t.descricao+(t.infoMoeda?' '+t.infoMoeda:'')));
     const historico=historicoBase+(t.parcelaAtual?(' '+String(t.parcelaAtual).padStart(2,'0')+'/'+String(t.parcelaTotal).padStart(2,'0')):'');
     return _cartaoExpandirNf(eid,t,valorFinal,{dataEditada:dataBr,descricao:t.descricao,valor:valorFinal,debito,credito,historico,semClassificacao:!contaFornecedor,nf:nfT?('NF '+nfT.numero):'',nfId:nfT?nfT.id:null},cfg);
   });
