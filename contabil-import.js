@@ -391,6 +391,31 @@
   function optHtml(v,t,sel){ return '<option value="'+esc2(v)+'"'+(sel?' selected':'')+'>'+esc2(t)+'</option>'; }
   function vzCall(eid,tipo,patch){ return "CtbImport.vz('"+esc2(eid)+"','"+tipo+"',"+patch+")"; }
 
+  // Arquivos de um tipo (Balancete / DRE / Livro Razão) dentro da pasta "Demonstrativos Contábeis". Dois jeitos de guardar, os dois valem (22/12/2026):
+  //   antigo: {tipo}\{ano}\{Rótulo}_{eid}_{DDMMAAAA} a {DDMMAAAA}.pdf
+  //   novo (robô do Domínio): {tipo}\{ano}\{mês}\{eid} - {Rótulo}_{AAAA}-{MM}.pdf   (a subpasta do mês traz também um "_criar_pasta.txt", que é ignorado)
+  // Percorre até 3 níveis de subpasta (ano › mês › …) e devolve só os arquivos da extensão pedida; temporários (~$, .) ficam de fora.
+  async function listarArquivosTipo(dirTipo,extRe){
+    var out=[];
+    async function varre(dir,nivel){
+      for await (var ent of dir.entries()){
+        var nome=ent[0], h=ent[1];
+        if(h.kind==='directory'){ if(nivel<3&&!/^[.~$]/.test(nome)) await varre(h,nivel+1); }
+        else if(extRe.test(nome)&&!/^[.~]/.test(nome)) out.push({nome:nome,fh:h});
+      }
+    }
+    await varre(dirTipo,1);
+    return out;
+  }
+  // empresa e período pelo NOME do arquivo (só para achar os da empresa aberta; a importação em si confere pelo CNPJ do PDF)
+  function parseNomeArquivo(nome){
+    var m=/^(\d+)\s*-\s*.+?_(\d{4})-(\d{2})\.(pdf|xlsx?)$/i.exec(nome);                                  // novo: "92 - Balancete_2026-01.pdf"
+    if(m) return {eid:m[1],ano:m[2],mes:m[3],fim:m[2]+m[3]+'99'};
+    m=/_(\d+)_(\d{2})(\d{2})(\d{4})\s*a\s*(\d{2})(\d{2})(\d{4})\.(pdf|xlsx?)$/i.exec(nome);              // antigo: "Balancete_92_01012026 a 31012026.pdf"
+    if(m) return {eid:m[1],ano:m[7],mes:m[6],fim:m[7]+m[6]+m[5]};
+    return null;
+  }
+
   async function daPasta(eid,tipo){
     eid=String(eid);
     try{
@@ -401,16 +426,9 @@
       var dirTipo=null, nomeTipo=null;
       for(var i=0;i<PASTAS[tipo].length&&!dirTipo;i++){ try{ dirTipo=await raiz.getDirectoryHandle(PASTAS[tipo][i]); nomeTipo=PASTAS[tipo][i]; }catch(e){} }
       if(!dirTipo){ toast('Não achei a pasta "'+PASTAS[tipo][0]+'" dentro da pasta liberada.','err'); return; }
-      var achados=[];
-      for await (var ent of dirTipo.entries()){                 // subpasta de cada ano
-        if(ent[1].kind!=='directory') continue;
-        for await (var ar of ent[1].entries()){
-          if(ar[1].kind!=='file') continue;
-          var m=/_(\d+)_(\d{2})(\d{2})(\d{4})\s*a\s*(\d{2})(\d{2})(\d{4})\.pdf$/i.exec(ar[0]);
-          if(m&&m[1]===eid) achados.push({nome:ar[0],fh:ar[1],fim:m[7]+m[6]+m[5]});
-        }
-      }
-      if(!achados.length){ toast('Nenhum PDF desta empresa (código '+eid+') na pasta "'+nomeTipo+'".','warn'); return; }
+      var achados=[], todosPdf=await listarArquivosTipo(dirTipo,/\.pdf$/i);          // pasta do ano e, dentro dela, a pasta de cada mês
+      todosPdf.forEach(function(a){ var p=parseNomeArquivo(a.nome); if(p&&p.eid===eid) achados.push({nome:a.nome,fh:a.fh,fim:p.fim}); });
+      if(!achados.length){ toast('Nenhum PDF desta empresa (código '+eid+') na pasta "'+nomeTipo+'" — procurei nas pastas de ano e de mês ('+todosPdf.length+' PDF(s) no total). O nome esperado é "'+eid+' - '+nomeTipo+'_AAAA-MM.pdf".','warn'); return; }
       achados.sort(function(a,b){ return a.fim<b.fim?-1:1; });
       var r=await _supaClient.from('accounting_imports').select('file_name').eq('empresa_eid',eid).eq('document_type',tipo).in('file_name',achados.map(function(a){ return a.nome; }));
       if(r.error) throw r.error;
@@ -440,23 +458,21 @@
         (r.data||[]).forEach(function(x){ hs[x.file_hash]=1; });
         if(!r.data||r.data.length<1000) break; from+=1000;
       }
-      for await (var ent of dirTipo.entries()){
-        if(ent[1].kind!=='directory') continue;
-        for await (var ar of ent[1].entries()){
-          if(ar[1].kind!=='file'||!String(ar[0]).toLowerCase().endsWith('.pdf')) continue;
-          rel.vistos++;
-          try{
-            var f=await ar[1].getFile();
-            var h=await sha256Hex(await f.arrayBuffer());
-            if(hs[h]){ rel.jaTinha++; continue; }
-            var d=await processarArquivo(f,null,tipo);
-            if(d.erro){ rel.erros.push(ar[0]+': '+d.erro); continue; }
-            if(d.bloqueado){ rel.bloqueados.push(ar[0]+': '+d.bloqueado.mensagem); continue; }
-            if((d.validacoes||[]).length){ rel.bloqueados.push(ar[0]+': validações aritméticas falharam — abra a empresa e importe pelo campo para conferir'); continue; }
-            if(tipo==='TRIAL_BALANCE') await salvarBalancete(d); else await salvarDRE(d);
-            hs[h]=1; rel.novos++;
-          }catch(e){ rel.erros.push(ar[0]+': '+((e&&e.message)||e)); }
-        }
+      var arquivos=await listarArquivosTipo(dirTipo,/\.pdf$/i);                        // layout antigo (ano › arquivo) e novo (ano › mês › arquivo)
+      for(var ia=0;ia<arquivos.length;ia++){
+        var ar=[arquivos[ia].nome,arquivos[ia].fh];
+        rel.vistos++;
+        try{
+          var f=await ar[1].getFile();
+          var h=await sha256Hex(await f.arrayBuffer());
+          if(hs[h]){ rel.jaTinha++; continue; }
+          var d=await processarArquivo(f,null,tipo);
+          if(d.erro){ rel.erros.push(ar[0]+': '+d.erro); continue; }
+          if(d.bloqueado){ rel.bloqueados.push(ar[0]+': '+d.bloqueado.mensagem); continue; }
+          if((d.validacoes||[]).length){ rel.bloqueados.push(ar[0]+': validações aritméticas falharam — abra a empresa e importe pelo campo para conferir'); continue; }
+          if(tipo==='TRIAL_BALANCE') await salvarBalancete(d); else await salvarDRE(d);
+          hs[h]=1; rel.novos++;
+        }catch(e){ rel.erros.push(ar[0]+': '+((e&&e.message)||e)); }
       }
     }
     return rel;
@@ -590,5 +606,5 @@
     [].slice.call(tb.tBodies[0].rows).forEach(function(tr){ var ok=true; for(var k=0;k<fs.length&&ok;k++){ var c=tr.cells[fs[k].ci]; if(!c||String(c.textContent||'').toLowerCase().indexOf(fs[k].v)<0) ok=false; } tr.style.display=ok?'':'none'; });
   }
   function verImportacoes(contId){ var ov=document.createElement('div'); ov.id='ctbImpListaModal'; ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px'; ov.innerHTML='<div style="background:var(--white);color:var(--ink);border-radius:10px;max-width:1100px;width:100%;max-height:85vh;overflow:auto;padding:16px 18px"><div style="text-align:right;margin-bottom:6px"><button class="btn bo bsm" onclick="document.getElementById(\'ctbImpListaModal\').remove()">Fechar</button></div>'+((window._ctbImpLista||{})[contId]||'Nada para mostrar.')+'</div>'; ov.onclick=function(e){ if(e.target===ov) ov.remove(); }; document.getElementById('ctbImpListaModal')&&document.getElementById('ctbImpListaModal').remove(); document.body.appendChild(ov); }
-  root.CtbImport={verImportacoes:verImportacoes,filtrarBal:filtrarBal, verificarPastaGlobal:verificarPastaGlobal, irParaCompetencia:function(eid,ym){ var s=vst['TRIAL_BALANCE|'+eid]=vst['TRIAL_BALANCE|'+eid]||{periodo:'',so:'todas',busca:''}; s.competencia=ym; }, abrir:abrir, fechar:fechar, escolheu:escolheu, salvar:salvar, painel:painel, aba:aba, daPasta:daPasta, vz:vz, conciliarSalvo:conciliarSalvo, _st:function(){ return st; }, _processar:processarArquivo, _montarLinhasRazao:montarLinhasRazao};
+  root.CtbImport={verImportacoes:verImportacoes,filtrarBal:filtrarBal, verificarPastaGlobal:verificarPastaGlobal, irParaCompetencia:function(eid,ym){ var s=vst['TRIAL_BALANCE|'+eid]=vst['TRIAL_BALANCE|'+eid]||{periodo:'',so:'todas',busca:''}; s.competencia=ym; }, abrir:abrir, fechar:fechar, escolheu:escolheu, salvar:salvar, painel:painel, aba:aba, daPasta:daPasta, listarArquivosTipo:listarArquivosTipo, parseNomeArquivo:parseNomeArquivo, vz:vz, conciliarSalvo:conciliarSalvo, _st:function(){ return st; }, _processar:processarArquivo, _montarLinhasRazao:montarLinhasRazao};
 })(typeof window!=='undefined'?window:this);
