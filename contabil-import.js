@@ -409,8 +409,8 @@
   }
   // empresa e período pelo NOME do arquivo (só para achar os da empresa aberta; a importação em si confere pelo CNPJ do PDF)
   function parseNomeArquivo(nome){
-    var m=/^(\d+)\s*-\s*.+?_(\d{4})-(\d{2})\.(pdf|xlsx?)$/i.exec(nome);                                  // novo: "92 - Balancete_2026-01.pdf"
-    if(m) return {eid:m[1],ano:m[2],mes:m[3],fim:m[2]+m[3]+'99'};
+    var m=/^(\d+)\s*-\s*.+?_(\d{4})-(\d{2})(?:\s*a\s*(\d{2}))?\.(pdf|xlsx?)$/i.exec(nome);            // novo: "92 - Balancete_2026-01.pdf" ou acumulado "92 - Livro Razão_2026-01 a 11.pdf"
+    if(m) return {eid:m[1],ano:m[2],mes:m[3],fim:m[2]+(m[4]||m[3])+'99'};
     m=/_(\d+)_(\d{2})(\d{2})(\d{4})\s*a\s*(\d{2})(\d{2})(\d{4})\.(pdf|xlsx?)$/i.exec(nome);              // antigo: "Balancete_92_01012026 a 31012026.pdf"
     if(m) return {eid:m[1],ano:m[7],mes:m[6],fim:m[7]+m[6]+m[5]};
     return null;
