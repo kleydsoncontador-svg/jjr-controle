@@ -185,7 +185,8 @@
       });
     });
     // resultado final: linha "LUCRO DO EXERCÍCIO"/"PREJUÍZO DO EXERCÍCIO" (o alcance é o PERÍODO DO CABEÇALHO)
-    var fin=res.linhas.filter(function(l){ return l.temValor&&/^(LUCRO|PREJU[IÍ]ZO)\s+DO\s+(EXERC[IÍ]CIO|PER[IÍ]ODO)/i.test(l.descricao); }).pop();
+    // (22/12/2026) o modelo completo da DRE do Domínio imprime "LUCRO LÍQUIDO DO EXERCÍCIO" / "PREJUÍZO DO EXERCÍCIO": "LÍQUIDO" é opcional no meio
+    var fin=res.linhas.filter(function(l){ return l.temValor&&/^(LUCRO|PREJU[IÍ]ZO)(?:\s+L[IÍ]QUIDO)?\s+DO\s+(EXERC[IÍ]CIO|PER[IÍ]ODO)/i.test(l.descricao); }).pop();
     if(fin){
       var rotuloPrej=/^PREJU/i.test(fin.descricao), v=fin.valor;
       res.resultado={cents:Math.abs(v), tipo:v===0?'ZERO':(rotuloPrej?'PREJUIZO':'LUCRO'), assinado:rotuloPrej?-Math.abs(v):Math.abs(v), impresso:fin.valorTexto, rotulo:fin.descricao,
