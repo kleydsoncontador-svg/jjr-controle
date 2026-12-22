@@ -628,8 +628,8 @@ html body .ledger-table thead tr.cdf-row th{background:#161616!important;padding
       <div class="uz" id="uzSubRazao" onclick="document.getElementById('fileSubRazao').click()" style="padding:32px 20px">
         <div style="font-size:36px">🔄</div>
         <div class="ui-txt">Arraste ou clique para selecionar o Livro Razão ajustado</div>
-        <div class="ui-sub">Arquivo Excel exportado do Domínio</div>
-        <input type="file" style="display:none" id="fileSubRazao" accept=".xlsx,.xls,.csv" onchange="handleSubstituirRazao(event)">
+        <div class="ui-sub">Excel ou PDF exportado do Domínio</div>
+        <input type="file" style="display:none" id="fileSubRazao" accept=".xlsx,.xls,.csv,.pdf" onchange="handleSubstituirRazao(event)">
       </div>
     </div>
     <div id="subRazaoP2" style="display:none">
@@ -903,8 +903,8 @@ html body .ledger-table thead tr.cdf-row th{background:#161616!important;padding
       <div class="uz" id="uzRazao" onclick="document.getElementById('fileRazao').click()" style="padding:32px 20px">
         <div style="font-size:36px">📒</div>
         <div class="ui-txt">Arraste ou clique para selecionar o Livro Razão</div>
-        <div class="ui-sub">Arquivo Excel exportado do Domínio — contas patrimoniais detectadas automaticamente</div>
-        <input type="file" style="display:none" id="fileRazao" accept=".xlsx,.xls,.csv" onchange="handleRazao(event)">
+        <div class="ui-sub">Excel ou PDF exportado do Domínio — contas patrimoniais detectadas automaticamente</div>
+        <input type="file" style="display:none" id="fileRazao" accept=".xlsx,.xls,.csv,.pdf" onchange="handleRazao(event)">
       </div>
       <div id="razaoFileInfo" style="margin-top:10px"></div>
     </div>
@@ -4574,20 +4574,97 @@ function razaoReset(){
   const fi=document.getElementById('fileRazao');if(fi)fi.value='';
 }
 
-function handleRazao(event){
+// ── Livro Razão em PDF (Domínio) — pedido do usuário 22/12/2026 ──
+// O robô do Domínio passou a gerar o Razão em PDF (Livro Razão\AAAA\<mês ou Acumulado>\<eid> - Livro Razão_AAAA-MM.pdf).
+// Antes só entrava Excel e o PDF virava "0 contas". Agora o PDF passa pelo MESMO leitor sem IA do módulo
+// Demonstrativos (razao-parser.js): colunas lidas pela posição, débito/crédito pela coluna, conferência de saldo corrente.
+function _razaoCarregarScript(src){
+  return new Promise(function(ok,erro){
+    var s=document.createElement('script'); s.src=src;
+    s.onload=function(){ ok(); };
+    s.onerror=function(){ erro(new Error('Não consegui carregar o leitor de PDF ('+src.split('/').pop().split('?')[0]+'). Confira a internet e tente de novo.')); };
+    document.head.appendChild(s);
+  });
+}
+async function _razaoGarantirLeitorPdf(){
+  if(!window.pdfjsLib) await _razaoCarregarScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
+  if(!window.RazaoParser) await _razaoCarregarScript('razao-parser.js?v=1');
+  try{ if(!pdfjsLib.GlobalWorkerOptions.workerSrc) pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'; }catch(e){}
+}
+function _razaoMsgLeitura(txt){ var el=document.getElementById('razaoFileInfo'); if(el) el.innerHTML=txt?'<div class="info">'+txt+'</div>':''; }
+// Lê o PDF e devolve no MESMO formato do parseRazaoFile (contas patrimoniais analíticas; saldo: débito +, crédito −).
+async function razaoLerPdf(buf){
+  if(buf.byteLength>180*1024*1024) throw new Error('Arquivo com '+Math.round(buf.byteLength/1048576)+' MB (limite 180 MB). Gere o Razão por período e importe em partes.');
+  await _razaoGarantirLeitorPdf();
+  var doc=await pdfjsLib.getDocument({data:new Uint8Array(buf)}).promise;
+  if(doc.numPages>3000){ await doc.destroy(); throw new Error(doc.numPages+' páginas (limite 3000). Gere o Razão por período e importe em partes.'); }
+  var paginas=[];
+  for(var n=1;n<=doc.numPages;n++){
+    var pg=await doc.getPage(n), tc=await pg.getTextContent();
+    paginas.push({num:n, items:tc.items.filter(function(i){return i.str&&i.str.trim();}).map(function(i){return {str:i.str,x:i.transform[4],y:i.transform[5],w:i.width};})});
+    pg.cleanup();
+    if(n%4===0||n===doc.numPages){ _razaoMsgLeitura('Lendo o PDF… página '+n+' de '+doc.numPages); await new Promise(function(r){setTimeout(r,0);}); }
+  }
+  await doc.destroy();
+  var res=RazaoParser.parse(paginas,{});
+  function R(c){ return Math.round(c)/100; } // centavos inteiros → reais
+  var contas={}, totalContas=0, totalLanc=0;
+  (res.contas||[]).forEach(function(c){
+    var cod=c.classificacao;
+    if(String(cod).split('.').length<4) return; // sintética: fora (igual ao Excel)
+    var o=contas[cod];
+    if(!o){ o=contas[cod]={classificacao:cod,nome:c.descricao||cod,saldoAnterior:R(RazaoParser.algebrico(c.saldoAnt)),lancamentos:[]}; totalContas++; }
+    c.lancs.forEach(function(l){
+      o.lancamentos.push({data:l.data,numero:l.numero,historico:l.historico,ctapart:l.contrapartida,debito:R(l.deb),credito:R(l.cred),saldo:l.saldo?R(RazaoParser.algebrico(l.saldo)):0});
+      totalLanc++;
+    });
+  });
+  return {contas:contas,totalContas:totalContas,totalLanc:totalLanc,origem:'pdf',cabecalho:res.cabecalho||{},mismatches:res.mismatches||[],avisos:res.avisos||[]};
+}
+// Excel (.xlsx/.xls/.csv) ou PDF → {contas,totalContas,totalLanc,...}
+async function razaoArquivoParaContas(file){
+  var buf=await file.arrayBuffer();
+  var cab=''; try{ cab=String.fromCharCode.apply(null,new Uint8Array(buf,0,Math.min(5,buf.byteLength))); }catch(e){}
+  if(/\.pdf$/i.test(file.name||'')||cab.indexOf('%PDF')===0) return razaoLerPdf(buf);
+  var wb=XLSX.read(buf,{type:'array'});
+  var ws=wb.Sheets[wb.SheetNames[0]];
+  var data=ws?XLSX.utils.sheet_to_json(ws,{header:1,defval:''}):[];
+  if(!data.length&&window.XlsFallback){ var alt=XlsFallback.lerLinhas(buf); if(alt&&alt.length){ data=alt; toast('Planilha lida pelo leitor de reserva (.xls fora do padrão).','ok'); } }
+  if(!data.length) throw new Error('Não consegui ler esta planilha. Abra no Excel e salve como .xlsx, depois anexe de novo.');
+  var parsed=parseRazaoFile(data); parsed.origem='excel'; return parsed;
+}
+// O PDF traz o CNPJ no cabeçalho: se for de OUTRA empresa, não grava (evita misturar o Razão de uma empresa em outra).
+function _razaoConferirCnpj(parsed){
+  var cn=String((parsed&&parsed.cabecalho&&parsed.cabecalho.cnpj)||'').replace(/\D/g,'');
+  if(!cn) return '';
+  var emp=(S.emps()||[]).find(function(e){return e.id===curEmpId;});
+  var ec=String((emp&&emp.cnpj)||'').replace(/\D/g,'');
+  if(!ec||ec.length<8) return ''; // empresa sem CNPJ cadastrado: não há como conferir
+  if(cn.slice(0,8)!==ec.slice(0,8)) return 'O CNPJ do arquivo ('+fmtCNPJ(cn)+') não é o desta empresa ('+fmtCNPJ(ec)+'). Não importei, para não misturar o Razão de outra empresa.';
+  return '';
+}
+// Conferências do leitor de PDF (saldo corrente e "Total do mês" impressos) → aviso visível, nunca silencioso.
+function _razaoHtmlAvisosLeitura(parsed){
+  var mm=(parsed&&parsed.mismatches)||[]; if(!mm.length) return '';
+  var ex=mm.slice(0,4).map(function(x){ return 'conta '+x.conta+(x.numero?' lançamento '+x.numero:'')+(x.anoMes?' '+x.anoMes:'')+': calculado '+x.calculado+' × impresso '+x.impresso; }).join('<br>');
+  return '<div class="info" style="background:var(--amber-bg,#FEF3C7);border-color:#F5D36B;margin-top:8px">⚠ O leitor encontrou <b>'+mm.length+' divergência(s)</b> entre os valores lidos e os totais impressos no PDF. Confira antes de usar:<br>'+ex+(mm.length>4?'<br>…':'')+'</div>';
+}
+async function handleRazao(event){
   const file=event.target.files[0];if(!file)return;
-  const reader=new FileReader();
-  reader.onload=function(e){
-    try{
-      const wb=XLSX.read(e.target.result,{type:'array'});
-      const ws=wb.Sheets[wb.SheetNames[0]];
-      let data=ws?XLSX.utils.sheet_to_json(ws,{header:1,defval:''}):[];
-      if(!data.length&&window.XlsFallback){ const alt=XlsFallback.lerLinhas(e.target.result); if(alt&&alt.length){ data=alt; toast('Planilha lida pelo leitor de reserva (.xls fora do padrão).','ok'); } }
-      if(!data.length){ toast('Não consegui ler esta planilha. Abra no Excel e salve como .xlsx, depois anexe de novo.','err'); return; }
-      processRazao(data, file.name);
-    }catch(err){toast('Erro ao ler arquivo: '+err.message,'err');}
-  };
-  reader.readAsArrayBuffer(file);
+  try{
+    if(/\.pdf$/i.test(file.name||'')) _razaoMsgLeitura('Lendo o PDF…');
+    const parsed=await razaoArquivoParaContas(file);
+    _razaoMsgLeitura('');
+    if(!parsed.totalContas){
+      toast(parsed.origem==='pdf'
+        ?'Li o PDF, mas não encontrei contas patrimoniais (1.x / 2.x). Confira se é o Livro Razão do Domínio.'
+        :'Não encontrei contas patrimoniais neste arquivo. Confira se é o Livro Razão exportado do Domínio.','err');
+      return;
+    }
+    const msgCnpj=_razaoConferirCnpj(parsed);
+    if(msgCnpj){ toast(msgCnpj,'err'); return; }
+    processRazao(parsed, file.name);
+  }catch(err){ _razaoMsgLeitura(''); toast('Erro ao ler arquivo: '+err.message,'err'); }
 }
 
 function excelDateToStr(val){
@@ -5028,7 +5105,7 @@ function razaoAplicarDivisao(modo){
   S.saveComp(curEmpId,comp);
   _razaoPend=null;
   var resultEl=document.getElementById('razaoResult');
-  if(resultEl) resultEl.innerHTML='<div class="info">✓ '+(modo==='mes'?'Importado só '+mesLabel(razaoMesAtual):'Importado tudo ('+P.mesesTxt+') dentro de '+mesLabel(razaoMesAtual))+' ('+nLanc+' lançamentos). Executando conciliação automática...</div>';
+  if(resultEl) resultEl.innerHTML='<div class="info">✓ '+(modo==='mes'?'Importado só '+mesLabel(razaoMesAtual):'Importado tudo ('+P.mesesTxt+') dentro de '+mesLabel(razaoMesAtual))+' ('+nLanc+' lançamentos). Executando conciliação automática...</div>'+(P.avisosHtml||'');
   toast('Razão importado ('+meses.length+' mês(es), '+nLanc+' lançamentos) ✓');
   setTimeout(function(){
     var okC=0, totC=0;
@@ -5042,18 +5119,20 @@ function razaoAplicarDivisao(modo){
   },300);
 }
 function processRazao(data, filename){
-  var parsed = parseRazaoFile(data);
+  // aceita as linhas do Excel (como antes) OU o resultado já lido (Excel/PDF) de razaoArquivoParaContas
+  var parsed = (data&&!Array.isArray(data)&&data.contas) ? data : parseRazaoFile(data);
   var contas = parsed.contas, totalContas = parsed.totalContas, totalLanc = parsed.totalLanc;
+  var _avisosHtml = _razaoHtmlAvisosLeitura(parsed);
   var _ms=_razaoMesesDoArquivo(contas), _fora=Object.keys(_ms).filter(function(m){return m!==razaoMesAtual;});
   if(_fora.length){
-    _razaoPend={contas:contas,filename:filename,mesesTxt:Object.keys(_ms).sort().map(mesLabel).join(', ')};
+    _razaoPend={contas:contas,filename:filename,avisosHtml:_avisosHtml,mesesTxt:Object.keys(_ms).sort().map(mesLabel).join(', ')};
     document.getElementById('razaoP1').style.display='none';
     document.getElementById('razaoP2').style.display='block';
     var rEl=document.getElementById('razaoResult');
     var lista=Object.keys(_ms).sort().map(function(m){ return '<b>'+mesLabel(m)+'</b>: '+_ms[m]+' lançamento(s)'; }).join(' · ');
     if(rEl) rEl.innerHTML='<div class="info" style="background:var(--amber-bg,#FEF3C7);border-color:#F5D36B">⚠ Este arquivo tem movimento de <b>mais de um mês</b> ('+lista+'). Você está compondo <b>'+mesLabel(razaoMesAtual)+'</b>.<br><br><b>Tudo</b>: os lançamentos de todos os meses ficam dentro de '+mesLabel(razaoMesAtual)+' (saldo anterior = o do começo do arquivo). <b>Só o mês</b>: entram só os de '+mesLabel(razaoMesAtual)+', com o saldo anterior já somado dos meses anteriores.</div>'
       +'<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn bp" onclick="razaoAplicarDivisao(\'mes\')">Importar só '+mesLabel(razaoMesAtual)+'</button>'
-      +'<button class="btn bo" onclick="razaoAplicarDivisao(\'tudo\')">Importar tudo ('+Object.keys(_ms).length+' meses) dentro de '+mesLabel(razaoMesAtual)+'</button></div>';
+      +'<button class="btn bo" onclick="razaoAplicarDivisao(\'tudo\')">Importar tudo ('+Object.keys(_ms).length+' meses) dentro de '+mesLabel(razaoMesAtual)+'</button></div>'+_avisosHtml;
     return;
   }
 
@@ -5088,7 +5167,7 @@ function processRazao(data, filename){
       '<div class="card"><div class="cl">Contas patrimoniais</div><div class="cv">'+totalContas+'</div><div class="cs">analíticas importadas</div></div>'+
       '<div class="card"><div class="cl">Lançamentos</div><div class="cv g">'+totalLanc+'</div><div class="cs">no período</div></div>'+
       '</div>'+
-      '<div class="info">✓ Razão importado com sucesso. Executando conciliação automática...</div>';
+      '<div class="info">✓ Razão importado com sucesso. Executando conciliação automática...</div>'+_avisosHtml;
   }
 
   toast('Razão: '+totalContas+' contas, '+totalLanc+' lançamentos ✓');
@@ -5979,29 +6058,24 @@ function resetSubstituirRazao(){
   if(fileInput)fileInput.value='';
 }
 
-function handleSubstituirRazao(event){
+async function handleSubstituirRazao(event){
   var file=event.target.files[0]; if(!file)return;
-  var reader=new FileReader();
-  reader.onload=function(e){
-    try{
-      var wb=XLSX.read(e.target.result,{type:'array'});
-      var ws=wb.Sheets[wb.SheetNames[0]];
-      var data=XLSX.utils.sheet_to_json(ws,{header:1,defval:''});
-      var parsed=parseRazaoFile(data);
-      var contaNova=parsed.contas[contaDetCodigo];
+  try{
+    var parsed=await razaoArquivoParaContas(file); // Excel ou PDF do Domínio
+    var msgCnpj=_razaoConferirCnpj(parsed);
+    if(msgCnpj){ toast(msgCnpj,'err'); return; }
+    var contaNova=parsed.contas[contaDetCodigo];
 
-      if(!contaNova){
-        toast('A conta '+contaDetCodigo+' não foi encontrada neste arquivo','err');
-        return;
-      }
-
-      _subRazaoNovosLancamentos=contaNova.lancamentos;
-      renderSubstituirRazaoPreview();
-    }catch(err){
-      toast('Erro ao ler arquivo: '+err.message,'err');
+    if(!contaNova){
+      toast('A conta '+contaDetCodigo+' não foi encontrada neste arquivo','err');
+      return;
     }
-  };
-  reader.readAsArrayBuffer(file);
+
+    _subRazaoNovosLancamentos=contaNova.lancamentos;
+    renderSubstituirRazaoPreview();
+  }catch(err){
+    toast('Erro ao ler arquivo: '+err.message,'err');
+  }
 }
 
 function renderSubstituirRazaoPreview(){
