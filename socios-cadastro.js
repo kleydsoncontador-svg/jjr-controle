@@ -512,6 +512,7 @@
     const el = raiz(); if (!el) return;
     ST.view = 'lista';
     const C = ST.col;
+    let lote = null; try { lote = podeExcluir() ? planejarLote() : null; } catch (e) { console.warn('Padronizar nomes', e); }
     const opts = (lista, atual) => lista.map(o => '<option value="' + H(o[0]) + '"' + (atual === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('');
     // Filtro embaixo de cada título (padrão do site: todas as colunas têm filtro, sempre abaixo dos títulos)
     const caixa = (k, ph, estilo, off) => '<input class="si" id="socF_' + k + '" placeholder="' + ph + '" value="' + H(C[k]) + '" oninput="Socios._col(\'' + k + '\',this.value)" style="' + (estilo || 'width:100%') + ';font-size:11px"' + (off ? ' disabled' : '') + '>';
@@ -536,6 +537,7 @@
       + '<button class="btn bp bsm" onclick="Socios.novo()">＋ Novo sócio</button>'
       + '<button class="btn bo bsm" onclick="Socios.importarDominio()" title="Importa a planilha Cadastro de Sócios do Domínio (Excel)">Importar do Domínio</button>'
       + '<button class="btn bo bsm" onclick="Socios.conferir()" title="Compara o cadastro com os sócios que já estão nas telas de Empresas, Lucros e DIRPF">Conferir com as telas</button>'
+      + (lote && lote.socios ? '<button class="btn bo bsm" onclick="Socios.padronizarLote()" title="Coloca em todas as telas a escrita do Cadastro de Sócios nos nomes que só diferem em maiúscula, acento ou pontuação">Padronizar nomes (' + lote.socios + ')</button>' : '')
       + '<input type="file" id="socArquivo" accept=".xlsx,.xls" style="display:none" onchange="Socios._arquivo(this)"></div>'
       + '<div class="tw" style="overflow-x:auto;max-height:calc(100vh - 250px);overflow-y:auto"><table class="data" style="width:100%"><thead style="position:sticky;top:0;z-index:4"><tr style="background:var(--ink2)">'
       + ['Nome', 'CPF / CNPJ', 'Cidade / UF', 'E-mail', 'Celular', 'Empresas', 'Cadastro', ''].map(h => '<th style="background:var(--ink2);color:#fff;white-space:nowrap">' + h + '</th>').join('')
@@ -1120,6 +1122,155 @@
     } catch (e) { console.error(e); aviso('Não deu para trocar o nome: ' + (e.message || e), 'err'); if (b) { b.disabled = false; b.textContent = 'Tentar de novo'; } }
   }
 
+  // ───────────────────────── padronizar em lote ─────────────────────────
+  // Coloca, em todas as telas, a escrita do Cadastro de Sócios nos nomes que só diferem em maiúscula, acento ou pontuação (pedido do dono 22/12/2026).
+  // Fica de fora, para ele escolher um a um na ficha: quem tem nome de verdade diferente em alguma tela e quem PERDERIA acento com a troca (a tela tem um acento que o cadastro não tem).
+  const nAcento = s => (String(s == null ? '' : s).normalize('NFD').match(/[\u0300-\u036f]/g) || []).length;
+  // Onde cada sócio aparece nas telas (uma passada só): id do sócio → [{ tipo, tela, onde, eid, nome }]
+  function mapaOcorrencias() {
+    const idx = indice(todos()), m = new Map();
+    const add = (sid, doc, nome, o) => { const q = idx.quemE(sid, doc, nome); if (!q) return; o.nome = nome; if (!m.has(q.id)) m.set(q.id, []); m.get(q.id).push(o); };
+    empresasTodas().forEach(emp => {
+      (emp.sociosRfb || []).forEach(s => { if (s) add(s.socioId, '', s.nome, { tipo: 'rfb', tela: 'Cadastro de Empresas', onde: emp.nome, eid: emp.eid }); });
+      lucRows(emp.eid).forEach(l => { if (l && !/tesouraria/i.test(String(l.nome || ''))) add('', l.doc, l.nome, { tipo: 'luc', tela: 'Lucros / Dividendos', onde: emp.nome, eid: emp.eid }); });
+    });
+    try { (S.g('dirpf_pessoas') || []).forEach(p => { if (p) add('', p.cpf, p.nome, { tipo: 'dirpf', tela: 'DIRPF', onde: '' }); }); } catch (e) { /* sem DIRPF */ }
+    return m;
+  }
+  function planejarLote() {
+    const mapa = mapaOcorrencias(), alvo = new Map(), diferentes = [], perderiaAcento = [], lugares = { rfb: 0, luc: 0, dirpf: 0 };
+    todos().forEach(r => {
+      const oc = (mapa.get(r.id) || []).filter(o => o.nome !== r.nome);
+      if (!oc.length) return;
+      if (oc.some(o => nkey(o.nome) !== nkey(r.nome))) { diferentes.push({ id: r.id, nome: r.nome }); return; }
+      if (oc.some(o => nAcento(o.nome) > nAcento(r.nome))) { perderiaAcento.push({ id: r.id, nome: r.nome, escritas: oc.map(o => o.nome).filter((n, i, a) => a.indexOf(n) === i) }); return; }
+      alvo.set(r.id, { nome: r.nome, oc });
+      oc.forEach(o => { lugares[o.tipo]++; });
+    });
+    return { alvo, diferentes, perderiaAcento, lugares, socios: alvo.size, total: lugares.rfb + lugares.luc + lugares.dirpf };
+  }
+  // Grava com UMA gravação segura por chave (emps; uma por empresa no Lucros; DIRPF; registro), sempre em cima do dado mais novo do banco; só o nome muda.
+  // `io` existe só para teste: { gravar(chave, montarNovoValor) }.
+  async function aplicarLote(plano, io) {
+    io = io || {};
+    const gravar = io.gravar || root.ccGravarAtomico;
+    if (typeof gravar !== 'function') throw new Error('A gravação segura não está disponível — atualize a página (Ctrl+F5).');
+    if (!plano || !plano.alvo || !plano.alvo.size) return { trocados: 0, falhas: [], log: [] };
+    const idx = indice(todos()), ts = agoraIso(), qm = quem(), falhas = [], log = new Map();
+    const marca = (id, t) => { if (!log.has(id)) log.set(id, []); log.get(id).push(t); };
+    // a linha só é trocada se for do sócio, se só difere em maiúscula/acento/pontuação e se a troca não tira acento
+    const alvoDe = (sid, doc, nome) => {
+      const q = idx.quemE(sid, doc, nome), a = q && plano.alvo.get(q.id);
+      if (!a || nome === a.nome || nkey(nome) !== nkey(a.nome) || nAcento(nome) > nAcento(a.nome)) return null;
+      return { id: q.id, pad: a.nome };
+    };
+    let trocados = 0;
+    // 1) Cadastro de Empresas: uma gravação para todos os sócios
+    const mudE = [];
+    if (plano.lugares.rfb > 0) {
+      let okE = false;
+      try {
+        await gravar('emps', cur => {
+          if (!Array.isArray(cur)) throw new Error('lista de empresas não encontrada no banco');
+          mudE.length = 0;
+          return cur.map(emp => {
+            if (!emp || !Array.isArray(emp.sociosRfb)) return emp;
+            let mudou = false;
+            const lista = emp.sociosRfb.map(s => {
+              const a = s && alvoDe(s.socioId, '', s.nome); if (!a) return s;
+              mudou = true; mudE.push({ eid: emp.eid, empresa: emp.nome, id: a.id, de: s.nome, para: a.pad });
+              return Object.assign({}, s, { nome: a.pad, socioId: a.id });
+            });
+            return mudou ? Object.assign({}, emp, { sociosRfb: lista }) : emp;
+          });
+        });
+        okE = true;
+      } catch (e) { mudE.length = 0; falhas.push('Cadastro de Empresas (' + (e.message || e) + ')'); }
+      if (okE) {
+        mudE.forEach(m => { trocados++; marca(m.id, { tela: 'Cadastro de Empresas', onde: m.empresa, de: m.de, para: m.para }); });
+        // o capital integralizado é guardado pelo NOME do sócio na empresa: a chave acompanha a troca (só onde já existe)
+        const porEmp = new Map();
+        mudE.forEach(m => { if (!porEmp.has(m.eid)) porEmp.set(m.eid, []); porEmp.get(m.eid).push(m); });
+        for (const [eid, ms] of porEmp) {
+          const k = 'capintegr_' + eid; if (S.g(k) == null) continue;
+          try {
+            await gravar(k, cur => {
+              if (!cur || typeof cur !== 'object' || !cur.integ || typeof cur.integ !== 'object') return cur;
+              const integ = Object.assign({}, cur.integ);
+              ms.forEach(m => Object.keys(integ).forEach(kn => { if ((kn === m.de || nkey(kn) === nkey(m.de)) && kn !== m.para && !(m.para in integ)) { integ[m.para] = integ[kn]; delete integ[kn]; } }));
+              return Object.assign({}, cur, { integ });
+            });
+          } catch (e) { falhas.push('capital integralizado da empresa ' + eid + ' (' + (e.message || e) + ')'); }
+        }
+      }
+    }
+    // 2) Lucros / Dividendos: uma gravação por empresa (a ordem dos sócios não muda: as marcações de pagamento usam a posição)
+    const lucEids = [];
+    plano.alvo.forEach(a => a.oc.forEach(o => { if (o.tipo === 'luc' && lucEids.indexOf(o.eid) < 0) lucEids.push(o.eid); }));
+    for (const eid of lucEids) {
+      const emp = empresasTodas().find(e => String(e.eid) === String(eid)), mud = [];
+      try {
+        await gravar('luc_soc2_' + eid, cur => {
+          if (!Array.isArray(cur)) throw new Error('lista de sócios não encontrada no banco');
+          mud.length = 0;
+          return cur.map(l => {
+            if (!l || /tesouraria/i.test(String(l.nome || ''))) return l;
+            const a = alvoDe('', l.doc, l.nome); if (!a) return l;
+            mud.push({ id: a.id, de: l.nome, para: a.pad });
+            return Object.assign({}, l, { nome: a.pad });
+          });
+        });
+        mud.forEach(m => { trocados++; marca(m.id, { tela: 'Lucros / Dividendos', onde: emp ? emp.nome : String(eid), de: m.de, para: m.para }); });
+      } catch (e) { falhas.push('Lucros / Dividendos de ' + (emp ? emp.nome : eid) + ' (' + (e.message || e) + ')'); }
+    }
+    try { if (typeof _lucCalcCache !== 'undefined') _lucCalcCache = {}; } catch (e) { /* cache do Lucros não existe */ }
+    // 3) DIRPF: uma gravação
+    if (plano.lugares.dirpf > 0) {
+      const mudD = [];
+      try {
+        await gravar('dirpf_pessoas', cur => {
+          if (!Array.isArray(cur)) throw new Error('lista de pessoas não encontrada no banco');
+          mudD.length = 0;
+          return cur.map(p => { const a = p && alvoDe('', p.cpf, p.nome); if (!a) return p; mudD.push({ id: a.id, de: p.nome, para: a.pad }); return Object.assign({}, p, { nome: a.pad }); });
+        });
+        mudD.forEach(m => { trocados++; marca(m.id, { tela: 'DIRPF', de: m.de, para: m.para }); });
+      } catch (e) { falhas.push('DIRPF (' + (e.message || e) + ')'); }
+    }
+    // 4) registro do que foi trocado (um por sócio), para conferir ou desfazer depois
+    if (log.size) {
+      const entradas = []; log.forEach((trocas, id) => entradas.push({ em: ts, por: qm, socioId: id, para: plano.alvo.get(id).nome, lote: true, trocas }));
+      try { await gravar('cadsociolog_nomes', cur => (Array.isArray(cur) ? cur : []).concat(entradas).slice(-300)); } catch (e) { console.warn('Registro de trocas de nome', e); falhas.push('registro das trocas (' + (e.message || e) + ')'); }
+    }
+    _limparIdx();
+    return { trocados, falhas, log: Array.from(log.entries()) };
+  }
+  function padronizarLote() {
+    if (!podeExcluir()) { aviso('A padronização dos nomes é só do Kleydson.', 'err'); return; }
+    const p = planejarLote(); ST.lote = p;
+    if (!p.socios) { aviso('Nenhum nome para padronizar: os que ainda diferem precisam da sua escolha, um a um, na ficha.', 'ok'); return; }
+    const exemplos = Array.from(p.alvo.values()).slice(0, 6).map(a => '<tr><td style="font-size:12px">' + H(a.oc[0].nome) + '</td><td style="font-size:12px;font-weight:600">' + H(a.nome) + '</td></tr>').join('');
+    const lista = arr => arr.slice(0, 8).map(x => H(x.nome)).join(', ') + (arr.length > 8 ? ' … e mais ' + (arr.length - 8) : '');
+    const html = '<div style="font-size:13.5px;line-height:1.55">Vou colocar, em <b>todas as telas</b>, o nome escrito como está no Cadastro de Sócios, nos sócios em que a diferença é só de <b>maiúscula, acento ou pontuação</b>:'
+      + '<ul style="margin:6px 0 6px 20px;padding:0"><li><b>' + p.socios + '</b> sócios</li><li><b>' + p.total + '</b> lugares: ' + p.lugares.rfb + ' no Cadastro de Empresas, ' + p.lugares.luc + ' no Lucros / Dividendos e ' + p.lugares.dirpf + ' no DIRPF</li></ul>'
+      + '<div class="tw" style="overflow:auto;max-height:200px;margin:8px 0"><table class="data" style="width:100%"><thead><tr><th style="background:var(--ink2);color:#fff">Hoje nas telas (exemplos)</th><th style="background:var(--ink2);color:#fff">Fica</th></tr></thead><tbody>' + exemplos + '</tbody></table></div>'
+      + 'Só o nome muda: percentuais, valores, contas e demais dados não são mexidos. O que o site guarda pelo nome do sócio (integralização de capital) acompanha a troca, e fica um registro de tudo que foi trocado.'
+      + (p.diferentes.length ? '<div style="margin-top:8px;font-size:12.5px;color:var(--slate)">Ficam de fora, para você escolher um a um na ficha: <b>' + p.diferentes.length + '</b> sócio(s) com o nome realmente diferente em alguma tela (' + lista(p.diferentes) + ').</div>' : '')
+      + (p.perderiaAcento.length ? '<div style="margin-top:6px;font-size:12.5px;color:var(--slate)">Ficam de fora também: <b>' + p.perderiaAcento.length + '</b> sócio(s) em que a troca tiraria um acento (a tela tem um acento que o cadastro não tem): ' + lista(p.perderiaAcento) + '.</div>' : '')
+      + '</div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn bo" onclick="closeModal(\'sociosLoteModal\')">Cancelar</button><button class="btn bp" id="socLoteOk" onclick="Socios._loteConfirmar()">Padronizar todos</button></div>';
+    janela('sociosLoteModal', 'Padronizar os nomes', html, 720);
+  }
+  async function _loteConfirmar() {
+    if (!podeExcluir()) return;
+    const b = document.getElementById('socLoteOk'); if (b) { b.disabled = true; b.textContent = 'Padronizando…'; }
+    try {
+      const p = planejarLote();   // planeja de novo agora, em cima do dado mais novo
+      const r = await aplicarLote(p);
+      closeModal('sociosLoteModal');
+      aviso(r.falhas.length ? 'Nome trocado em ' + r.trocados + ' lugar(es), mas não deu em: ' + r.falhas.join('; ') + '. Clique em “Padronizar nomes” de novo para completar.' : 'Pronto: ' + p.socios + ' sócios padronizados em ' + r.trocados + ' lugar(es).', r.falhas.length ? 'err' : 'ok');
+      if (ST.view === 'lista') renderLista();
+    } catch (e) { console.error(e); aviso('Não deu para padronizar: ' + (e.message || e), 'err'); if (b) { b.disabled = false; b.textContent = 'Tentar de novo'; } }
+  }
+
   // Nome a MOSTRAR numa tela que guarda o nome do jeito da Receita (caixa alta, sem acento): se o cadastro tem a mesma pessoa/empresa (mesmo nome, mudando só caixa, acento ou pontuação), mostra a escrita do cadastro.
   // É só para exibir: quem chama continua guardando o nome original. Nome que difere de verdade (sobrenome a mais ou a menos, erro de digitação) aparece como está.
   function nomeParaTela(nome, id) {
@@ -1130,6 +1281,7 @@
   const API = { abrir, irPara, voltar, novo, abrirFicha, fechar, salvarFicha, excluir, abrirEmpresa, buscarCep, importarDominio, conferir, diagnostico, complementar,
     _busca, _filtro, _col, _limpar, _arquivo, _confirmarImportacao, _complementar,
     pedirExclusao, _excluirConfirmado, restaurar, ondeEsta, padronizar, _nomeOutro, _padraoConfirmar, ocorrencias, planejarPadrao, aplicarPadrao,
+    padronizarLote, _loteConfirmar, planejarLote, aplicarLote, mapaOcorrencias,
     todos, porId, achar, garantir, nomeParaTela, nkey, sugestoes, indice, enderecoTexto, opcoesLista, docFmt: fmtDoc, fmtData, dataIso: _data, titulo, tipoDoc, cpfDig, faltas, montarPlano, parseDominio, registroDeDominio };
   root.Socios = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = { nkey, nomeInvalido, digDif, ehPJ, nomePJ, tratarNome, nomesParecidos, cpfDig, titulo, parseDominio, registroDeDominio, mesclar, cpfValido, cnpjValido, fmtDoc, fmtCep, fmtFone, fmtData, achar, norm, tratar, normalizar, enderecoTexto, numPct, montarPlano };
