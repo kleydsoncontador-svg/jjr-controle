@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-22-108">
+<meta name="app-build" content="2026-12-22-109">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -18970,6 +18970,54 @@ function _parsearFaturaSicoobSipagPdf(paginas){
   return transacoes;
 }
 
+// ─── Fatura Sicoob — layout do APP "Sicoobcard" (22/12/2026, P.H. de Oliveira Silva, eid 254, fatura 10/2026: "Olá! Esta é a fatura de outubro no valor total de R$ …") ──────────────────────────────
+// A página dos lançamentos tem 2 COLUNAS (esquerda x<300; direita = esquerda + 277): lê a esquerda de cima para baixo e depois a direita, que continua o mesmo portador.
+// Cada lançamento: data "dd MÊS" (x≈28) | descrição em até 2 linhas (x≈68; a 2ª linha traz a parcela "10/10", "V 04/05" ou o fim do nome) | cidade (x≈170-180) | valor "R$ 235,00" ou "-R$ 15,00" (crédito = negativo).
+// Blocos: geral (anuidade, desconto, pagamento da fatura anterior, proteção) e um por portador ("NOME  5432" … "TOTAL DE NOME"); no fim "TOTAL  R$ …" = total da fatura, usado para CONFERIR a leitura.
+function _parsearFaturaSicoobAppPdf(paginas){
+  const txtTodas=(paginas||[]).map(p=>(p.itens||[]).map(i=>i.text).join(' ')).join(' ');
+  if(!(/LAN[ÇC]AMENTOS\s*-\s*SICOOB/i.test(txtTodas)&&/MOVIMENTA[ÇC][ÕO]ES DA CONTA/i.test(txtTodas))) return null;
+  const MES={JAN:'01',FEV:'02',MAR:'03',ABR:'04',MAI:'05',JUN:'06',JUL:'07',AGO:'08',SET:'09',OUT:'10',NOV:'11',DEZ:'12'};
+  const val=t=>{ const m=String(t).trim().match(/^(-)?\s*R\$\s*([\d.]+,\d{2})$/); return m?(m[1]?-1:1)*parseFloat(m[2].replace(/\./g,'').replace(',','.')):null; };
+  const r2=x=>Math.round(x*100)/100;
+  const transacoes=[], meta={}; let portador='', dentro=false;
+  { const mt=txtTodas.match(/no valor total de R\$\s*([\d.]+,\d{2})/i); if(mt) meta.totalFatura=parseFloat(mt[1].replace(/\./g,'').replace(',','.')); }
+  for(const pagina of paginas){
+    const todos=(pagina.itens||[]).map(i=>({x:i.x,y:i.y,t:String(i.text||'').trim()})).filter(i=>i.t);
+    if(!dentro&&!todos.some(i=>/^MOVIMENTA[ÇC][ÕO]ES DA CONTA$/i.test(i.t))) continue;
+    dentro=true;
+    for(const lado of [0,1]){
+      const its=todos.filter(i=>lado?i.x>=300:i.x<300).map(i=>({x:lado?i.x-277:i.x,y:i.y,t:i.t}));
+      if(!its.length) continue;
+      for(const a of its.filter(i=>i.x<50).sort((p,q)=>q.y-p.y)){
+        const naLinha=its.filter(i=>Math.abs(i.y-a.y)<=3);
+        if(/^TOTAL( DE .*)?$/i.test(a.t)){ const v=naLinha.map(i=>val(i.t)).find(x=>x!=null); if(a.t.toUpperCase()==='TOTAL'){ if(v!=null) meta.totalLido=v; } else portador=''; continue; }
+        const mD=a.t.match(/^(\d{2})\s+(JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)$/i);
+        if(!mD){   // cabeçalho do portador: nome em maiúsculas à esquerda e os 4 dígitos do final do cartão à direita, na mesma linha
+          const fin=its.find(i=>i.x>=200&&Math.abs(i.y-a.y)<=3&&/^\d{4}$/.test(i.t));
+          if(fin&&/^[A-ZÀ-Ý][A-ZÀ-Ý .'-]{3,}$/.test(a.t)&&!/^(DATA|LAN[ÇC]AMENTOS|MOVIMENTA|SALDO|TOTAL|REF )/i.test(a.t)) portador=a.t+' ('+fin.t+')';
+          continue;
+        }
+        const vi=its.find(i=>i.x>=200&&Math.abs(i.y-a.y)<=3&&val(i.t)!=null); if(!vi) continue;
+        const linhas=its.filter(i=>i.x>=60&&i.x<165&&Math.abs(i.y-a.y)<=6).sort((p,q)=>q.y-p.y||p.x-q.x).map(i=>i.t);
+        let desc=linhas.join(' ').replace(/\s+/g,' ').trim(), pa=null, pt=null;
+        const mk=desc.match(/(?:^|\s)(\d{2})\/(\d{2})$/);
+        if(mk){ const n=parseInt(mk[1],10), t=parseInt(mk[2],10); if(t>=2&&n>=1&&n<=t){ pa=n; pt=t; } desc=desc.slice(0,mk.index).trim(); }
+        desc=desc.replace(/([A-Za-zÀ-ú0-9*])\s+V$/,'$1V');   // "MERCADO*MARLOTDECOR" + "V 04/05" → "MERCADO*MARLOTDECORV" (igual ao layout Sipag, para as regras já ensinadas)
+        if(!desc) continue;
+        transacoes.push({ dataStr:mD[1]+'/'+MES[mD[2].toUpperCase()], descricao:desc, valor:val(vi.t), usdInfo:null, parcelaAtual:pa, parcelaTotal:pt, portador });
+      }
+    }
+  }
+  if(!transacoes.length) return null;
+  // Conferência: compras e encargos do mês (sem o pagamento da fatura anterior) × TOTAL da fatura
+  const lido=r2(transacoes.filter(t=>!_cartaoEhPagamentoDeFatura(t.descricao)).reduce((s,t)=>s+t.valor,0)), inf=meta.totalLido!=null?meta.totalLido:(meta.totalFatura!=null?meta.totalFatura:null);
+  const conf={ itens:[{rot:'Total da fatura (compras e encargos do mês)',lido,informado:inf,ok:inf==null?null:Math.abs(lido-inf)<0.005}], resumo:{totalFatura:inf}, meta };
+  conf.ok=conf.itens.every(x=>x.ok!==false)&&conf.itens.some(x=>x.ok===true);
+  transacoes._conf=conf;
+  return transacoes;
+}
+
 async function processarConvSicoob(eid){
   const btn=document.getElementById('convSicoobBtnProcessar_'+eid);
   _convSicoobSetStatus(eid,'','');
@@ -18986,10 +19034,10 @@ async function processarConvSicoob(eid){
   toast('Processando fatura…','');
   try{
     const paginas=await _convItauExtrairPaginas(file);
-    const transacoesLidas=_parsearFaturaCartaoSicoobPdf(paginas)||_parsearFaturaSicoobSipagPdf(paginas);
+    const transacoesLidas=_parsearFaturaCartaoSicoobPdf(paginas)||_parsearFaturaSicoobSipagPdf(paginas)||_parsearFaturaSicoobAppPdf(paginas);
     if(transacoesLidas&&transacoesLidas._conf){
       const cf=transacoesLidas._conf;
-      console.info('Fatura Sicoob (Sipag Net) — conferência com o Resumo:',cf.itens.map(x=>x.rot+': lido '+_fmt(x.lido)+(x.informado==null?'':' × fatura '+_fmt(x.informado)+(x.ok?' ✓':' ✗'))).join(' | '));
+      console.info('Fatura Sicoob — conferência com o total da fatura:',cf.itens.map(x=>x.rot+': lido '+_fmt(x.lido)+(x.informado==null?'':' × fatura '+_fmt(x.informado)+(x.ok?' ✓':' ✗'))).join(' | '));
       if(!cf.ok) toast('Atenção: a soma lida não bate com o Resumo da fatura ('+cf.itens.filter(x=>x.ok===false).map(x=>x.rot+': lido '+_fmt(x.lido)+' × fatura '+_fmt(x.informado)).join('; ')+'). Confira o PDF.','err');
     }
 
@@ -43126,6 +43174,9 @@ function _lancctbEtapaBloqueio(id){
     if(et.id==='fluxo'){ const _agSel=(_lancctbRegistroAgenciasCache||[]).find(ag=>String(ag.id)===String(_lancctbExtratoContaSel)); if(_agSel&&_lancctbContaSemFluxo(_agSel)) continue; } // conta sem Fluxo (o botão Processar Fluxo nem aparece nela): não exige (pedido do usuário 05/11/2026)
     if(et.id==='transf'&&!(_lancctbContasPadraoGet(_lancctbEidAtual)||{}).transf_contas) continue; // sem conta de passagem cadastrada nas Contas padrão: o botão nem existe, não é obrigatório (pedido do usuário 10/11/2026)
     if(et.id==='transf'&&(_lancctbRegistroAgenciasCache||[]).length<2) continue; // empresa com 1 só conta bancária: não existe transferência entre contas (pedido do usuário 27/10/2026)
+    // 22/12/2026: folha marcada "não se aplica" (N/A) no mês na Visão geral → não há FOPAG a processar, então ele não pode barrar o Processar Tributos
+    // (sem isso a Automação Total nunca rodava Tributos em empresa com mais de uma conta e folha N/A: Taylu, EDG, Pulse, BRI…)
+    if(et.id==='fopag'){ const _m=String(_lancctbRegistroMes||''); if(/^\d{4}-\d{2}$/.test(_m)){ const _em=(S.emps()||[]).find(e=>String(e.eid)===String(_lancctbEidAtual)); if(_em&&(((_em.fechMes||{})[_m]||{}).fopag)==='na') continue; } }
     if(!feitas[et.id]) return et.rot;
   }
   return '';
