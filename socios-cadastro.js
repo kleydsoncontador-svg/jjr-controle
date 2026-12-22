@@ -481,7 +481,7 @@
   const pctDiverge = v => v.pctRfb != null && v.pctLuc != null && Math.abs(v.pctRfb - v.pctLuc) > 0.01;
 
   // ───────────────────────── tela ─────────────────────────
-  const COL0 = () => ({ nome: '', doc: '', cid: '', email: '', cel: '', emp: '', empSel: '', cad: '' });
+  const COL0 = () => ({ nome: '', doc: '', docV: '', cid: '', cidV: '', email: '', emailV: '', cel: '', celV: '', emp: '', empSel: '', cad: '' });
   const ST = { view: 'lista', id: null, rec: null, novo: false, sujo: false, busca: '', filtro: 'todos', pendente: '', cepUlt: '', deFora: false, col: COL0(), vars: [], padrao: null };
   const raiz = () => document.getElementById('sociosRoot');
   function estilo() {
@@ -506,15 +506,23 @@
   // ── lista ──
   const OPC_CAD = [['', 'Todos'], ['ok', 'Completo'], ['inc', 'Incompleto'], ['f:CPF/CNPJ', 'Falta CPF/CNPJ'], ['f:CEP', 'Falta CEP'], ['f:Endereço', 'Falta endereço'], ['f:Número', 'Falta número'], ['f:Cidade', 'Falta cidade'], ['f:UF', 'Falta UF'], ['f:Nascimento', 'Falta nascimento'], ['f:Estado civil', 'Falta estado civil']];
   const OPC_TIPO = [['todos', 'Todos'], ['pf', 'Só pessoas (CPF)'], ['pj', 'Só empresas (CNPJ)'], ['exc', 'Excluídos (para recuperar)']];
+  const OPC_V = [['', 'Todos'], ['v', 'Vazios'], ['p', 'Preenchidos']];
+  const OPC_VC = [['', 'Todos'], ['v', 'Cidade vazia'], ['u', 'UF vazia'], ['p', 'Preenchidos']];
   function renderLista() {
     const el = raiz(); if (!el) return;
     ST.view = 'lista';
     const C = ST.col;
     const opts = (lista, atual) => lista.map(o => '<option value="' + H(o[0]) + '"' + (atual === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('');
     // Filtro embaixo de cada título (padrão do site: todas as colunas têm filtro, sempre abaixo dos títulos)
-    const caixa = (k, ph, estilo) => '<input class="si" id="socF_' + k + '" placeholder="' + ph + '" value="' + H(C[k]) + '" oninput="Socios._col(\'' + k + '\',this.value)" style="' + (estilo || 'width:100%') + ';font-size:11px">';
+    const caixa = (k, ph, estilo, off) => '<input class="si" id="socF_' + k + '" placeholder="' + ph + '" value="' + H(C[k]) + '" oninput="Socios._col(\'' + k + '\',this.value)" style="' + (estilo || 'width:100%') + ';font-size:11px"' + (off ? ' disabled' : '') + '>';
     const th = (corpo, extra) => '<th style="background:var(--ink2);padding:3px 4px;text-transform:none;font-weight:400;' + (extra || '') + '">' + corpo + '</th>';
-    const filtros = '<tr class="pdf-pular">' + th(caixa('nome', '🔎')) + th(caixa('doc', '🔎')) + th(caixa('cid', '🔎')) + th(caixa('email', '🔎')) + th(caixa('cel', '🔎'))
+    // coluna com seletor "Todos / Vazios / Preenchidos" ao lado do campo de busca (mesmo jeito da coluna Empresas)
+    const par = (k, vk, opc, dica) => th('<div style="display:flex;gap:4px"><select class="si" id="socF_' + vk + '" title="' + dica + '" onchange="Socios._col(\'' + vk + '\',this.value)" style="width:88px;font-size:11px">' + opts(opc, C[vk]) + '</select>' + caixa(k, '🔎', 'flex:1;min-width:60px;width:auto', C[vk] === 'v') + '</div>');
+    const filtros = '<tr class="pdf-pular">' + th(caixa('nome', '🔎'))
+      + par('doc', 'docV', OPC_V, 'Mostrar só quem está com o CPF/CNPJ vazio ou só quem tem preenchido')
+      + par('cid', 'cidV', OPC_VC, 'Mostrar só quem está com a cidade (ou a UF) vazia ou só quem tem preenchido')
+      + par('email', 'emailV', OPC_V, 'Mostrar só quem está com o e-mail vazio ou só quem tem preenchido')
+      + par('cel', 'celV', OPC_V, 'Mostrar só quem está com o celular vazio ou só quem tem preenchido')
       + th('<div style="display:flex;gap:4px"><select class="si" id="socF_empSel" onchange="Socios._col(\'empSel\',this.value)" style="width:auto;font-size:11px">' + opts([['', 'Todas'], ['com', 'Com empresa'], ['sem', 'Sem empresa']], C.empSel) + '</select>' + caixa('emp', '🔎 empresa', 'flex:1;min-width:90px;width:auto') + '</div>')
       + th('<select class="si" id="socF_cad" onchange="Socios._col(\'cad\',this.value)" style="width:100%;font-size:11px">' + opts(OPC_CAD, C.cad) + '</select>')
       + th('<button type="button" class="btn bo bsm" style="padding:2px 8px;font-size:11px" title="Limpar todos os filtros" onclick="Socios._limpar()">✕</button>', 'text-align:center') + '</tr>';
@@ -556,6 +564,12 @@
       if (C.empSel === 'com' && !x.v.length) return false;
       if (C.empSel === 'sem' && x.v.length) return false;
       if (F.emp && !norm(x.v.map(v => v.empresa).join(' ')).includes(F.emp)) return false;
+      // vazios / preenchidos (campo sem nada, sem contar espaços)
+      const vz = { doc: !dig(r.doc), cid: !String(r.cidade || '').trim(), uf: !String(r.uf || '').trim(), email: !String(r.email || '').trim(), cel: !dig(r.celular) };
+      if ((C.docV === 'v' && !vz.doc) || (C.docV === 'p' && vz.doc)) return false;
+      if ((C.cidV === 'v' && !vz.cid) || (C.cidV === 'u' && !vz.uf) || (C.cidV === 'p' && (vz.cid || vz.uf))) return false;
+      if ((C.emailV === 'v' && !vz.email) || (C.emailV === 'p' && vz.email)) return false;
+      if ((C.celV === 'v' && !vz.cel) || (C.celV === 'p' && vz.cel)) return false;
       if (C.cad === 'ok' && x.f.length) return false;
       if (C.cad === 'inc' && !x.f.length) return false;
       if (C.cad.indexOf('f:') === 0 && x.f.indexOf(C.cad.slice(2)) < 0) return false;
@@ -580,7 +594,12 @@
   }
   const _busca = v => { ST.busca = v; renderCorpo(); };
   const _filtro = v => { ST.filtro = v; renderCorpo(); };
-  const _col = (k, v) => { ST.col[k] = v; renderCorpo(); };
+  const _col = (k, v) => {
+    ST.col[k] = v;
+    // "Vazios" não combina com texto digitado no mesmo campo: limpa e desliga o campo de busca daquela coluna
+    if (/V$/.test(k)) { const base = k.slice(0, -1), inp = document.getElementById('socF_' + base); if (inp) { if (v === 'v') { inp.value = ''; ST.col[base] = ''; } inp.disabled = v === 'v'; } }
+    renderCorpo();
+  };
   const _limpar = () => { ST.col = COL0(); ST.busca = ''; ST.filtro = 'todos'; renderLista(); };
 
   // ── ficha ──
