@@ -7,9 +7,36 @@
   const E = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fm = v => typeof _fmt === 'function' ? _fmt(v) : String(v);
   let linhas = [], busca = '';
+  // classificação e filtros da lista (pedido do dono 22/12/2026: "crie filtro e classifique por ID") — padrão: por ID, do menor para o maior
+  let ordem = { col: 'id', dir: 1 };
+  const filtros = { id: '', emp: '', apl: '', sit: '' };
   const mesAtual = () => { try { return String(S.fechAtual()); } catch (e) { return new Date().toISOString().slice(0, 7); } };
   const ate = m => { const [a, n] = m.split('-').map(Number); return n === 12 ? (a + 1) + '-01-01' : a + '-' + String(n + 1).padStart(2, '0') + '-01'; };
   const empNome = eid => { try { const e = S.emps().find(x => String(x.eid) === String(eid)); return e ? e.nome : ''; } catch (e) { return ''; } };
+  const somaDias = (d, n) => { const t = new Date(d + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+
+  // 22/12/2026 (Adelpe entrou no módulo): conta no modelo Fluxo (Fast Lube, Rufato, Adelpe…) — o extrato REAL é só o que está como 'referencia'; as linhas que vêm
+  // do Excel/Fluxo são outra coisa e, se entrassem na conta, o saldo do dia e o "já existe no extrato" dobrariam. Antes da data de início do modelo vale o extrato comum.
+  const noFluxo = (eid, conta, data) => typeof _flContaRef === 'function' && _flContaRef(eid, conta)
+    && !(typeof _flDesdeRef === 'function' && _flDesdeRef(eid) && String(data || '') < _flDesdeRef(eid));
+  const extratoReal = (eid, conta, l) => !noFluxo(eid, conta, l.data_pagamento) || l.status_conciliacao === 'referencia';
+
+  // Acha, no extrato oficial, a linha que JÁ representa este movimento: mesma conta, dia e valor, no sentido certo, ainda sem ligação a outro movimento.
+  // Aceita também o "Ajuste manual …" lançado à mão até 3 dias depois (o relatório do Itaú não traz o resgate do último dia do mês; o usuário ajusta no dia seguinte).
+  // Devolve {linha} (null se não achou) ou {erro}. Usado pelo botão manual e pelo motor: o que já está no extrato só é LIGADO, nunca gerado de novo.
+  async function acharLinhaExistente(eid, a, m, vx, ehA) {
+    const ex = await _supaClient.from('lancamentos_extrato').select('id,data_pagamento,valor_entrada,valor_saida,status_conciliacao,origem_importacao,historico_bancario')
+      .eq('empresa_eid', String(eid)).eq('conta_bancaria_id', a.conta_bancaria_id).gte('data_pagamento', m.data).lte('data_pagamento', somaDias(m.data, 3)).neq('status_conciliacao', 'ignorado');
+    if (ex.error) return { erro: ex.error.message };
+    const certo = l => Math.abs(Number(ehA ? l.valor_saida : l.valor_entrada) - vx) < 0.005 && !(Number(ehA ? l.valor_entrada : l.valor_saida) > 0);
+    const cand = (ex.data || []).filter(l => extratoReal(eid, a.conta_bancaria_id, l) && certo(l)
+      && (l.data_pagamento === m.data || (l.origem_importacao === 'manual' && /ajuste manual/i.test(l.historico_bancario || ''))))
+      .sort((x, y) => (x.data_pagamento === m.data ? 0 : 1) - (y.data_pagamento === m.data ? 0 : 1) || x.id - y.id);
+    if (!cand.length) return { linha: null };
+    const lg = await _supaClient.from('aplicacoes_financeiras_movimentos').select('lancamento_extrato_id').in('lancamento_extrato_id', cand.map(c => c.id));
+    const usados = new Set((lg.data || []).map(x => x.lancamento_extrato_id));
+    return { linha: cand.find(c => !usados.has(c.id)) || null };
+  }
 
   async function carregar(mes) {
     const { data: aps, error } = await _supaClient.from('aplicacoes_financeiras')
@@ -26,7 +53,7 @@
     const porEmp = {};
     (aps || []).forEach(a => { (porEmp[a.empresa_eid] = porEmp[a.empresa_eid] || { eid: a.empresa_eid, aps: [], mov: 0, pend: 0, ok: 0 }).aps.push(a); });
     movs.forEach(m => { const a = (aps || []).find(x => x.id === m.aplicacao_id); if (!a) return; const L = porEmp[a.empresa_eid]; L.mov++; if (m.lancamento_extrato_id) L.ok++; else L.pend++; });
-    linhas = Object.values(porEmp).sort((x, y) => empNome(x.eid).localeCompare(empNome(y.eid), 'pt-BR'));
+    linhas = Object.values(porEmp);
   }
 
   async function render() {
@@ -34,19 +61,56 @@
     const mes = (document.getElementById('aplicfinModMes') || {}).value || mesAtual();
     el.innerHTML = '<div style="padding:20px;color:var(--slate)">Carregando…</div>';
     try { await carregar(mes); } catch (e) { el.innerHTML = '<div style="padding:20px;color:var(--red)">Erro ao carregar: ' + E(e.message || e) + '</div>'; return; }
-    const t = busca.trim().toLowerCase();
-    const L = linhas.filter(l => !t || (String(l.eid) + ' ' + empNome(l.eid) + ' ' + l.aps.map(a => a.nome).join(' ')).toLowerCase().includes(t));
-    el.innerHTML = '<div style="font-size:12px;color:var(--slate);margin:6px 0 10px">' + L.length + ' empresa(s) usam Aplicações Automáticas. "Pendente" = aplicação ou resgate do mês que ainda não foi levado ao Extrato Bancário.</div>'
+    // cabeçalho clicável (classifica) + linha de filtros por coluna; as linhas da tabela são desenhadas por desenhar() sem ir ao banco de novo
+    const th = (col, txt, extra) => '<th style="padding:8px;cursor:pointer;user-select:none;white-space:nowrap' + (extra || '') + '" title="Clique para classificar" onclick="AplicFinMod.ordenar(\'' + col + '\')">' + txt + ' <span id="aplicfinSeta_' + col + '" style="color:var(--teal)"></span></th>';
+    const fi = (campo, ph, larg) => '<input class="fi" type="search" value="' + E(filtros[campo]) + '" placeholder="' + ph + '" style="width:' + larg + ';box-sizing:border-box;font-size:12px;padding:4px 6px" oninput="AplicFinMod.filtro(\'' + campo + '\',this.value)">';
+    const sit = [['', 'Todas'], ['pend', 'Com pendência'], ['ok', 'Sem pendência'], ['mov', 'Com movimento no mês']];
+    el.innerHTML = '<div style="font-size:12px;color:var(--slate);margin:6px 0 10px"><span id="aplicfinModContagem"></span> "Pendente" = aplicação ou resgate do mês que ainda não foi levado ao Extrato Bancário.</div>'
+      + '<div class="hide-in-print" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 8px">'
+      + '<label style="font-size:12px;color:var(--slate)">Situação <select class="fi" style="font-size:12px;padding:4px 6px" onchange="AplicFinMod.filtro(\'sit\',this.value)">' + sit.map(o => '<option value="' + o[0] + '"' + (filtros.sit === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>'
+      + '<button class="btn bo bsm" onclick="AplicFinMod.limparFiltros()">Limpar filtros</button></div>'
       + '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="text-align:left;border-bottom:2px solid var(--border)">'
-      + '<th style="padding:8px">Empresa</th><th style="padding:8px">Aplicações</th><th style="padding:8px;text-align:right">Movimentos no mês</th><th style="padding:8px;text-align:right">Já no extrato</th><th style="padding:8px;text-align:right">Pendentes</th><th style="padding:8px"></th></tr></thead><tbody>'
-      + L.map(l => '<tr style="border-bottom:1px solid var(--border)"><td style="padding:8px;font-weight:600">' + E(l.eid) + ' - ' + E(empNome(l.eid)) + '</td>'
+      + th('id', 'ID') + th('nome', 'Empresa') + '<th style="padding:8px">Aplicações</th>' + th('mov', 'Movimentos no mês', ';text-align:right') + th('ok', 'Já no extrato', ';text-align:right') + th('pend', 'Pendentes', ';text-align:right') + '<th style="padding:8px"></th></tr>'
+      + '<tr class="hide-in-print" style="border-bottom:1px solid var(--border)"><th style="padding:4px 8px;width:100px">' + fi('id', 'ID (ex.: 89, 114)', '100px') + '</th><th style="padding:4px 8px">' + fi('emp', 'filtrar empresa', '100%') + '</th><th style="padding:4px 8px">' + fi('apl', 'filtrar aplicação ou banco', '100%') + '</th><th></th><th></th><th></th><th></th></tr>'
+      + '</thead><tbody id="aplicfinModCorpo"></tbody></table></div>';
+    desenhar();
+  }
+
+  // aplica a busca, os filtros e a classificação (sem ir ao banco de novo) e desenha só as linhas da tabela
+  function desenhar() {
+    const tb = document.getElementById('aplicfinModCorpo'); if (!tb) return;
+    const t = busca.trim().toLowerCase();
+    const ids = filtros.id.toLowerCase().split(/[\s,;]+/).filter(Boolean);   // vários IDs separados por vírgula ou espaço; cada um vale "começa com"
+    const emp = filtros.emp.trim().toLowerCase(), apl = filtros.apl.trim().toLowerCase();
+    const aplTxt = l => l.aps.map(a => a.nome + ' ' + ((a.agencias_bancarias && a.agencias_bancarias.banco_nome) || '')).join(' ');
+    const L = linhas.filter(l => {
+      const nome = empNome(l.eid);
+      if (t && !(String(l.eid) + ' ' + nome + ' ' + aplTxt(l)).toLowerCase().includes(t)) return false;
+      if (ids.length && !ids.some(x => String(l.eid).startsWith(x))) return false;
+      if (emp && !nome.toLowerCase().includes(emp)) return false;
+      if (apl && !aplTxt(l).toLowerCase().includes(apl)) return false;
+      if (filtros.sit === 'pend' && !l.pend) return false;
+      if (filtros.sit === 'ok' && l.pend) return false;
+      if (filtros.sit === 'mov' && !l.mov) return false;
+      return true;
+    });
+    const num = l => { const n = Number(l.eid); return Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER; };
+    const val = { id: num, nome: l => empNome(l.eid).toLowerCase(), mov: l => l.mov, ok: l => l.ok, pend: l => l.pend }[ordem.col] || num;
+    L.sort((x, y) => { const a = val(x), b = val(y); const c = typeof a === 'string' ? a.localeCompare(b, 'pt-BR') : a - b; return (c || num(x) - num(y)) * ordem.dir; });
+    tb.innerHTML = L.length ? L.map(l => '<tr style="border-bottom:1px solid var(--border)"><td style="padding:8px;font-weight:700;white-space:nowrap">' + E(l.eid) + '</td><td style="padding:8px;font-weight:600">' + E(empNome(l.eid)) + '</td>'
         + '<td style="padding:8px;font-size:12px">' + l.aps.map(a => E(a.nome) + (a.agencias_bancarias ? ' <span style="color:var(--slate)">(' + E(a.agencias_bancarias.banco_nome || '') + ')</span>' : '')).join('<br>') + '</td>'
         + '<td style="padding:8px;text-align:right">' + l.mov + '</td><td style="padding:8px;text-align:right">' + l.ok + '</td>'
         + '<td style="padding:8px;text-align:right;font-weight:700;color:' + (l.pend ? '#b45309' : 'var(--teal)') + '">' + l.pend + '</td>'
         + '<td style="padding:8px;white-space:nowrap"><button class="btn bo bsm" onclick="AplicFinMod.detalhe(\'' + E(l.eid) + '\')">Ver movimentos</button> <button class="btn bo bsm" onclick="AplicFinMod.abrir(\'' + E(l.eid) + '\')">Abrir na empresa</button> '
-        + '<button class="btn bsm" style="background:#ca8a04;color:#fff;border-color:#ca8a04" ' + (l.pend ? '' : 'disabled title="Nada pendente neste mês"') + ' onclick="AplicFinMod.gerar(\'' + E(l.eid) + '\')">🏦 Gerar no extrato</button></td></tr><tr><td colspan="6" style="padding:0 8px"><div id="aplicfinDet_' + E(l.eid) + '"></div></td></tr>').join('')
-      + '</tbody></table></div>';
+        + '<button class="btn bsm" style="background:#ca8a04;color:#fff;border-color:#ca8a04" ' + (l.pend ? '' : 'disabled title="Nada pendente neste mês"') + ' onclick="AplicFinMod.gerar(\'' + E(l.eid) + '\')">🏦 Gerar no extrato</button></td></tr><tr><td colspan="7" style="padding:0 8px"><div id="aplicfinDet_' + E(l.eid) + '"></div></td></tr>').join('')
+      : '<tr><td colspan="7" style="padding:16px;color:var(--slate)">Nenhuma empresa com esses filtros.</td></tr>';
+    const c = document.getElementById('aplicfinModContagem'); if (c) c.textContent = (L.length !== linhas.length ? L.length + ' de ' + linhas.length : linhas.length) + ' empresa(s) usam Aplicações Automáticas.';
+    ['id', 'nome', 'mov', 'ok', 'pend'].forEach(k => { const s = document.getElementById('aplicfinSeta_' + k); if (s) s.textContent = ordem.col === k ? (ordem.dir === 1 ? '▲' : '▼') : ''; });
   }
+  // 1º clique classifica (ID e empresa do menor para o maior; números do maior para o menor); outro clique na mesma coluna inverte
+  function ordenar(col) { ordem = ordem.col === col ? { col, dir: -ordem.dir } : { col, dir: (col === 'id' || col === 'nome') ? 1 : -1 }; desenhar(); }
+  function filtro(campo, v) { filtros[campo] = String(v || ''); desenhar(); }
+  function limparFiltros() { Object.keys(filtros).forEach(k => { filtros[k] = ''; }); busca = ''; const b = document.getElementById('aplicfinModBusca'); if (b) b.value = ''; ordem = { col: 'id', dir: 1 }; render(); }
 
   // lista os movimentos do mês da empresa (aplicação e resgate) com o estado: já levado ao extrato ou pendente
   async function detalhe(eid) {
@@ -80,7 +144,7 @@
     if (esc === null) return;
     const v = String(esc).trim().toLowerCase().replace('líquido', 'liquido');
     if (!nomes[v]) { toast('Valor inválido. Use principal, bruto ou liquido.', 'err'); return; }
-    let gerados = 0, pulados = 0, erros = 0;
+    let gerados = 0, pulados = 0, erros = 0, ligados = 0;
     for (const a of l.aps) {
       let movsF = null;
       const { data: movs, error } = await _supaClient.from('aplicacoes_financeiras_movimentos').select('id,tipo,data,valor_bruto,valor_liquido,valor_principal')
@@ -91,6 +155,10 @@
       for (const m of (movsF || movs || [])) {
         if (!_lancctbAplicDeveIrParaExtrato(a, m.tipo)) { pulados++; continue; }
         const vx = _lancctbAplicValorParaExtrato(m.tipo, m.valor_principal, m.valor_bruto, m.valor_liquido, v), ehA = m.tipo === 'aplicacao';
+        // o que já está no extrato do banco (mesmo dia, valor e sentido) só é LIGADO ao movimento — gerar de novo dobraria o saldo (regra do dono: levar só o que falta)
+        const ach = await acharLinhaExistente(eid, a, m, Math.round(Number(vx) * 100) / 100, ehA);
+        if (ach.erro) { console.error(ach.erro); erros++; continue; }
+        if (ach.linha) { await _supaClient.from('aplicacoes_financeiras_movimentos').update({ lancamento_extrato_id: ach.linha.id }).eq('id', m.id); ligados++; continue; }
         const ref = (typeof _flContaRef === 'function' && _flContaRef(eid, a.conta_bancaria_id) && !(typeof _flDesdeRef === 'function' && _flDesdeRef(eid) && String(m.data || '') < _flDesdeRef(eid))) ? { status_conciliacao: 'referencia' } : {};
         const ins = await _supaClient.from('lancamentos_extrato').insert(Object.assign({
           empresa_eid: String(eid), conta_bancaria_id: a.conta_bancaria_id, data_pagamento: m.data, valor_saida: ehA ? vx : 0, valor_entrada: ehA ? 0 : vx,
@@ -101,7 +169,7 @@
         gerados++;
       }
     }
-    toast((gerados ? gerados + ' lançamento(s) gerado(s)' : 'Nada novo para gerar') + (pulados ? ', ' + pulados + ' pulado(s) (tipo desmarcado na aplicação)' : '') + (erros ? ', ' + erros + ' erro(s)' : '') + '.', erros ? 'err' : 'ok');
+    toast((gerados ? gerados + ' lançamento(s) gerado(s)' : 'Nada novo para gerar') + (ligados ? ', ' + ligados + ' já estava(m) no extrato (só liguei)' : '') + (pulados ? ', ' + pulados + ' pulado(s) (tipo desmarcado na aplicação)' : '') + (erros ? ', ' + erros + ' erro(s)' : '') + '.', erros ? 'err' : 'ok');
     render();
   }
 
@@ -145,12 +213,10 @@
       const vx = Math.round(Number(_lancctbAplicValorParaExtrato(m.tipo, m.valor_principal, m.valor_bruto, m.valor_liquido, a.valor_usar_extrato || 'principal')) * 100) / 100;
       if (!(vx > 0)) continue;
       // já existe no extrato? (mesma conta, dia e valor, no sentido certo, ainda sem ligação a outro movimento) → só LIGA (não muda saldo nenhum)
-      const ex = await _supaClient.from('lancamentos_extrato').select('id,valor_entrada,valor_saida').eq('empresa_eid', eid).eq('conta_bancaria_id', a.conta_bancaria_id).eq('data_pagamento', m.data).neq('status_conciliacao', 'ignorado');
-      if (ex.error) { rel.avisos.push('extrato: ' + ex.error.message); continue; }
-      const cand = (ex.data || []).filter(l => Math.abs(Number(ehA ? l.valor_saida : l.valor_entrada) - vx) < 0.005 && !(Number(ehA ? l.valor_entrada : l.valor_saida) > 0));
-      const usados = new Set(); if (cand.length) { const lg = await _supaClient.from('aplicacoes_financeiras_movimentos').select('lancamento_extrato_id').in('lancamento_extrato_id', cand.map(c => c.id)); (lg.data || []).forEach(x => usados.add(x.lancamento_extrato_id)); }
-      const livre = cand.find(c => !usados.has(c.id));
-      if (livre) { await _supaClient.from('aplicacoes_financeiras_movimentos').update({ lancamento_extrato_id: livre.id }).eq('id', m.id); rel.ligados++; continue; }
+      // conta no modelo Fluxo: só vale a linha do extrato REAL ('referencia'); "Ajuste manual…" lançado até 3 dias depois também conta (22/12/2026, Adelpe)
+      const ach = await acharLinhaExistente(eid, a, m, vx, ehA);
+      if (ach.erro) { rel.avisos.push('extrato: ' + ach.erro); continue; }
+      if (ach.linha) { await _supaClient.from('aplicacoes_financeiras_movimentos').update({ lancamento_extrato_id: ach.linha.id }).eq('id', m.id); rel.ligados++; continue; }
       aCriar.push({ m, a, ehA, vx });
     }
     if (aCriar.length) {
@@ -159,8 +225,9 @@
       const dia = d => d.split('-').reverse().slice(0, 2).join('/');
       const [aa, nn] = mes.split('-').map(Number), mesAnt = nn === 1 ? (aa - 1) + '-12' : aa + '-' + String(nn - 1).padStart(2, '0');
       const liqPorDia = async (conta, de, ateD) => {
-        const q = await _lancctbFetchTudo(() => _supaClient.from('lancamentos_extrato').select('id,data_pagamento,valor_entrada,valor_saida,origem_importacao,historico_bancario').eq('empresa_eid', eid).eq('conta_bancaria_id', conta).neq('status_conciliacao', 'ignorado').gte('data_pagamento', de).lt('data_pagamento', ateD));
-        const m = {}; (q.data || []).forEach(l => { const o = m[l.data_pagamento] = m[l.data_pagamento] || { net: 0, aplic: false }; o.net += Number(l.valor_entrada || 0) - Number(l.valor_saida || 0); if (l.origem_importacao === 'aplicacao_financeira' || /aplica|resgate|rende|invest|aut mais/i.test(l.historico_bancario || '')) o.aplic = true; });
+        const q = await _lancctbFetchTudo(() => _supaClient.from('lancamentos_extrato').select('id,data_pagamento,valor_entrada,valor_saida,origem_importacao,historico_bancario,status_conciliacao').eq('empresa_eid', eid).eq('conta_bancaria_id', conta).neq('status_conciliacao', 'ignorado').gte('data_pagamento', de).lt('data_pagamento', ateD));
+        // conta no modelo Fluxo: o saldo do dia é o do extrato REAL ('referencia'); contar também as linhas do Fluxo/Excel dobrava tudo (Adelpe, 22/12/2026)
+        const m = {}; (q.data || []).filter(l => extratoReal(eid, conta, l)).forEach(l => { const o = m[l.data_pagamento] = m[l.data_pagamento] || { net: 0, aplic: false }; o.net += Number(l.valor_entrada || 0) - Number(l.valor_saida || 0); if (l.origem_importacao === 'aplicacao_financeira' || /aplica|resgate|rende|invest|aut mais/i.test(l.historico_bancario || '')) o.aplic = true; });
         return m;
       };
       const zera = {}, dias = {};
@@ -206,5 +273,5 @@
     const m = document.getElementById('aplicfinModMes'); if (m && !m.value) m.value = mesAtual();
     render();
   }
-  root.AplicFinMod = { iniciar, render, abrir, gerar, automatico, desfazerGerados, detalhe, busca: v => { busca = v; render(); } };
+  root.AplicFinMod = { iniciar, render, abrir, gerar, automatico, desfazerGerados, detalhe, ordenar, filtro, limparFiltros, busca: v => { busca = v; desenhar(); } };
 })(window);
