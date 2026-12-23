@@ -1189,6 +1189,13 @@
     root.__flEtapa = 'lendo o extrato bancário';
     const ref = (await carregarRef(conta, p)).filter(r => diasSel.has(r.data_pagamento));
     if (!ref.length) { toast('Não há extrato bancário (aba Extrato Bancário) desta conta nos dias escolhidos. Suba o extrato lá primeiro.', 'err'); return; }
+    // 23/12/2026 (dono, Adelpe nov/2026): "a base é sempre o Fluxo de Caixa; o extrato complementa" — antes de trazer, tira do Registro a linha do extrato que repete uma linha do Fluxo (mesmo dia/valor/sentido)
+    try {
+      root.__flEtapa = 'conferindo se o extrato repete linhas do Fluxo';
+      const fp = await root._flFluxoPrevalece(p.de, p.ate, false, diasSel);
+      if (fp.ignoradas) toast('A base é o Fluxo: ' + fp.ignoradas + ' linha(s) do extrato que repetiam linhas do Fluxo foram ignoradas (nada foi apagado; as que estavam classificadas voltaram a pendente no Fluxo, para classificar com a nota exata).', 'ok');
+      else if (fp.adiado) toast('Atenção: ' + fp.pares.length + ' linhas do extrato repetem linhas do Fluxo (a base é o Fluxo). São muitas para a Automação ignorar sozinha — rode "Trazer recebimentos/pagamentos do extrato" à mão no Registro para confirmar.', 'err');
+    } catch (e) { console.warn('Fluxo é a base:', e); }
     root.__flEtapa = 'comparando com o Fluxo (entrada/saída)';
     if (cfg().corrigeSentido) { try { await corrigirSentido(conta, ref, true); } catch (e) { console.warn('Corrigir sentido:', e); } }
     const novas = []; let nEnt = 0, nSai = 0, explicadas = 0, explicadasOutroDia = 0;
@@ -1913,6 +1920,45 @@
     if (!(await marcarIgnorado([id], ignorar))) return;
     toast(ignorar ? 'Linha ignorada: fora do saldo e do TXT. Rode "Trazer recebimentos e pagamentos do extrato" de novo se quiser que o extrato assuma o lugar dela.' : 'Linha voltou a ser considerada (pendente).', 'ok');
     renderLancctbRegistroContabil();
+  };
+  // ── "A base é sempre o Fluxo de Caixa; o extrato complementa" (pedido do dono 23/12/2026, Adelpe nov/2026) ──
+  // Quando o extrato já estava no Registro e o Fluxo chegou depois, a mesma movimentação (mesmo dia, valor e sentido) ficou DUAS vezes: a linha do Fluxo e a "Extrato · pagamento/recebimento".
+  // Regra do dono: "valor igual, você vai escolher o do extrato para não pegar o do fluxo? Não pode." — o Fluxo já traz o número da nota (amarra com mais exatidão). Fica a do FLUXO; a do extrato é
+  // IGNORADA (se já estava classificada, a classificação é estornada e NF/comprovante liberados; nada é apagado e "↩ Desfazer ignorar" volta). Só mexe onde o Registro tem MAIS linhas do que o banco
+  // no mesmo dia/valor/sentido (excesso sobre o extrato real): se o banco tem as duas, a do extrato é complemento de verdade e fica. simular=true só calcula (não grava).
+  // Devolve { pares:[{f,e}], ignoradas, adiado }.  Na Automação, mais de 40 pares de uma vez NÃO são aplicados (aviso: revise antes), para nunca mexer em massa sem o dono ver.
+  root._flFluxoPrevalece = async function (de, ate, simular, dias) {
+    const vazio = { pares: [], ignoradas: 0, adiado: false };
+    if (!ativo()) return vazio;
+    const conta = contaAtual(), p = (de && ate) ? { de, ate } : periodo(); if (!conta || !p.de || !p.ate) return vazio;
+    const ref = await carregarRef(conta, p);
+    const chave = (d, ent, sai) => d + '|' + (Number(ent) > 0 && !(Number(sai) > 0) ? 'E' : 'S') + '|' + cents(Number(ent) > 0 ? ent : sai);
+    const nRef = new Map(); ref.forEach(r => { const k = chave(r.data_pagamento, r.valor_entrada, r.valor_saida); nRef.set(k, (nRef.get(k) || 0) + 1); });
+    const regQ = await todosPorId(() => _supaClient.from('lancamentos_extrato').select('id,data_pagamento,valor_entrada,valor_saida,fonte,status_conciliacao,observacao').eq('empresa_eid', EID()).eq('conta_bancaria_id', conta)
+      .gte('data_pagamento', p.de).lte('data_pagamento', p.ate).not('status_conciliacao', 'in', '(ignorado,reabsorvido,referencia)'));
+    if (regQ.error) falhouLeitura(regQ.error); // leitura incompleta nunca decide nada
+    const reg = regQ.data || [];
+    const grupos = new Map(); reg.forEach(x => { const k = chave(x.data_pagamento, x.valor_entrada, x.valor_saida); if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(x); });
+    const pares = [];
+    grupos.forEach((ls, k) => {
+      const F = ls.filter(x => x.fonte === 'fluxo'), E = ls.filter(x => x.fonte === 'extrato_receb' || x.fonte === 'extrato_compl');
+      const excesso = ls.length - (nRef.get(k) || 0);
+      if (!F.length || !E.length || excesso <= 0) return;
+      if (dias && dias.size && !dias.has(ls[0].data_pagamento)) return;
+      // ignora primeiro a do extrato ainda pendente (menos mexida) e só depois a já classificada
+      const ordem = E.slice().sort((a, b) => (a.status_conciliacao === 'pendente' ? 0 : 1) - (b.status_conciliacao === 'pendente' ? 0 : 1) || a.id - b.id);
+      ordem.slice(0, Math.min(excesso, E.length, F.length)).forEach((e, i) => pares.push({ f: F[i], e }));
+    });
+    if (simular || !pares.length) return { pares, ignoradas: 0, adiado: false };
+    if (root.__flAuto && pares.length > 40) return { pares, ignoradas: 0, adiado: true };
+    const ids = pares.map(x => x.e.id), lig = [];
+    for (let i = 0; i < ids.length; i += 200) { const q = await _supaClient.from('fluxo_caixa_lancamentos').select('id,lancamento_extrato_id').in('lancamento_extrato_id', ids.slice(i, i + 200)); (q.data || []).forEach(x => lig.push(x)); }
+    if (!(await marcarIgnorado(ids, true))) return { pares, ignoradas: 0, adiado: false };
+    // o item do Fluxo que estava ligado à linha do extrato passa a ligar a linha do Fluxo (o "desclassificar" soltou o vínculo)
+    for (const x of lig) { const par = pares.find(q => q.e.id === x.lancamento_extrato_id); if (par) { try { await _supaClient.from('fluxo_caixa_lancamentos').update({ lancamento_extrato_id: par.f.id, status_associado: 'associado', conta_bancaria_id: Number(conta) }).eq('id', x.id); } catch (e) { console.warn('religar item do Fluxo', e); } } }
+    const hoje = new Date().toLocaleDateString('pt-BR');
+    for (const par of pares) { try { await _supaClient.from('lancamentos_extrato').update({ observacao: ((par.e.observacao ? par.e.observacao + ' ' : '') + '[' + hoje + '] Ignorada: a base é o Fluxo de Caixa (linha #' + par.f.id + ', mesmo dia e valor). Nada foi apagado.').slice(0, 500) }).eq('id', par.e.id); } catch (e) {} }
+    return { pares, ignoradas: ids.length, adiado: false };
   };
   // Pedido do usuário 18/11/2026: botão para ver SÓ as ignoradas (depois de Limpar filtros) e "Desfazer ignorar" das linhas marcadas (ao lado do Classificar/Desclassificar em lote).
   root._flBtnSoIgnoradas = () => (ativo() ? '<button class="btn bo" onclick="_flSoIgnoradas()" title="Mostra só as linhas ignoradas deste banco/mês (clique de novo para voltar a todas). Marque as que quiser e use ↩ Desfazer ignorar, ao lado do Classificar em lote.">' + (_lancctbRegistroStatus === 'ignorado' ? '👁 Mostrar todas' : '🚫 Só ignoradas') + '</button>' : '');
