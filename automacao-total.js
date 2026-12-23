@@ -367,19 +367,23 @@
     return v.some(r => r.conta == null || ids.includes(String(r.conta)));
   }
   // lançamentos: quantas linhas do extrato do mês ainda estão sem classificação (pedido do dono 10/12/2026)
+  const txtDoMesGerado = (eid, mes) => { try { return (typeof getMenuFinalizado === 'function' && (getMenuFinalizado('lancctb', eid) || '').slice(0, 7) >= mes) || ((S.g('lancctb_txts_gerados_' + eid) || {})[mes] || []).length > 0; } catch (e) { return false; } };
   function situacaoLanc(eid, mes, x) {
     const l = (IMP.linhas.get('lanc|' + eid + '|' + mes) || [])[0];
     // TXT do mês já gerado (feito à mão ou aqui) = tudo que vem antes dele está cumprido (pedido do dono 15/12/2026)
-    try { if ((typeof getMenuFinalizado === 'function' && (getMenuFinalizado('lancctb', eid) || '').slice(0, 7) >= mes) || ((S.g('lancctb_txts_gerados_' + eid) || {})[mes] || []).length) return { st: 'ok', conta: 'TXT do mês já gerado', msg: 'TXT do mês já gerado: lançamentos considerados cumpridos' }; } catch (e) {}
+    if (txtDoMesGerado(eid, mes)) return { st: 'ok', conta: 'TXT do mês já gerado', msg: 'TXT do mês já gerado: lançamentos considerados cumpridos' };
     if (!l) return null;                                   // sem extrato no site: segue a anotação / marcação à mão
-    const tot = +l.total, falta = +l.pendentes;
-    if (!falta) return { st: 'ok', conta: 'Todos os ' + tot + ' lançamentos classificados', msg: 'Todos os ' + tot + ' lançamentos do extrato estão classificados' };
+    const tot = +l.total, falta = +l.pendentes, rr = x && x.empresas && x.empresas[eid], saldo = (rr && rr.saldo) || '';   // saldo: ponto de atenção anotado pelo Processar (conta com aplicação automática com saldo fora do normal, 23/12/2026)
+    if (!falta) return saldo ? { st: 'falha', tipo: 'saldo', conta: '⚠ saldo do banco fora do normal', msg: 'Todos os ' + tot + ' lançamentos estão classificados, MAS:\n' + saldo }
+      : { st: 'ok', conta: 'Todos os ' + tot + ' lançamentos classificados', msg: 'Todos os ' + tot + ' lançamentos do extrato estão classificados' };
     const conta = 'Faltam ' + falta + ' de ' + tot + ' lançamentos', r = x && x.empresas && x.empresas[eid];
-    return { st: falta < tot || r ? 'parcial' : '', conta, msg: conta };
+    return { st: falta < tot || r ? 'parcial' : '', conta, msg: conta + (saldo ? '\n' + saldo : '') };
   }
   // o mês só é concluído com o TXT gerado (pedido do dono 11/12/2026) — vale o feito por aqui ou à mão no Registro Contábil
   function situacaoTxt(eid, mes, x) {
     const l = situacaoLanc(eid, mes, AT.run[mes] && AT.run[mes].linhas.lanc), r = x && x.empresas && x.empresas[eid];
+    // 23/12/2026 (dono): saldo do banco fora do normal (conta com aplicação automática) = TXT travado, aviso vermelho até resolver e processar de novo
+    if (r && r.st === 'falha' && r.tipo === 'saldo' && !txtDoMesGerado(eid, mes)) return { st: 'falha', tipo: 'saldo', conta: '⚠ saldo do banco fora do normal — TXT travado', msg: r.msg || r.saldo || 'Saldo do banco fora do normal' };
     if (l && l.st !== 'ok') return { st: '', conta: 'TXT ainda não gerado', msg: 'TXT ainda não gerado: ' + l.msg };
     if ((r && r.st === 'ok') || (typeof getMenuFinalizado === 'function' && (getMenuFinalizado('lancctb', eid) || '') >= mes)) return { st: 'ok', conta: 'TXT gerado', msg: (r && r.msg) || 'TXT gerado' };
     if (!l && !r) return null;                              // sem extrato no site: segue a marcação à mão
@@ -661,7 +665,7 @@
     };
   }
 
-  const TIPO_FALHA = { nao_achou: 'Não achei o arquivo', leitura: 'Achei, mas deu problema na leitura', cadastro: 'Falta cadastro ou pasta' };
+  const TIPO_FALHA = { nao_achou: 'Não achei o arquivo', leitura: 'Achei, mas deu problema na leitura', cadastro: 'Falta cadastro ou pasta', saldo: '⚠ Saldo do banco fora do normal (TXT travado)' };
   const campoJust = (just, eid) => '<input class="fi" data-just="' + E(eid) + '" value="' + E(just[eid] || '') + '" placeholder="justificativa" style="width:100%;min-width:150px;padding:3px 6px;font-size:12px">';
   async function salvarJust(id, mes, eid, texto) {
     try {
@@ -753,7 +757,7 @@
       .sort((a, c) => Number(a.eid) - Number(c.eid));
     const rot = g => g === 'ok' ? '<b style="color:#16a34a">✓ concluído</b>' : g === 'pulada' ? 'pulada' : g === 'parcial' ? '<b style="color:#d97706">… processada, não finalizada</b>' : g === '' ? '<span style="color:var(--slate)">não processada</span>' : '<b style="color:#dc2626">✗ ' + (TIPO_FALHA[g] || 'falhou') + '</b>';
     janelaRel(l, mes, empSel() ? 'Só a empresa escolhida no topo' : (id === 'pastas' ? rows.length : apl.length) + ' empresa(s) se aplicam',
-      { leitura: TIPO_FALHA.leitura, nao_achou: TIPO_FALHA.nao_achou, cadastro: TIPO_FALHA.cadastro, falha: 'Falhou', parcial: 'Processadas, não finalizadas', '': 'Não processadas', ok: 'Concluídas', pulada: 'Puladas' },
+      { saldo: TIPO_FALHA.saldo, leitura: TIPO_FALHA.leitura, nao_achou: TIPO_FALHA.nao_achou, cadastro: TIPO_FALHA.cadastro, falha: 'Falhou', parcial: 'Processadas, não finalizadas', '': 'Não processadas', ok: 'Concluídas', pulada: 'Puladas' },
       ['Empresa', 'Situação', 'O que aconteceu'],
       rows.map(x => ({ eid: x.eid, g: x.g, cols: [linkEmp(x.eid, nomeEmp(x.eid)), rot(x.g), '<span style="white-space:pre-wrap">' + E(x.r.msg || '') + '</span>'] })));
   }
@@ -1230,8 +1234,10 @@
     if (ehLma(eid) || !window.AplicFinMod) return null;
     const rel = await AplicFinMod.automatico(eid, mes);
     if (!rel) return null;
-    const msg = [rel.ligados ? rel.ligados + ' já no extrato (ligado)' : '', rel.gerados ? rel.gerados + ' levado(s) ao extrato' : '', ...rel.avisos].filter(Boolean).join('; ') || 'nada a fazer';
-    await anotar('aplicauto', { [mes]: { [eid]: { st: rel.avisos.length ? 'parcial' : 'ok', msg } } });
+    // 23/12/2026 (dono): resgate/aplicação SOBEM ao extrato mesmo com o saldo do dia fora do normal; o que chama a atenção é o saldo do banco: conta com Aplicação Automática fecha o dia em ≈ R$ 1,00
+    let alerta = ''; try { alerta = await AplicFinMod.alertaDaEmpresa(eid, mes); } catch (e) { console.warn('saldo do banco', eid, e); }
+    const msg = [rel.ligados ? rel.ligados + ' já no extrato (ligado)' : '', rel.gerados ? rel.gerados + ' levado(s) ao extrato' : '', ...rel.avisos, alerta].filter(Boolean).join('; ') || 'nada a fazer';
+    await anotar('aplicauto', { [mes]: { [eid]: { st: rel.avisos.length || alerta ? 'parcial' : 'ok', msg } } });
     return rel;
   }
   async function rodarAplicAuto() {
@@ -1317,7 +1323,7 @@
     fechar();
     const aviso = window.toast, ir = window.goPage, abrirEmp = window.abrirLancctbEmpresa, perguntar = window.confirm, alertar = window.alert;
     const comFluxo = c => typeof _flContaRef === 'function' && _flContaRef(eid, c);
-    let gerados = 0, falta = 0, total = 0, semBater = 0; let criadosAplic = [], desfeitos = 0;
+    let gerados = 0, falta = 0, total = 0, semBater = 0; let criadosAplic = [], desfeitos = 0, saldoForaTxt = '';
     const emp = S.emps().find(e => String(e.eid) === eid) || {}, semFolha = ((emp.fechMes || {})[mes] || {}).fopag === 'na';
     const ocupado = () => aviso('Aguarde: Lançamentos Contábeis está processando a empresa ' + eid + ' por trás.', 'err');
     rodandoLanc = eid;
@@ -1376,17 +1382,26 @@
       const depois = await extratoDoMes(eid, de, ate);
       falta = depois.filter(x => x.status_conciliacao === 'pendente').length;
       total = depois.filter(x => ['pendente', 'conciliado'].includes(x.status_conciliacao)).length;
+      // 23/12/2026 (dono, Adelpe nov/2026): conta com APLICAÇÃO AUTOMÁTICA (Itaú Aut Mais, Bradesco Invest Fácil, BB Rende Fácil) fecha o dia em ≈ R$ 1,00 — negativo ou acima disso = faltou lançamento
+      // no extrato do banco. Mesmo que o Registro bata com o extrato, é PONTO DE ATENÇÃO: não gera o TXT e chama a atenção na linha. (Se a conferência falhar, o erro sobe e o Processar tenta de novo.)
+      const sfConta = {};   // por conta: null = sem aplicação automática; objeto = conferida
+      for (const c of contas) sfConta[c] = window.AplicFinMod ? await AplicFinMod.saldoForaDoNormal(eid, c, de, ate) : null;
+      const foraNormal = contas.map(c => sfConta[c] && sfConta[c].dias.length ? AplicFinMod.textoSaldo(sfConta[c]) : '').filter(Boolean); saldoForaTxt = foraNormal.join('\n');
       for (const c of contas.filter(comFluxo)) {
         await abrirConta(c); let d = await _flDiasSemBater(c, de, ate).catch(() => null);
         // saldo não bate e este processamento gerou aplicação/resgate nesta conta a partir do 1º dia que não bate → desfaz só o que ele gerou e confere de novo (dono, 15/12/2026)
-        const meus = Array.isArray(d) && d.length ? criadosAplic.filter(x => String(x.conta) === String(c) && x.data >= d[0]) : [];
+        // 23/12/2026: NÃO vale para conta com Aplicação Automática — o extrato da aplicação manda: o resgate/aplicação fica e o saldo fora do normal vira aviso (acima), nunca é escondido
+        const meus = Array.isArray(d) && d.length && !sfConta[c] ? criadosAplic.filter(x => String(x.conta) === String(c) && x.data >= d[0]) : [];
         if (meus.length && window.AplicFinMod) {
           try { desfeitos += await AplicFinMod.desfazerGerados(meus); await abrirConta(c); d = await _flDiasSemBater(c, de, ate).catch(() => null); } catch (e) { console.warn('desfazer aplicações', e); }
         }
         if (d === null || d.length) semBater++;
       }
-      if (!soTxt) await anotar('lanc', { [mes]: { [eid]: { st: falta || semBater ? 'parcial' : 'ok', msg: [falta ? 'Faltam ' + falta + ' de ' + total + ' lançamentos' : '', semBater ? 'banco não bate em ' + semBater + ' conta(s)' : '', desfeitos ? desfeitos + ' lançamento(s) de aplicação gerado(s) foram desfeitos (o saldo não batia)' : ''].filter(Boolean).join('; ') || 'Todos os ' + total + ' classificados' } } });
-      if (!falta && !semBater) {
+      if (!soTxt) await anotar('lanc', { [mes]: { [eid]: { st: falta || semBater || foraNormal.length ? 'parcial' : 'ok', saldo: foraNormal.join('\n') || undefined, msg: [falta ? 'Faltam ' + falta + ' de ' + total + ' lançamentos' : '', semBater ? 'banco não bate em ' + semBater + ' conta(s)' : '', desfeitos ? desfeitos + ' lançamento(s) de aplicação gerado(s) foram desfeitos (o saldo não batia)' : '', foraNormal.join(' ')].filter(Boolean).join('; ') || 'Todos os ' + total + ' classificados' } } });
+      if (foraNormal.length) {
+        // ponto de atenção: o TXT fica travado até o dono resolver (baixar o extrato completo ou lançar a diferença à mão) e processar de novo
+        await anotar('txt', { [mes]: { [eid]: { st: 'falha', tipo: 'saldo', saldo: foraNormal.join('\n'), msg: foraNormal.join('\n') + '\nTXT NÃO gerado. Depois de resolver, processe de novo.' } } });
+      } else if (!falta && !semBater) {
         for (const c of contas) { await abrirConta(c); await exportarLancctbRegistroContabilTxt(); }
         if (gerados) await anotar('txt', { [mes]: { [eid]: { st: gerados === contas.length ? 'ok' : 'falha', msg: gerados + ' de ' + contas.length + ' TXT gerado(s)' } } });
       }
@@ -1394,9 +1409,9 @@
     } finally {
       window.toast = aviso; window.goPage = ir; window.abrirLancctbEmpresa = abrirEmp; window.confirm = perguntar; window.alert = alertar; window.__flAuto = null; rodandoLanc = ''; document.body.classList.remove('at-rodando');
     }
-    const sobra = [falta ? 'faltam ' + falta + ' lançamento(s)' : '', semBater ? 'o banco não está batendo' : ''].filter(Boolean).join(' e ');
+    const sobra = [falta ? 'faltam ' + falta + ' lançamento(s)' : '', semBater ? 'o banco não está batendo' : '', saldoForaTxt ? 'o saldo do banco está fora do normal (conta com aplicação automática fecha o dia em R$ 1,00) — TXT travado, veja a linha' : ''].filter(Boolean).join(' e ');
     if (!emLote) aviso(eid + ' - ' + (emp.nome || '') + (soTxt ? (gerados ? ': TXT gerado ✓' : ': sem TXT' + (sobra ? ' — ' + sobra : '')) : ' foi processada' + (sobra ? ' — ' + sobra + ' (ficou para você fechar)' : ' ✓')), sobra ? 'sub' : 'ok');
-    return { falta, semBater, gerados };
+    return { falta, semBater, gerados, saldoForaTxt };
   }
 
   // ───────── Processar por empresa: a escolhida no topo ─────────
