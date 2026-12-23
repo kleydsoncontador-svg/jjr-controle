@@ -96,7 +96,8 @@
     });
     const num = l => { const n = Number(l.eid); return Number.isFinite(n) ? n : Number.MAX_SAFE_INTEGER; };
     const val = { id: num, nome: l => empNome(l.eid).toLowerCase(), mov: l => l.mov, ok: l => l.ok, pend: l => l.pend }[ordem.col] || num;
-    L.sort((x, y) => { const a = val(x), b = val(y); const c = typeof a === 'string' ? a.localeCompare(b, 'pt-BR') : a - b; return (c || num(x) - num(y)) * ordem.dir; });
+    // empate (mesmo número de pendentes, mesmo nome…) sempre pelo menor ID, qualquer que seja o sentido da classificação
+    L.sort((x, y) => { const a = val(x), b = val(y); const c = typeof a === 'string' ? a.localeCompare(b, 'pt-BR') : a - b; return c * ordem.dir || num(x) - num(y); });
     tb.innerHTML = L.length ? L.map(l => '<tr style="border-bottom:1px solid var(--border)"><td style="padding:8px;font-weight:700;white-space:nowrap">' + E(l.eid) + '</td><td style="padding:8px;font-weight:600">' + E(empNome(l.eid)) + '</td>'
         + '<td style="padding:8px;font-size:12px">' + l.aps.map(a => E(a.nome) + (a.agencias_bancarias ? ' <span style="color:var(--slate)">(' + E(a.agencias_bancarias.banco_nome || '') + ')</span>' : '')).join('<br>') + '</td>'
         + '<td style="padding:8px;text-align:right">' + l.mov + '</td><td style="padding:8px;text-align:right">' + l.ok + '</td>'
