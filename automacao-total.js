@@ -374,7 +374,7 @@
     if (txtDoMesGerado(eid, mes)) return { st: 'ok', conta: 'TXT do mês já gerado', msg: 'TXT do mês já gerado: lançamentos considerados cumpridos' };
     if (!l) return null;                                   // sem extrato no site: segue a anotação / marcação à mão
     const tot = +l.total, falta = +l.pendentes, rr = x && x.empresas && x.empresas[eid], saldo = (rr && rr.saldo) || '';   // saldo: ponto de atenção anotado pelo Processar (conta com aplicação automática com saldo fora do normal, 23/12/2026)
-    if (!falta) return saldo ? { st: 'falha', tipo: 'saldo', conta: '⚠ saldo do banco fora do normal', msg: 'Todos os ' + tot + ' lançamentos estão classificados, MAS:\n' + saldo }
+    if (!falta) return saldo ? { st: 'falha', tipo: 'saldo', conta: '⚠ ponto de atenção no banco', msg: 'Todos os ' + tot + ' lançamentos estão classificados, MAS:\n' + saldo }
       : { st: 'ok', conta: 'Todos os ' + tot + ' lançamentos classificados', msg: 'Todos os ' + tot + ' lançamentos do extrato estão classificados' };
     const conta = 'Faltam ' + falta + ' de ' + tot + ' lançamentos', r = x && x.empresas && x.empresas[eid];
     return { st: falta < tot || r ? 'parcial' : '', conta, msg: conta + (saldo ? '\n' + saldo : '') };
@@ -383,7 +383,7 @@
   function situacaoTxt(eid, mes, x) {
     const l = situacaoLanc(eid, mes, AT.run[mes] && AT.run[mes].linhas.lanc), r = x && x.empresas && x.empresas[eid];
     // 23/12/2026 (dono): saldo do banco fora do normal (conta com aplicação automática) = TXT travado, aviso vermelho até resolver e processar de novo
-    if (r && r.st === 'falha' && r.tipo === 'saldo' && !txtDoMesGerado(eid, mes)) return { st: 'falha', tipo: 'saldo', conta: '⚠ saldo do banco fora do normal — TXT travado', msg: r.msg || r.saldo || 'Saldo do banco fora do normal' };
+    if (r && r.st === 'falha' && r.tipo === 'saldo' && !txtDoMesGerado(eid, mes)) return { st: 'falha', tipo: 'saldo', conta: '⚠ ponto de atenção no banco — TXT travado', msg: r.msg || r.saldo || 'Saldo do banco fora do normal ou REND PAGO que faltou no extrato' };
     if (l && l.st !== 'ok') return { st: '', conta: 'TXT ainda não gerado', msg: 'TXT ainda não gerado: ' + l.msg };
     if ((r && r.st === 'ok') || (typeof getMenuFinalizado === 'function' && (getMenuFinalizado('lancctb', eid) || '') >= mes)) return { st: 'ok', conta: 'TXT gerado', msg: (r && r.msg) || 'TXT gerado' };
     if (!l && !r) return null;                              // sem extrato no site: segue a marcação à mão
@@ -665,7 +665,7 @@
     };
   }
 
-  const TIPO_FALHA = { nao_achou: 'Não achei o arquivo', leitura: 'Achei, mas deu problema na leitura', cadastro: 'Falta cadastro ou pasta', saldo: '⚠ Saldo do banco fora do normal (TXT travado)' };
+  const TIPO_FALHA = { nao_achou: 'Não achei o arquivo', leitura: 'Achei, mas deu problema na leitura', cadastro: 'Falta cadastro ou pasta', saldo: '⚠ Ponto de atenção no banco: saldo fora do normal ou REND PAGO que faltou (TXT travado)' };
   const campoJust = (just, eid) => '<input class="fi" data-just="' + E(eid) + '" value="' + E(just[eid] || '') + '" placeholder="justificativa" style="width:100%;min-width:150px;padding:3px 6px;font-size:12px">';
   async function salvarJust(id, mes, eid, texto) {
     try {
@@ -1386,7 +1386,8 @@
       // no extrato do banco. Mesmo que o Registro bata com o extrato, é PONTO DE ATENÇÃO: não gera o TXT e chama a atenção na linha. (Se a conferência falhar, o erro sobe e o Processar tenta de novo.)
       const sfConta = {};   // por conta: null = sem aplicação automática; objeto = conferida
       for (const c of contas) sfConta[c] = window.AplicFinMod ? await AplicFinMod.saldoForaDoNormal(eid, c, de, ate) : null;
-      const foraNormal = contas.map(c => sfConta[c] && sfConta[c].dias.length ? AplicFinMod.textoSaldo(sfConta[c]) : '').filter(Boolean); saldoForaTxt = foraNormal.join('\n');
+      // 23/12/2026: também é ponto de atenção o REND PAGO que o extrato do banco não trouxe (o extrato da aplicação mostra; só identifica — o dono inclui à mão)
+      const foraNormal = contas.map(c => AplicFinMod.temAtencao(sfConta[c]) ? AplicFinMod.textoSaldo(sfConta[c]) : '').filter(Boolean); saldoForaTxt = foraNormal.join('\n');
       for (const c of contas.filter(comFluxo)) {
         await abrirConta(c); let d = await _flDiasSemBater(c, de, ate).catch(() => null);
         // saldo não bate e este processamento gerou aplicação/resgate nesta conta a partir do 1º dia que não bate → desfaz só o que ele gerou e confere de novo (dono, 15/12/2026)
@@ -1409,7 +1410,7 @@
     } finally {
       window.toast = aviso; window.goPage = ir; window.abrirLancctbEmpresa = abrirEmp; window.confirm = perguntar; window.alert = alertar; window.__flAuto = null; rodandoLanc = ''; document.body.classList.remove('at-rodando');
     }
-    const sobra = [falta ? 'faltam ' + falta + ' lançamento(s)' : '', semBater ? 'o banco não está batendo' : '', saldoForaTxt ? 'o saldo do banco está fora do normal (conta com aplicação automática fecha o dia em R$ 1,00) — TXT travado, veja a linha' : ''].filter(Boolean).join(' e ');
+    const sobra = [falta ? 'faltam ' + falta + ' lançamento(s)' : '', semBater ? 'o banco não está batendo' : '', saldoForaTxt ? 'o banco tem ponto de atenção (saldo fora do normal — conta com aplicação automática fecha o dia em R$ 1,00 — ou REND PAGO que faltou no extrato) — TXT travado, veja a linha' : ''].filter(Boolean).join(' e ');
     if (!emLote) aviso(eid + ' - ' + (emp.nome || '') + (soTxt ? (gerados ? ': TXT gerado ✓' : ': sem TXT' + (sobra ? ' — ' + sobra : '')) : ' foi processada' + (sobra ? ' — ' + sobra + ' (ficou para você fechar)' : ' ✓')), sobra ? 'sub' : 'ok');
     return { falta, semBater, gerados, saldoForaTxt };
   }

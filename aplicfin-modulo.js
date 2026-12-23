@@ -89,23 +89,58 @@
       const ultimo = i === linhas.length - 1;
       if (ultimo ? !(x.saldo > 0 && fimDeSemana(x.dia)) : anormal(linhas[i + 1].saldo)) dias.push({ data: x.dia, saldo: x.saldo });
     });
-    return { conta, base, dias };
+    // 23/12/2026 (dono): se faltou o resgate, pode ter faltado também o REND PAGO — só IDENTIFICA (o dono inclui à mão) e trava o TXT, igual ao saldo fora do normal
+    let rend = []; try { rend = await rendimentosFaltando(eid, conta, de, ateD, auto); } catch (e) { console.warn('REND PAGO que faltou', eid, conta, e); }
+    return { conta, base, dias, rend };
+  }
+  // 23/12/2026 (dono, Adelpe nov/2026): o relatório do Itaú veio sem o resgate E sem o "REND PAGO" do último dia ("se faltou o resgate, tem que ficar esperto que pode ter faltado o rendimento pago também").
+  // O extrato da aplicação (Aut Mais Itaú) mostra, em cada dia de resgate, o rendimento pago líquido (= valor líquido resgatado − principal resgatado) e o banco lança isso em linha própria
+  // ("REND PAGO APLIC AUT MAIS"). Aqui só IDENTIFICA a falta: NÃO sobe nada ao extrato ("a gente não sobe ele") — o dono inclui à mão (+ Lançar Manual). Só vale para o Aut Mais Itaú e só se o extrato
+  // do período traz alguma linha de rendimento (senão o banco não separa o rendimento, ou o extrato ainda não foi importado, e não há o que comparar). Soma por dia (vários resgates no mesmo dia).
+  async function rendimentosFaltando(eid, conta, de, ateD, apps) {
+    const itau = (apps || []).filter(a => /aut\.?\s*mais/i.test(a.nome || '')); if (!itau.length) return [];
+    const mv = await _supaClient.from('aplicacoes_financeiras_movimentos').select('data,valor_principal,valor_liquido').in('aplicacao_id', itau.map(a => a.id)).eq('tipo', 'resgate').gte('data', de).lte('data', ateD);
+    if (mv.error) throw mv.error;
+    const esperado = {};   // dia → centavos
+    (mv.data || []).forEach(m => { if (m.valor_principal == null || m.valor_liquido == null) return; const c = Math.round((Number(m.valor_liquido) - Number(m.valor_principal)) * 100); if (c > 0) esperado[m.data] = (esperado[m.data] || 0) + c; });
+    const dias = Object.keys(esperado).sort(); if (!dias.length) return [];
+    const q = await _lancctbFetchTudo(() => _supaClient.from('lancamentos_extrato').select('data_pagamento,valor_entrada,historico_bancario,status_conciliacao')
+      .eq('empresa_eid', String(eid)).eq('conta_bancaria_id', conta).gt('valor_entrada', 0).gte('data_pagamento', de).lte('data_pagamento', ateD));
+    if (q.error) throw q.error;
+    const ehRend = /rend(imento)?\.?\s*pago|rentab/i;
+    // linha IGNORADA (padrão "Ignorar Sempre") continua sendo linha do banco: conta como presente; no modelo Fluxo só vale o extrato real ('referencia')
+    const linhas = (q.data || []).filter(l => extratoReal(eid, conta, l) && ehRend.test(l.historico_bancario || ''));
+    if (!linhas.length) return [];
+    const achado = {}; linhas.forEach(l => { achado[l.data_pagamento] = (achado[l.data_pagamento] || 0) + Math.round(Number(l.valor_entrada) * 100); });
+    return dias.filter(d => esperado[d] - (achado[d] || 0) >= 1).map(d => ({ data: d, esperado: esperado[d] / 100, achado: (achado[d] || 0) / 100, falta: (esperado[d] - (achado[d] || 0)) / 100 }));
+  }
+  const temAtencao = res => !!(res && ((res.dias && res.dias.length) || (res.rend && res.rend.length)));
+  function textoRend(res) {
+    if (!res || !res.rend || !res.rend.length) return '';
+    return '⚠ ATENÇÃO — faltou o REND PAGO (rendimento pago da Aplicação Automática) no extrato do banco: ' + res.rend.map(x => 'R$ ' + fm(x.falta) + ' em ' + dataBr(x.data)).join('; ')
+      + '. O extrato da aplicação (Aut Mais) mostra esse rendimento no resgate do dia, mas o extrato do banco não trouxe a linha (se o resgate faltou, o rendimento pago também pode ter faltado). '
+      + 'Inclua à mão no Extrato Bancário Oficial (+ Lançar Manual: "REND PAGO APLIC AUT MAIS", entrada, no dia e valor acima) e processe de novo.';
   }
   // texto do ponto de atenção (o mesmo na Automação, no TXT manual e na lista deste módulo)
   function textoSaldo(res) {
-    if (!res || !res.dias || !res.dias.length) return '';
-    const d = res.dias[0], u = res.dias[res.dias.length - 1], dif = r2(d.saldo - res.base);
-    return '⚠ ATENÇÃO — o saldo do banco fechou em R$ ' + fm(d.saldo) + ' no dia ' + dataBr(d.data)
-      + (res.dias.length > 1 ? ' (e em mais ' + (res.dias.length - 1) + ' dia(s); no último, ' + dataBr(u.data) + ', R$ ' + fm(u.saldo) + ')' : '')
-      + '. Conta com Aplicação Automática fecha o dia em R$ ' + fm(res.base) + ' — nunca negativo e nunca acima disso. Diferença de R$ ' + fm(Math.abs(dif)) + (dif > 0 ? ' a mais' : ' a menos')
-      + ': provável ' + (dif > 0 ? 'pagamento' : 'recebimento') + ' que faltou no extrato do banco (baixe o extrato completo de novo ou lance a diferença à mão e mostre ao cliente).';
+    if (!res) return '';
+    const partes = [];
+    if (res.dias && res.dias.length) {
+      const d = res.dias[0], u = res.dias[res.dias.length - 1], dif = r2(d.saldo - res.base);
+      partes.push('⚠ ATENÇÃO — o saldo do banco fechou em R$ ' + fm(d.saldo) + ' no dia ' + dataBr(d.data)
+        + (res.dias.length > 1 ? ' (e em mais ' + (res.dias.length - 1) + ' dia(s); no último, ' + dataBr(u.data) + ', R$ ' + fm(u.saldo) + ')' : '')
+        + '. Conta com Aplicação Automática fecha o dia em R$ ' + fm(res.base) + ' — nunca negativo e nunca acima disso. Diferença de R$ ' + fm(Math.abs(dif)) + (dif > 0 ? ' a mais' : ' a menos')
+        + ': provável ' + (dif > 0 ? 'pagamento' : 'recebimento') + ' que faltou no extrato do banco (baixe o extrato completo de novo ou lance a diferença à mão e mostre ao cliente).');
+    }
+    const r = textoRend(res); if (r) partes.push(r);
+    return partes.join('\n');
   }
   // todas as contas com aplicação automática da empresa no mês → texto do ponto de atenção ('' se está tudo normal)
   async function alertaDaEmpresa(eid, mes) {
     const r = await _supaClient.from('aplicacoes_financeiras').select('conta_bancaria_id').eq('empresa_eid', String(eid)).eq('ativo', true);
     if (r.error) throw r.error;
     const out = [];
-    for (const c of [...new Set((r.data || []).map(x => x.conta_bancaria_id).filter(Boolean))]) { const sf = await saldoForaDoNormal(eid, c, mes + '-01', ultimoDia(mes)); if (sf && sf.dias.length) out.push(textoSaldo(sf)); }
+    for (const c of [...new Set((r.data || []).map(x => x.conta_bancaria_id).filter(Boolean))]) { const sf = await saldoForaDoNormal(eid, c, mes + '-01', ultimoDia(mes)); if (temAtencao(sf)) out.push(textoSaldo(sf)); }
     return out.join('\n');
   }
 
@@ -207,7 +242,7 @@
       + '<div id="aplicfinAlerta_' + E(eid) + '" style="font-size:12.5px;margin-bottom:8px"></div>'
       : '<div style="padding:8px;color:var(--slate)">Nenhum movimento neste mês.</div>';
     // ponto de atenção: saldo do banco fora do normal neste mês (conta com aplicação automática fecha o dia em ≈ R$ 1,00)
-    alertaCache(eid, mes).then(t => { const el = document.getElementById('aplicfinAlerta_' + eid); if (el) el.innerHTML = t ? '<div style="padding:8px 10px;border-radius:6px;border:1px solid #dc2626;color:#dc2626;font-weight:600;white-space:pre-wrap">' + E(t) + '</div>' : '<span style="color:var(--teal)">✓ Saldo do banco normal neste mês (fecha o dia em ≈ R$ 1,00).</span>'; }).catch(e => console.warn('saldo', e));
+    alertaCache(eid, mes).then(t => { const el = document.getElementById('aplicfinAlerta_' + eid); if (el) el.innerHTML = t ? '<div style="padding:8px 10px;border-radius:6px;border:1px solid #dc2626;color:#dc2626;font-weight:600;white-space:pre-wrap">' + E(t) + '</div>' : '<span style="color:var(--teal)">✓ Saldo do banco normal neste mês (fecha o dia em ≈ R$ 1,00) e nenhum REND PAGO faltando.</span>'; }).catch(e => console.warn('saldo', e));
   }
   // o aviso de saldo de cada empresa é calculado uma vez por mês de tela (a lista e o detalhe usam o mesmo resultado)
   let cacheSaldo = {};
@@ -219,7 +254,7 @@
       if (ficha !== fichaSaldo) return;
       let t = ''; try { t = await alertaCache(l.eid, mes); } catch (e) { console.warn('saldo', l.eid, e); delete cacheSaldo[l.eid + '|' + mes]; }
       const el = document.getElementById('aplicfinSaldo_' + l.eid); if (ficha !== fichaSaldo || !el) continue;
-      el.innerHTML = t ? '<span style="color:#dc2626;font-weight:600" title="' + E(t) + '">⚠ saldo do banco fora do normal — veja em "Ver movimentos"</span>' : '';
+      el.innerHTML = t ? '<span style="color:#dc2626;font-weight:600" title="' + E(t) + '">⚠ ponto de atenção no banco (saldo fora do normal ou REND PAGO que faltou) — veja em "Ver movimentos"</span>' : '';
     }
   }
 
@@ -371,5 +406,5 @@
     const m = document.getElementById('aplicfinModMes'); if (m && !m.value) m.value = mesAtual();
     render();
   }
-  root.AplicFinMod = { iniciar, render, abrir, gerar, automatico, desfazerGerados, saldoForaDoNormal, textoSaldo, alertaDaEmpresa, detalhe, ordenar, filtro, limparFiltros, busca: v => { busca = v; desenhar(); } };
+  root.AplicFinMod = { iniciar, render, abrir, gerar, automatico, desfazerGerados, saldoForaDoNormal, temAtencao, textoSaldo, alertaDaEmpresa, detalhe, ordenar, filtro, limparFiltros, busca: v => { busca = v; desenhar(); } };
 })(window);
