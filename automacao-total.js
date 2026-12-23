@@ -472,10 +472,12 @@
       const y = niboEmpresas(mes).find(r => r.eid === eid), mapa = { falha: 'falha', ok: 'ok', nada: 'parcial', parte: 'parcial' };
       if (y && mapa[y.st]) return { st: mapa[y.st] };
     }
+    // 23/12/2026: tarefa vinculada a documento/tarefa da Visão geral que a empresa NÃO tem no mês não se aplica a ela — mesmo que sobre um registro antigo
+    // (“falhou: não há documento deste tipo pedido”, de antes da build 111) ou “pulada”. Igual ao que as porcentagens e o relatório de falhas já fazem.
+    if (linha.filtro.length && !aplicaveis(linha, mes).some(e => String(e.eid) === eid)) return { st: 'fora' };
     const r = x && x.empresas && x.empresas[eid];
     if (r && r.st) return { st: r.st === 'ok' ? 'ok' : r.st === 'falha' ? 'falha' : '' };
     if (x && x.manual) return { st: x.manual, manual: true };
-    if (linha.filtro.length && !aplicaveis(linha, mes).some(e => String(e.eid) === eid)) return { st: 'fora' };
     return { st: '' };
   }
   const VIS = { ok: ['#16a34a', '#fff', '✓', 'Concluído'], falha: ['#dc2626', '#fff', '!', 'Falhou'], parcial: ['#f59e0b', '#111', '…', 'Parcial'], '': ['transparent', 'var(--slate)', '', 'Não processado'] };
@@ -1489,6 +1491,14 @@
     if (tem('imp_folha')) p.push(() => rodarDaPasta('imp_folha', m, eid));
     if (tem('imp_trib')) p.push(() => rodarDaPasta('imp_trib', m, eid));
     if (tem('extratos')) p.push(() => rodarExtratos(m, m, eid));
+    // 23/12/2026: Aplicações Automáticas marcada na janela “Processar” também roda (antes só o ▶ da linha ou o “Processar lançamentos” a executavam; marcada sozinha não fazia nada)
+    if (tem('aplicauto')) p.push(async parte => {
+      const l = acharLinha('aplicauto'), lista = eid ? [String(eid)] : aplicaveis(l, m).filter(x => semBal(x.eid, m) && !ehLma(x.eid)).map(x => String(x.eid));
+      for (let i = 0; i < lista.length; i++) {
+        try { if (typeof abrirLancctbEmpresa === 'function') { abrirLancctbEmpresa(lista[i]); await new Promise(r => setTimeout(r, 1500)); } await aplicAutoUma(lista[i], m); } catch (e) { console.warn('Aplicações Automáticas', lista[i], e); }
+        if (parte) parte((i + 1) / lista.length);
+      }
+    });
     if (tem('imp_une')) p.push(() => uneDaEmpresa(m, eid));
     if (tem('imp_livros')) p.push(() => EscFis.importarLote(eid || undefined, { soSemBalancete: true })); // pergunta os meses antes: janela por último
     ['parcel', 'emprest'].forEach(id => { if (tem(id)) p.push(() => jurosTxt(id, m, eid)); }); // juros de parcelamentos/empréstimos: só gerar o TXT do mês na pasta padrão (a Selic já atualiza sozinha)

@@ -9,7 +9,7 @@
   const TIPOS = {
     comp_pag: { nome: 'Comprovantes de pagamento', ext: /\.pdf$/i },
     comp_rec: { nome: 'Comprovantes de recebimento', ext: /\.(pdf|xlsx?|csv)$/i },
-    fluxo: { nome: 'Fluxo de caixa', ext: /\.(pdf|xlsx?|xlsb|csv)$/i },
+    fluxo: { nome: 'Fluxo de caixa', ext: /\.(pdf|xlsx?|xlsb|xltx|xlsm|csv)$/i },   // 23/12/2026: .xltx/.xlsm (planilha-modelo do Excel, mesmo conteúdo de .xlsx; o leitor do site lê pelo conteúdo) — Adelpe nov/2026 vinha em .xltx e caía em "formato que o site não lê"
     aplic: { nome: 'Aplicações financeiras', ext: /\.(pdf|xlsx?)$/i },
     conv_pdf: { nome: 'Conversor (PDF)', ext: /\.pdf$/i },
     conv_xls: { nome: 'Conversor (Excel)', ext: /\.xlsx?$/i },
