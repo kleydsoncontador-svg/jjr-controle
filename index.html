@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-23-131">
+<meta name="app-build" content="2026-12-23-132">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -34856,7 +34856,49 @@ function _lancctbHistChipsAtualizar(){
     lb.style.borderColor=k>=0?'var(--teal)':'var(--border)';
   });
   const pv=document.getElementById('lancctbRegraHistPrevia');
-  if(pv){ if(!pos.length) pv.textContent=''; else { const ex=(typeof _lancctbRegraFluxoRowAtual!=='undefined'&&_lancctbRegraFluxoRowAtual)?_lancctbResolverHistFluxo(t,_lancctbRegraFluxoRowAtual):''; pv.textContent=ex?'Prévia: '+ex:'Cada lançamento vai sair com os dados da sua própria NF/Fluxo no lugar das caixinhas.'; } }
+  if(pv){
+    // 23/12/2026 (pedido do usuário): a prévia aparece SEMPRE que há texto, já com os dados REAIS deste lançamento (Fluxo associado ou o Fluxo que gerou a linha do Registro), e muda a cada clique/letra.
+    const fx=_lancctbPreviaFluxoAtual();
+    if(!t.trim()){ pv.textContent=''; }
+    else if(fx){ pv.style.cssText='font-size:12.5px;color:var(--teal);margin-top:6px;font-style:normal'; pv.innerHTML='👁 <span style="color:var(--slate)">Como fica neste lançamento:</span> <strong>'+esc(_lancctbResolverHistFluxo(t,fx))+'</strong>'; }
+    else if(pos.length){ pv.style.cssText='font-size:11px;color:var(--slate);margin-top:5px;font-style:italic'; pv.textContent='Cada lançamento vai sair com os dados da sua própria NF/Fluxo no lugar das caixinhas.'; }
+    else pv.textContent='';
+  }
+}
+// Fluxo que explica este lançamento: o associado na regra, ou (Registro pelo Fluxo) o que gerou a linha — o histórico dela é
+// "Razão social | Número X (Parcela N) | CNPJ/CPF n | Descrição da conta | Histórico | MATRIZ" (ver histFluxo em fastlube.js).
+const _lancctbPreviaCache={};
+function _lancctbFluxoDoHistoricoRegistro(r){
+  const partes=String((r&&r.historico_bancario)||'').split(' | ').map(x=>x.trim()).filter(Boolean);
+  const iNum=partes.findIndex(p=>/^N[úu]mero\s+/i.test(p)), iDoc=partes.findIndex(p=>/^CNPJ\/CPF\s+/i.test(p));
+  if(partes.length<2||(iNum<0&&iDoc<0)) return null;
+  const fx={data:r.data_pagamento,cliente_fornecedor_nome:'',documento_numero:'',numero:'',parcela:null,cnpj_cpf:'',descricao_conta_origem:'',descricao:'',unidade:'',valor_saida:r.valor_saida,valor_entrada:r.valor_entrada};
+  if(iNum!==0&&iDoc!==0) fx.cliente_fornecedor_nome=partes[0];
+  if(iNum>=0){ const m=partes[iNum].match(/^N[úu]mero\s+(.+?)(?:\s*\(Parcela\s+(\S+)\))?$/i); if(m){ fx.numero=m[1].trim(); fx.documento_numero=fx.numero; if(m[2]) fx.parcela=m[2]; } }
+  if(iDoc>=0) fx.cnpj_cpf=partes[iDoc].replace(/^CNPJ\/CPF\s+/i,'').trim();
+  let resto=partes.filter((p,i)=>!(i===0&&fx.cliente_fornecedor_nome)&&i!==iNum&&i!==iDoc);
+  if(resto.length&&/^(MATRIZ|FILIAL\s*\d+)$/i.test(resto[resto.length-1])) fx.unidade=resto.pop();
+  if(resto.length>=2){ fx.descricao_conta_origem=resto[0]; fx.descricao=resto.slice(1).join(' | '); } else if(resto.length===1) fx.descricao=resto[0];
+  return fx;
+}
+async function _lancctbPreviaCarregarFluxo(r){
+  const k=String(r.id); if(k in _lancctbPreviaCache) return; _lancctbPreviaCache[k]=_lancctbFluxoDoHistoricoRegistro(r); // já mostra a leitura do texto; abaixo troca pelo registro exato do Fluxo
+  const p=_lancctbPreviaCache[k]; if(!p||!p.cnpj_cpf||!_supaClient) return;
+  try{
+    let q=_supaClient.from('fluxo_caixa_lancamentos').select('data,numero,documento_numero,parcela,cnpj_cpf,cliente_fornecedor_nome,descricao,descricao_conta_origem,unidade,valor_entrada,valor_saida').eq('empresa_eid',String(_lancctbEidAtual)).eq('cnpj_cpf',p.cnpj_cpf);
+    if(p.numero) q=q.eq('numero',p.numero);
+    const { data } = await q.limit(50);
+    const v=Number(r.valor_saida||0)||Number(r.valor_entrada||0);
+    const ach=(data||[]).filter(f=>Math.abs((Number(f.valor_saida||0)||Number(f.valor_entrada||0))-v)<0.005);
+    const pick=ach.find(f=>String(f.data||'').slice(0,10)===String(r.data_pagamento||'').slice(0,10))||ach[0];
+    if(pick){ _lancctbPreviaCache[k]=pick; if(_lancctbRegraExtratoAlvo&&String(_lancctbRegraExtratoAlvo.id)===k) _lancctbHistChipsAtualizar(); }
+  }catch(e){ console.warn('Prévia do histórico:',e); }
+}
+function _lancctbPreviaFluxoAtual(){
+  if(typeof _lancctbRegraFluxoRowAtual!=='undefined'&&_lancctbRegraFluxoRowAtual) return _lancctbRegraFluxoRowAtual;
+  const r=_lancctbRegraExtratoAlvo; if(!r||r.id==null) return null;
+  const k=String(r.id); if(!(k in _lancctbPreviaCache)) _lancctbPreviaCarregarFluxo(r);
+  return _lancctbPreviaCache[k]||null;
 }
 function _lancctbHistChipToggle(tok,on){
   const campo=document.getElementById('lancctbRegraHistoricoFixo'); if(!campo) return;
