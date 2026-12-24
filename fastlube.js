@@ -81,7 +81,8 @@
     const dc = String(f.descricao_conta_origem || '').trim(); if (dc) p.push(dc);
     const h = String(f.descricao || '').trim(); if (h) p.push(h);
     const u = unidadeCurta(f.unidade); if (u) p.push(u);
-    return p.join(' | ') || null;
+    const out = p.join(' | ') || null;
+    return (out && typeof _lancctbHistSemBaixaConc === 'function') ? _lancctbHistSemBaixaConc(EID(), out) : out; // Adelpe (89): sem o "- Baixa por conciliação" do relatório dela
   }
   // regras "não trazer do fluxo" (o usuário vai definir): [{campo:'descricao_conta_origem'|'descricao'|'cliente_fornecedor_nome'|'unidade'|'forma_pagamento', contem:'texto'}]
   function excluidoPorRegra(f) {
@@ -152,7 +153,7 @@
   root._flRegraChips = function (hist) {
     const velho = document.getElementById('flGatilhoPartes'); if (velho) velho.remove();
     if (String(_lancctbEidAtual) !== EID()) return;
-    const partes = String(hist || '').split(' | ').map(x => x.trim()).filter(Boolean);
+    const partes = String(typeof _lancctbHistSemBaixaConc === 'function' ? _lancctbHistSemBaixaConc(_lancctbEidAtual, hist) : hist || '').split(' | ').map(x => x.trim()).filter(Boolean);
     if (partes.length < 2) return;
     const campo = document.getElementById('lancctbRegraHistoricoGatilho'); if (!campo) return;
     const sel = []; // índices na ordem em que foram marcados
