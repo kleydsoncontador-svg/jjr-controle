@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-23-130">
+<meta name="app-build" content="2026-12-23-131">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -32418,7 +32418,7 @@ async function renderLancctbPlanoContas(){
       <button class="btn bp bsm" onclick="abrirLancctbContaModal()">➕ Nova Conta</button>
       <button class="btn bo bsm" onclick="abrirLancctbImportPlanoModal()">⬆ Importar</button>
       <button class="action-btn action-btn-excel" onclick="exportarLancctbPlanoExcel()">📊 Gerar Excel</button>
-      <button class="btn bo bsm" style="color:#dc2626;border-color:#dc2626" onclick="excluirLancctbPlanoContas()" title="Apaga TODAS as contas desta empresa — só as que não têm nenhum vínculo (agência bancária, regra ou lançamento já gerado)">🗑️ Excluir todas as contas</button>
+      <button class="btn bo bsm" style="color:#dc2626;border-color:#dc2626" onclick="excluirLancctbPlanoContas()" title="Apaga as contas desta empresa que não têm nenhum vínculo (agência bancária, regra, aplicação ou lançamento já gerado). As vinculadas ficam.">🗑️ Excluir contas sem vínculo</button>
     </div>
   </div>
   <div style="display:flex;justify-content:flex-end;gap:6px;margin-bottom:12px;flex-wrap:wrap">
@@ -32620,12 +32620,19 @@ function exportarLancctbPlanoExcel(){
 let _lancctbExclusaoPlanoContasQtd=0;
 async function excluirLancctbPlanoContas(){
   const eid=_lancctbEidAtual;
-  const { count } = await _supaClient.from('plano_contas').select('id',{count:'exact',head:true}).eq('empresa_eid',eid);
-  if(!count){ toast('Nenhuma conta cadastrada nesta empresa.','err'); return; }
+  // 23/12/2026: a contagem e a exclusão agora são feitas NO BANCO (rotinas plano_contas_sem_vinculo_qtd /
+  // plano_contas_excluir_sem_vinculo). Antes o site conferia os vínculos 200 contas por vez e a consulta de
+  // lançamentos vinha cortada em 1.000 linhas, então empresa com muito lançamento falhava; também esquecia a
+  // tabela de aplicações financeiras. Agora considera TODOS os vínculos e guarda cópia em bkp.plano_contas_excluidas.
+  const { data: r, error: eq } = await _supaClient.rpc('plano_contas_sem_vinculo_qtd',{p_eid:String(eid)});
+  if(eq){ toast('Erro ao contar contas: '+eq.message,'err'); return; }
+  const total=(r&&r[0]&&r[0].total)||0, count=(r&&r[0]&&r[0].sem_vinculo)||0;
+  if(!total){ toast('Nenhuma conta cadastrada nesta empresa.','err'); return; }
+  if(!count){ toast(`Nenhuma conta pode ser excluída — todas as ${total} têm algum vínculo (agência, regra, aplicação ou lançamento).`,'err'); return; }
   _lancctbExclusaoTipo='plano-contas';
   _lancctbExclusaoPlanoContasQtd=count;
   document.getElementById('lancctbConfirmarExclusaoTexto').innerHTML=
-    `Isso vai <strong>apagar permanentemente</strong> as contas do Plano de Contas desta empresa (até <strong>${count}</strong> conta(s)) — contas com agência bancária, regra ou lançamento contábil já vinculado NÃO são apagadas (o site avisa quantas ficaram de fora). Essa ação não pode ser desfeita.<br><br>Pra confirmar, digite o número <strong>${count}</strong>:`;
+    `Isso vai apagar as <strong>${count}</strong> conta(s) <strong>sem nenhum vínculo</strong> do Plano de Contas desta empresa (de um total de ${total}). As <strong>${total-count}</strong> conta(s) com agência bancária, regra, aplicação ou lançamento contábil <strong>ficam</strong>. Uma cópia das apagadas fica guardada no banco (bkp.plano_contas_excluidas).<br><br>Pra confirmar, digite o número <strong>${count}</strong>:`;
   document.getElementById('lancctbConfirmarExclusaoInput').value='';
   openModal('mLancctbConfirmarExclusao');
 }
@@ -32634,57 +32641,13 @@ async function _lancctbExecutarExclusaoPlanoContas(){
   if(input!==String(_lancctbExclusaoPlanoContasQtd)){ toast('Número digitado não confere.','err'); return; }
   const eid=_lancctbEidAtual;
   const btn=document.getElementById('lancctbConfirmarExclusaoBtn');
-  btn.disabled=true; btn.textContent='Verificando vínculos…';
-
-  const { data: todasContas } = await _lancctbFetchTudo(()=>_supaClient.from('plano_contas').select('id,conta_pai_id,grau').eq('empresa_eid',eid));
-  const contas=todasContas||[];
-  const todosIds=contas.map(c=>c.id);
-  const bloqueados=new Set();
-  if(todosIds.length){
-    const marcarBloqueados=async(tabela,coluna)=>{
-      for(let i=0;i<todosIds.length;i+=200){
-        const lote=todosIds.slice(i,i+200);
-        const { data } = await _supaClient.from(tabela).select(coluna).in(coluna,lote);
-        (data||[]).forEach(r=>{ if(r[coluna]!=null) bloqueados.add(r[coluna]); });
-      }
-    };
-    await marcarBloqueados('agencias_bancarias','conta_contabil_id');
-    await marcarBloqueados('regras_matching','conta_contabil_id');
-    await marcarBloqueados('regras_matching_linhas','conta_contabil_id');
-    await marcarBloqueados('lancamentos_contabeis','conta_contabil_id');
-  }
-  // Propaga o bloqueio pra cima na hierarquia: apagar uma conta-pai enquanto
-  // uma conta-filha vinculada continua existindo quebraria a FK de
-  // conta_pai_id — então toda ANCESTRAL de uma conta bloqueada também fica
-  // de fora, por segurança (nunca o contrário: filha de conta bloqueada
-  // pode ser apagada normalmente, ela não impede nada).
-  const paiPorId={}; contas.forEach(c=>{ paiPorId[c.id]=c.conta_pai_id; });
-  let mudou=true;
-  while(mudou){
-    mudou=false;
-    bloqueados.forEach(id=>{
-      const pai=paiPorId[id];
-      if(pai!=null&&!bloqueados.has(pai)){ bloqueados.add(pai); mudou=true; }
-    });
-  }
-  const paraApagar=contas.filter(c=>!bloqueados.has(c.id)).sort((a,b)=>(b.grau||0)-(a.grau||0));
-  if(!paraApagar.length){
-    btn.disabled=false; btn.textContent='🗑️ Excluir permanentemente';
-    toast(`Nenhuma conta pôde ser apagada — todas as ${contas.length} têm algum vínculo (direto ou como conta-pai de uma vinculada).`,'err');
-    return;
-  }
-  btn.textContent=`Apagando 0/${paraApagar.length}…`;
-  const idsParaApagar=paraApagar.map(c=>c.id);
-  const { error } = await _lancctbEmLotesDb(idsParaApagar,200,async lote=>{
-    btn.textContent=`Apagando…`;
-    return _supaClient.from('plano_contas').delete().in('id',lote);
-  });
+  btn.disabled=true; btn.textContent='Apagando…';
+  // Tudo no banco (ver nota em excluirLancctbPlanoContas): confere TODOS os vínculos, guarda cópia em
+  // bkp.plano_contas_excluidas e apaga só as contas sem nenhum vínculo.
+  const { data: apagadas, error } = await _supaClient.rpc('plano_contas_excluir_sem_vinculo',{p_eid:String(eid)});
   btn.disabled=false; btn.textContent='🗑️ Excluir permanentemente';
   if(error){ toast('Erro ao excluir: '+error.message,'err'); return; }
-  const qtdBloqueadas=contas.length-paraApagar.length;
-  toast(qtdBloqueadas
-    ? `${paraApagar.length} conta(s) apagada(s) — ${qtdBloqueadas} mantida(s) por ter vínculo (agência/regra/lançamento) ou ser conta-pai de uma vinculada.`
-    : `${paraApagar.length} conta(s) apagada(s) com sucesso.`,'ok');
+  toast(`${apagadas||0} conta(s) sem vínculo apagada(s). As com vínculo foram mantidas.`,'ok');
   closeModal('mLancctbConfirmarExclusao');
   _lancctbPlanoPagina=0;
   renderLancctbPlanoContas();
@@ -32887,6 +32850,13 @@ async function processarLancctbImportPlano(){
 
     if(!registros.length){ status.textContent='Nenhuma linha válida encontrada (verifique as colunas Conta/Classificação).'; btn.disabled=false; btn.textContent='⬆ Importar'; return; }
 
+    // 23/12/2026: conta que JÁ existe (mesmo código) tem classificação, tipo, descrição e grau SUBSTITUÍDOS pelos do
+    // arquivo novo (o upsert abaixo faz isso); só o que o contador marcou (ignorar/Pontos de Atenção) é preservado.
+    // Código repetido no mesmo arquivo derrubaria o lote inteiro — fica o último.
+    const _porConta=new Map(); registros.forEach(r=>_porConta.set(String(r.numero_conta),r)); registros=[..._porConta.values()];
+    const _qtdAtualizadas=registros.filter(r=>alertaExistente.has(String(r.numero_conta))).length;
+    const _qtdNovas=registros.length-_qtdAtualizadas;
+
     status.textContent=`Importando ${registros.length} contas…`;
     // upsert em lotes de 500 (limite prático de payload por request)
     const TAM_LOTE=500;
@@ -32898,7 +32868,7 @@ async function processarLancctbImportPlano(){
       importadas+=lote.length;
       status.textContent=`Importando… ${importadas}/${registros.length}`;
     }
-    toast(`${importadas} contas importadas com sucesso`,'ok');
+    toast(`${importadas} contas importadas: ${_qtdAtualizadas} já existiam (dados substituídos pelos do arquivo) e ${_qtdNovas} novas.`,'ok');
     closeModal('mLancctbImportPlano');
     _lancctbPlanoPagina=0;
     renderLancctbPlanoContas();
