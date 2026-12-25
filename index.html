@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-25-148">
+<meta name="app-build" content="2026-12-25-149">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -63829,7 +63829,9 @@ function _renderParcList(){
   _renderParcListTabela();
 }
 function _renderParcListTabela(){
-  const parcs=Object.values(getParcelamentos(_parcEid));
+  // Ordenada pela data de consolidação (mais antigo primeiro; sem data vai pro fim) — mesmo esquema da lista de Empréstimos
+  const _tp=q=>{ const d=_parseDataBR(q.dataConsolidacao)||_parseDataBR(q.primeiroVencimento); return d?d.getTime():Infinity; };
+  const parcs=Object.values(getParcelamentos(_parcEid)).sort((a,b)=>_tp(a)-_tp(b));
   const c=document.getElementById('parcListTabela');if(!c)return;
   if(!parcs.length){c.innerHTML='<div style="padding:40px;text-align:center;color:var(--slate)">Nenhum parcelamento cadastrado. Clique em "+ Novo Parcelamento" para começar.</div>';return;}
   const selMes=parseInt(document.getElementById('parcListMes')?.value)||new Date().getMonth()+1;
@@ -63844,6 +63846,8 @@ function _renderParcListTabela(){
   const thead=`<thead>
     <tr>
       <th rowspan="2" style="${ch}">Parcelamento</th>
+      <th rowspan="2" style="${ch}">Consolidação</th>
+      <th rowspan="2" style="${ch}">Última<br>Parcela</th>
       <th rowspan="2" style="${ch}">Nº</th>
       <th rowspan="2" style="${ch}">Mês de<br>Vencimento</th>
       <th rowspan="2" style="${ch}">Valor da Prestação<br>Original (R$)</th>
@@ -63875,7 +63879,17 @@ function _renderParcListTabela(){
   parcs.forEach(p=>{
     const r=_calcLinhaParcParaMes(p,selMes,selAno);
     const {found,n,ln,vlr,selic,selicAcum,valorSelic,bloqAdic,vlrAdicRow,vlrAt,saldoResid,saldoOrig,saldoAtu,juros,periodo,txAdic,avpVal,baseAtualVal}=r;
-    const {saldoCirculante,saldoNaoCirculante}=found?_parcCirculanteNaoCirculante(_parcVlrAtArray(p),r.saldoBase,n,saldoAtu):{saldoCirculante:0,saldoNaoCirculante:0};
+    // Posição do mês escolhido: com parcela no mês usa a linha; sem parcela, se já consolidado e ainda não quitado, usa o saldo ainda sem pagar
+    const _dCons=_parseDataBR(p.dataConsolidacao); const _prim=_parseDataBR(p.primeiroVencimento);
+    const _fimMes=new Date(selAno,selMes,0,23,59,59);
+    const _antes=!found&&!!_prim&&(selAno*12+selMes)<(_prim.getFullYear()*12+_prim.getMonth()+1)&&(!_dCons||_dCons<=_fimMes);
+    const _saldoAtuPos=found?saldoAtu:(_antes?r.vlr*r.saldoBase:0);
+    const _cn=found?_parcCirculanteNaoCirculante(_parcVlrAtArray(p),r.saldoBase,n,saldoAtu):(_antes?_parcCirculanteNaoCirculante(_parcVlrAtArray(p),r.saldoBase,0,_saldoAtuPos):{saldoCirculante:0,saldoNaoCirculante:0});
+    const {saldoCirculante,saldoNaoCirculante}=_cn;
+    const _temPos=found||_antes;
+    // Última parcela = mesmo dia do 1º vencimento, saldoBase-1 meses depois (limitado ao fim do mês)
+    let _ultParc='—'; if(_prim&&r.saldoBase>0){ const _m=new Date(_prim.getFullYear(),_prim.getMonth()+r.saldoBase,0); const _dia=Math.min(_prim.getDate(),_m.getDate()); _ultParc=String(_dia).padStart(2,'0')+'/'+String(_m.getMonth()+1).padStart(2,'0')+'/'+_m.getFullYear(); }
+    if(!found&&_antes){ totSaldoResid+=r.saldoBase; totSaldoOrig+=r.vlr*r.saldoBase; totSaldoAtu+=_saldoAtuPos; totCirc+=saldoCirculante; totNaoCirc+=saldoNaoCirculante; }
     if(found){
       totVlr+=vlr;totSelicV+=valorSelic;totAdicV+=vlrAdicRow;totVlrAt+=vlrAt;
       totSaldoResid+=saldoResid;totSaldoOrig+=saldoOrig;
@@ -63892,6 +63906,8 @@ function _renderParcListTabela(){
     const dataBalPad=found?(ln.dataBalaanco||_ultimoDiaMesParc(p.primeiroVencimento?(function(){const pts=p.primeiroVencimento.split('/');return pts.length===3?new Date(parseInt(pts[2]),parseInt(pts[1])-1,1):null;})():null,n)):'';
     rows+=`<tr style="background:${bg}" onclick="abrirDetalheParc('${pid}')" title="Abrir controle">
       <td style="${csl};font-weight:600;color:#1E3558"><span style="font-size:.68rem;font-weight:700;color:${sc};background:${sc}22;padding:1px 6px;border-radius:10px;margin-right:6px">${esc(p.situacao||'Ativo')}</span>${nome}</td>
+      <td style="${cs};text-align:center">${esc(p.dataConsolidacao||'—')}</td>
+      <td style="${cs};text-align:center">${esc(_ultParc)}</td>
       <td style="${cs};text-align:center">${found?n:'—'}</td>
       <td style="${cs};text-align:center">${mes}</td>
       <td style="${cs}">${f(vlr)}</td>
@@ -63902,12 +63918,12 @@ function _renderParcListTabela(){
       <td style="${cs}">${found?('R$ '+_fmt(vlrAdicRow)):'—'}</td>
       <td style="${cs};font-weight:700">${found?f(vlrAt):'—'}</td>
       <td style="${cs}">${found?esc(String(ln.dataBalaanco||'—')):'—'}</td>
-      <td style="${cs};text-align:center">${found?saldoResid:'—'}</td>
-      <td style="${cs}">${found?('R$ '+_fmt(saldoOrig)):'—'}</td>
-      <td style="${cs}">${found?('R$ '+_fmt(saldoAtu)):'—'}</td>
+      <td style="${cs};text-align:center">${found?saldoResid:(_antes?r.saldoBase:'—')}</td>
+      <td style="${cs}">${found?('R$ '+_fmt(saldoOrig)):(_antes?('R$ '+_fmt(r.vlr*r.saldoBase)):'—')}</td>
+      <td style="${cs}">${_temPos?('R$ '+_fmt(_saldoAtuPos)):'—'}</td>
       <td style="${cs}${juros>0?';color:#dc2626':''}">${found?('R$ '+_fmt(juros)):'—'}</td>
-      <td style="${cs}">${found?('R$ '+_fmt(saldoCirculante)):'—'}</td>
-      <td style="${cs}">${found?('R$ '+_fmt(saldoNaoCirculante)):'—'}</td>
+      <td style="${cs}">${_temPos?('R$ '+_fmt(saldoCirculante)):'—'}</td>
+      <td style="${cs}">${_temPos?('R$ '+_fmt(saldoNaoCirculante)):'—'}</td>
       <td style="${cs}">${found?fv(avpVal):'—'}</td>
       <td style="${cs}">${found?fv(baseAtualVal):'—'}</td>
       <td style="${cs};text-align:center" onclick="event.stopPropagation()">${found&&n>0?`<input type="checkbox" ${ln.pgtoPendente?'checked':''} onchange="_parcTogglePgtoPendenteById('${pid}',${n},this.checked,${vlrAt},'${mesIso}','${esc(dataBalPad||'')}')">`:'—'}</td>
@@ -63918,7 +63934,7 @@ function _renderParcListTabela(){
   const tfoot=`<tfoot>
     <tr>
       <td style="${ctl}">TOTAL</td>
-      <td style="${ct}">—</td><td style="${ct}">—</td>
+      <td style="${ct}">—</td><td style="${ct}">—</td><td style="${ct}">—</td><td style="${ct}">—</td>
       <td style="${ct}">R$ ${_fmt(totVlr)}</td>
       <td style="${ct}">—</td><td style="${ct}">—</td>
       <td style="${ct}">R$ ${_fmt(totSelicV)}</td>
@@ -63937,7 +63953,7 @@ function _renderParcListTabela(){
       <td style="${ct}">—</td>
     </tr>
   </tfoot>`;
-  c.innerHTML=`<table style="border-collapse:collapse;min-width:2200px;width:100%">${thead}<tbody>${rows}</tbody>${tfoot}</table>`;
+  c.innerHTML=`<table style="border-collapse:collapse;min-width:2200px;width:100%">${thead}<tbody>${rows}</tbody>${tfoot}</table><div style="font-size:.72rem;color:var(--slate);margin:6px 2px 0">Saldos na posição do <b>mês escolhido</b>: com parcela no mês, o saldo depois dela; antes da 1ª parcela, o total ainda a pagar. Circulante = o que vence em até 12 meses; não circulante = o restante. Parcelamento já quitado não entra.</div>`;
 }
 function abrirDetalheParc(parcId){
   _parcTabelaId=String(parcId);
@@ -64113,6 +64129,7 @@ function abrirPeriodoTXTParc(){
   document.getElementById('parcTxtInicio').value=mesStr;
   document.getElementById('parcTxtFim').value=mesStr;
   { const ck=document.getElementById('parcTxtAjuste'),inp=document.getElementById('parcTxtContaAjuste'); if(ck&&inp){ ck.checked=false; inp.value=S.g('contaAjusteTxt_'+eid)||''; inp.disabled=true; } }
+  _contaPlanoAnexar(eid,['parcTxtContaAjuste']);
   openModal('mPeriodoTxtParc');
 }
 // Gera um TXT de lançamentos contábeis (Apropriação de Juros a Transcorrer)
@@ -64378,6 +64395,41 @@ function _renderDetalheTabela(p){
   _criarScrollTopo(el.id);
 }
 
+// ── Campos de conta contábil com sugestão do PLANO DE CONTAS da empresa (o mesmo dos Lançamentos) ──
+// Digite o número ou parte do nome: o navegador sugere "número - nome"; ao escolher fica só o número (é o que vai no TXT).
+const _contaPlanoCache={};
+async function _contaPlanoCarregar(eid){
+  eid=String(eid); if(_contaPlanoCache[eid]) return _contaPlanoCache[eid];
+  try{
+    const r=await _lancctbFetchTudo(()=>_supaClient.from('plano_contas').select('numero_conta,descricao,tipo').eq('empresa_eid',eid).eq('tipo','A').order('numero_conta'));
+    _contaPlanoCache[eid]=(r&&r.data)||[];
+  }catch(e){ console.warn('_contaPlanoCarregar',e); return []; }
+  return _contaPlanoCache[eid];
+}
+async function _contaPlanoAnexar(eid,ids){
+  const contas=await _contaPlanoCarregar(eid); if(!contas.length) return;
+  let dl=document.getElementById('dlContasPlanoCad'); if(!dl){ dl=document.createElement('datalist'); dl.id='dlContasPlanoCad'; document.body.appendChild(dl); }
+  const rot=c=>c.numero_conta+' - '+c.descricao;
+  dl.innerHTML=contas.map(c=>`<option value="${esc(rot(c))}"></option>`).join('');
+  const porNumero=new Map(contas.map(c=>[String(c.numero_conta),c])), porRotulo=new Map(contas.map(c=>[rot(c),c]));
+  ids.forEach(id=>{
+    const inp=document.getElementById(id); if(!inp||inp.dataset.planoOk===String(eid)) return; inp.dataset.planoOk=String(eid);
+    inp.setAttribute('list','dlContasPlanoCad'); inp.setAttribute('autocomplete','off');
+    let cap=inp.nextElementSibling&&inp.nextElementSibling.dataset&&inp.nextElementSibling.dataset.capConta?inp.nextElementSibling:null;
+    if(!cap){ cap=document.createElement('div'); cap.dataset.capConta='1'; cap.style.cssText='font-size:.68rem;margin-top:2px;min-height:12px'; inp.insertAdjacentElement('afterend',cap); }
+    const mostrar=()=>{ const v=inp.value.trim(); const c=porNumero.get(v);
+      if(!v){ cap.textContent=''; return; }
+      if(c){ cap.textContent=c.numero_conta+' — '+c.descricao; cap.style.color='var(--slate)'; }
+      else { cap.textContent='Conta não encontrada no plano desta empresa — escolha uma da lista'; cap.style.color='#b45309'; } };
+    const normalizar=()=>{ const v=inp.value.trim();
+      if(porRotulo.has(v)) inp.value=porRotulo.get(v).numero_conta;
+      else if(v&&!porNumero.has(v)){ const ach=contas.filter(c=>(c.descricao||'').toLowerCase()===v.toLowerCase()); if(ach.length===1) inp.value=ach[0].numero_conta; }
+      mostrar(); };
+    inp.addEventListener('input',()=>{ if(porRotulo.has(inp.value.trim())) normalizar(); else mostrar(); });
+    inp.addEventListener('change',normalizar); inp.addEventListener('blur',normalizar);
+    mostrar();
+  });
+}
 function abrirFormParc(eid,id){
   _parcEid=String(eid);_parcId=id||null;
   _parcFormReturnView=document.getElementById('parcDetalheView')?.style.display!=='none'?'detalhe':'list';
@@ -64483,6 +64535,7 @@ function abrirFormParc(eid,id){
     </div>
   </div>`;
   _renderParcDataEntradas();
+  _contaPlanoAnexar(eid,['parcCtPassivo','parcCtPassivoNC']);
 }
 // Um campo de "Data da Entrada" por entrada paga, quando a quantidade de
 // entradas (campo "Entrada") for maior que 1 — preserva o que já foi
@@ -66729,6 +66782,7 @@ function abrirFormEmp(eid,id){
     </div>
   </div>`;
   _calcEmpPreview();
+  _contaPlanoAnexar(eid,['empCtPassivo','empCtJuros','empCtRedutora','empCtPassivoNC','empCtRedutoraNC','empCtSeguroAtivo','empCtSeguroDespesa']);
 }
 function fecharFormEmp(){
   document.getElementById('empFormView').style.display='none';
@@ -67107,6 +67161,7 @@ function abrirPeriodoTXTEmp(){
   document.getElementById('empTxtInicio').value=mesStr;
   document.getElementById('empTxtFim').value=mesStr;
   { const ck=document.getElementById('empTxtAjuste'),inp=document.getElementById('empTxtContaAjuste'); if(ck&&inp){ ck.checked=false; inp.value=S.g('contaAjusteTxt_'+eid)||''; inp.disabled=true; } }
+  _contaPlanoAnexar(eid,['empTxtContaAjuste']);
   openModal('mPeriodoTxtEmp');
 }
 // Gera um TXT de lançamentos contábeis de todos os empréstimos ATIVOS da
