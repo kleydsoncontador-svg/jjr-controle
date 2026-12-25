@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-25-150">
+<meta name="app-build" content="2026-12-25-151">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -66320,7 +66320,17 @@ function _empSplitCustos(p,valor,saldoRedutoraApos){
   else a=tot>0?r2(v*iof/tot):0;
   return {iof:a,outros:r2(t-a),temIof:iof>0,temOutros:(tot-iof)>0};
 }
-function _empContaDespCusto(p,tipo){ return (tipo==='iof'?p.contaDespesaIOF:p.contaDespesaECG)||p.contaJurosDespesa||''; }
+// Conta de despesa do custo: a do contrato; se vazia, o padrão da empresa (achado no plano de contas); se vazio, a de juros.
+function _empContaDespCusto(p,tipo,pad){ pad=pad||{}; return (tipo==='iof'?(p.contaDespesaIOF||pad.iof):(p.contaDespesaECG||pad.ecg))||p.contaJurosDespesa||pad.juros||''; }
+// Padrão por empresa, procurado no plano de contas dela (conta analítica pela descrição). Guardado em 'empContasPadrao_<eid>'.
+async function _empContasPadraoResolver(eid){
+  const contas=await _contaPlanoCarregar(eid); if(!contas.length) return S.g('empContasPadrao_'+eid)||{};
+  const acha=(re,pref)=>{ const c=contas.filter(x=>re.test(String(x.descricao||'').trim())); if(!c.length) return ''; const p=c.find(x=>String(x.numero_conta)===pref); return String((p||c[0]).numero_conta); };
+  const atual=S.g('empContasPadrao_'+eid)||{};
+  const novo={juros:acha(/^JUROS SOBRE EMPR/i,'375')||atual.juros||'',iof:acha(/^IOF$/i,'708')||atual.iof||'',ecg:acha(/^CUSTOS DE TRANSA.{1,3}O DE EMPR/i,'538')||atual.ecg||''};
+  if(JSON.stringify(novo)!==JSON.stringify(atual)) S.s('empContasPadrao_'+eid,novo);
+  return novo;
+}
 function _gerarCronogramaEmp(p){
   // Custo amortizado (NBC TG 48): os juros incidem só sobre o Valor do
   // Crédito líquido — Tarifa/IOF/Outros Custos são "custos de transação"
@@ -66796,7 +66806,15 @@ function abrirFormEmp(eid,id){
     </div>
   </div>`;
   _calcEmpPreview();
-  _contaPlanoAnexar(eid,['empCtPassivo','empCtJuros','empCtRedutora','empCtPassivoNC','empCtRedutoraNC','empCtSeguroAtivo','empCtSeguroDespesa','empCtDespIOF','empCtDespECG']);
+  _contaPlanoAnexar(eid,['empCtPassivo','empCtJuros','empCtRedutora','empCtPassivoNC','empCtRedutoraNC','empCtSeguroAtivo','empCtSeguroDespesa','empCtDespIOF','empCtDespECG']).then(()=>_empContasPadraoResolver(eid)).then(pad=>{
+    // Campos de despesa vazios vêm preenchidos com o padrão da empresa (achado no plano de contas) — pode trocar à vontade
+    [['empCtJuros',pad.juros],['empCtDespIOF',pad.iof],['empCtDespECG',pad.ecg]].forEach(([id,v])=>{
+      const el=document.getElementById(id); if(!el||el.value.trim()||!v) return;
+      el.value=v; el.dispatchEvent(new Event('change'));
+      let h=el.parentElement.querySelector('[data-padrao-aviso]'); if(!h){ h=document.createElement('div'); h.dataset.padraoAviso='1'; h.style.cssText='font-size:.66rem;color:#0f766e;margin-top:1px'; el.parentElement.appendChild(h); }
+      h.textContent='Conta padrão da empresa (do plano de contas) — pode alterar.';
+    });
+  }).catch(e=>console.warn('padrão contas',e));
 }
 function fecharFormEmp(){
   document.getElementById('empFormView').style.display='none';
@@ -66944,7 +66962,8 @@ function _empEsquemaHTML(p,linhas){
   const tdv=td+';text-align:right;white-space:nowrap;font-weight:700';
   const tabela=(rows)=>`<table style="border-collapse:collapse;width:100%;margin:4px 0 10px"><thead><tr><th style="${th}">Débito</th><th style="${th}">Crédito</th><th style="${th};text-align:right">Valor</th><th style="${th}">Para quê</th></tr></thead><tbody>${rows.map(r=>`<tr><td style="${td}">${r[0]}</td><td style="${td}">${r[1]}</td><td style="${tdv}">${f(r[2])}</td><td style="${td};color:var(--slate)">${r[3]}</td></tr>`).join('')}</tbody></table>`;
   const dBanco=cta('','conta do banco');
-  const dJuros=cta(p.contaJurosDespesa,'despesa de juros');
+  const _padQ=S.g('empContasPadrao_'+_empEid)||{};
+  const dJuros=cta(p.contaJurosDespesa||_padQ.juros,'despesa de juros');
   const cPass=cta(p.contaPassivo,'passivo — empréstimo');
   const cRed=cta(p.contaRedutora,'redutora — custos de transação');
   // 1) Reconhecimento inicial
@@ -66978,8 +66997,8 @@ function _empEsquemaHTML(p,linhas){
       if(ln.correcaoVP) rows.push([dJuros,cPass,ln.correcaoVP,'<b>Correção pela Selic</b> do mês (pós-fixado) — vai no TXT; estimada pela Selic cadastrada']);
       if(ln.custosTransacaoAmortizado){
         const _sp=_empSplitCustos(p,ln.custosTransacaoAmortizado,ln.saldoRedutora);
-        if(_sp.temIof) rows.push([cta(_empContaDespCusto(p,'iof'),'despesa — IOF'),cRed,_sp.iof,'<b>Apropriação do IOF</b> (1/'+(parseInt(p.totalParcelas)||1)+' por parcela) — vai no TXT']);
-        if(_sp.temOutros) rows.push([cta(_empContaDespCusto(p,'ecg'),'despesa — ECG/tarifa/outros'),cRed,_sp.outros,'<b>Apropriação do ECG/tarifa/outros</b> (1/'+(parseInt(p.totalParcelas)||1)+' por parcela) — vai no TXT']);
+        if(_sp.temIof) rows.push([cta(_empContaDespCusto(p,'iof',_padQ),'despesa — IOF'),cRed,_sp.iof,'<b>Apropriação do IOF</b> (1/'+(parseInt(p.totalParcelas)||1)+' por parcela) — vai no TXT']);
+        if(_sp.temOutros) rows.push([cta(_empContaDespCusto(p,'ecg',_padQ),'despesa — ECG/tarifa/outros'),cRed,_sp.outros,'<b>Apropriação do ECG/tarifa/outros</b> (1/'+(parseInt(p.totalParcelas)||1)+' por parcela) — vai no TXT']);
       }
       if(ln.seguroAmortizado) rows.push([cta(p.contaSeguroDespesa,'despesa de seguro'),cta(p.contaSeguroAtivo,'seguros a apropriar'),ln.seguroAmortizado,'<b>Apropriação do seguro</b> — vai no TXT']);
       // Pagamento = parcela NOMINAL (amortização + juros do contrato). A Selic o banco soma no débito,
@@ -67215,7 +67234,7 @@ function gerarTXTEmprestimos(){
   const usaAj=!!document.getElementById('empTxtAjuste')?.checked; const contaAj=(document.getElementById('empTxtContaAjuste')?.value||'').trim();
   if(usaAj&&!contaAj){ toast('Informe a conta de ajuste.','err'); return; }
   if(usaAj) S.s('contaAjusteTxt_'+eid,contaAj);
-  const linhas=_empLinhasPeriodo(emps,totalIni,totalFim,{inicial:!!document.getElementById('empTxtInicial')?.checked,contaAjuste:usaAj?contaAj:''});
+  const linhas=_empLinhasPeriodo(emps,totalIni,totalFim,{inicial:!!document.getElementById('empTxtInicial')?.checked,contaAjuste:usaAj?contaAj:'',padrao:S.g('empContasPadrao_'+_empEid)||{}});
 
   if(!linhas.length){ toast('Nenhum lançamento de juros encontrado para o período selecionado.','warn'); return; }
 
@@ -67265,7 +67284,7 @@ function _empSaldosFimMes(p,ano,mes){
 // NUNCA entram no TXT: o valor líquido recebido do banco e o pagamento da parcela (o usuário lança direto).
 function _empLinhasPeriodo(emps,totalIni,totalFim,opts){
   opts=opts||{};
-  const _dsp=c=>opts.contaAjuste||c||''; // conta de ajuste (período anterior fechado) no lugar da despesa
+  const _dsp=c=>opts.contaAjuste||c||''; const _pad=opts.padrao||{}; // conta de ajuste (período anterior fechado) no lugar da despesa
   const linhas=[];
   for(let tm=totalIni;tm<=totalFim;tm++){
     const ano=Math.floor((tm-1)/12)+1;
@@ -67332,8 +67351,8 @@ function _empLinhasPeriodo(emps,totalIni,totalFim,opts){
       }
       if(r.custosTransacaoAmortizado){
         const _sp=_empSplitCustos(p,r.custosTransacaoAmortizado,r.saldoRedutora);
-        if(_sp.temIof) add({data:r.dataBalanco||'',debito:_dsp(_empContaDespCusto(p,'iof')),credito:p.contaRedutora||'',valor:_sp.iof,historico:`${nomeEmprestimo} - Parcela ${r.n} - ${mesAnoStr} - Apropriação do IOF (Redutora)`});
-        if(_sp.temOutros) add({data:r.dataBalanco||'',debito:_dsp(_empContaDespCusto(p,'ecg')),credito:p.contaRedutora||'',valor:_sp.outros,historico:`${nomeEmprestimo} - Parcela ${r.n} - ${mesAnoStr} - Apropriação do ECG/Tarifa/Outros (Redutora)`});
+        if(_sp.temIof) add({data:r.dataBalanco||'',debito:_dsp(_empContaDespCusto(p,'iof',_pad)),credito:p.contaRedutora||'',valor:_sp.iof,historico:`${nomeEmprestimo} - Parcela ${r.n} - ${mesAnoStr} - Apropriação do IOF (Redutora)`});
+        if(_sp.temOutros) add({data:r.dataBalanco||'',debito:_dsp(_empContaDespCusto(p,'ecg',_pad)),credito:p.contaRedutora||'',valor:_sp.outros,historico:`${nomeEmprestimo} - Parcela ${r.n} - ${mesAnoStr} - Apropriação do ECG/Tarifa/Outros (Redutora)`});
       }
       if(r.seguroAmortizado){
         const historico=`${nomeEmprestimo} - Parcela ${r.n} - ${mesAnoStr} - Apropriação de Seguro a Apropriar`;
@@ -67348,7 +67367,7 @@ async function gerarTxtEmprestimosAuto(eid,mesIso){
   const [ano,mes]=String(mesIso).split('-').map(Number); if(!ano||!mes) return {ok:false,msg:'mês inválido'};
   const emps=Object.values(getEmprestimos(eid)||{}).filter(p=>(p.situacao||'Ativo')==='Ativo');
   if(!emps.length){ _jurosAvancarFinalizado('emprestimos',eid,mesIso); return {ok:true,nada:true,msg:'Sem empréstimos ativos — nada a gerar'}; }
-  const tm=(ano-1)*12+mes, linhas=_empLinhasPeriodo(emps,tm,tm,{inicial:'auto'});
+  const tm=(ano-1)*12+mes, linhas=_empLinhasPeriodo(emps,tm,tm,{inicial:'auto',padrao:S.g('empContasPadrao_'+eid)||{}});
   if(!linhas.length){ _jurosAvancarFinalizado('emprestimos',eid,mesIso); return {ok:true,nada:true,msg:'Nenhum juros de empréstimo a lançar em '+String(mes).padStart(2,'0')+'/'+ano}; }
   const empresa=S.emps().find(e=>String(e.eid)===String(eid)), nomeEmp=empresa?empresa.nome:eid;
   const nomeArquivo=_txtNomePadrao(`Emprestimos_${nomeEmp}_${mesIso}_a_${mesIso}.txt`.replace(/[\\/:*?"<>|]/g,'').replace(/\s+/g,'_'));
