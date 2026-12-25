@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-25-139">
+<meta name="app-build" content="2026-12-25-140">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -4977,6 +4977,7 @@ janela, não cancela nada, então o chip deixa reabrir pra ver o resultado. -->
         <div class="fl">Até (mês/ano)</div>
         <input class="fi" id="parcTxtFim" type="month">
       </div>
+      <label style="display:flex;gap:8px;align-items:flex-start;font-size:.78rem;margin-top:6px;cursor:pointer"><input type="checkbox" id="parcTxtInicial" checked style="margin-top:3px"><span><b>Incluir os lançamentos do 1º mês</b> (reconhecimento inicial).<br><span style="color:var(--slate)">Desmarque se já lançou. O valor líquido recebido do banco e o pagamento da parcela <u>nunca</u> vão no TXT.</span></span></label>
     </div>
     <div class="ma">
       <button class="btn bo" onclick="closeModal('mPeriodoTxtParc')">Cancelar</button>
@@ -4999,6 +5000,7 @@ janela, não cancela nada, então o chip deixa reabrir pra ver o resultado. -->
         <div class="fl">Até (mês/ano)</div>
         <input class="fi" id="empTxtFim" type="month">
       </div>
+      <label style="display:flex;gap:8px;align-items:flex-start;font-size:.78rem;margin-top:6px;cursor:pointer"><input type="checkbox" id="empTxtInicial" checked style="margin-top:3px"><span><b>Incluir os lançamentos do 1º mês</b> (reconhecimento inicial).<br><span style="color:var(--slate)">Desmarque se já lançou. O valor líquido recebido do banco e o pagamento da parcela <u>nunca</u> vão no TXT.</span></span></label>
     </div>
     <div class="ma">
       <button class="btn bo" onclick="closeModal('mPeriodoTxtEmp')">Cancelar</button>
@@ -64125,19 +64127,31 @@ function gerarTXTParcelamentos(){
   const emp=S.emps().find(e=>String(e.eid)===String(eid));
   const nomeEmp=emp?emp.nome:eid;
 
-  const linhas=_parcLinhasPeriodo(parcs,totalIni,totalFim);
+  const linhas=_parcLinhasPeriodo(parcs,totalIni,totalFim,{inicial:!!document.getElementById('parcTxtInicial')?.checked});
 
   if(!linhas.length){ toast('Nenhum lançamento de Apropriação de Juros a Transcorrer encontrado para o período selecionado.','warn'); return; }
 
   const nomeArquivo=_txtNomePadrao(`Parcelamentos_${nomeEmp}_${iniStr}_a_${fimStr}.txt`.replace(/[\\/:*?"<>|]/g,'').replace(/\s+/g,'_'));
   baixarTxtMisterContador(_cnpjPorEid(eid),linhas,nomeArquivo);
+  _parcMarcarInicial(eid,linhas);
   closeModal('mPeriodoTxtParc');
   toast('TXT gerado com sucesso','ok');
 }
 // Linhas do TXT de Parcelamentos (Apropriação de Juros a Transcorrer) pra um intervalo de meses — usado pelo botão da tela e pela Automação Total
 // Depois de gerar o TXT do mês na Automação Total, o "Período finalizado" da lista avança sozinho pra esse mês (nunca volta atrás) — 13/12/2026
 function _jurosAvancarFinalizado(menu,eid,mesIso){ try{ const at=getMenuFinalizado(menu,eid)||''; if(!at||at<mesIso) setMenuFinalizado(menu,eid,mesIso); }catch(e){ console.warn(e); } }
-function _parcLinhasPeriodo(parcs,totalIni,totalFim){
+// Guarda que a divisão inicial circulante/não circulante já foi ao TXT (a Automação não repete)
+function _parcMarcarInicial(eid,linhas){
+  try{
+    const ps=getParcelamentos(eid); let mudou=false;
+    (linhas||[]).forEach(l=>{ const p=l&&l.iniParcId?ps[l.iniParcId]:null; if(p&&!p.txtInicialGerado){ p.txtInicialGerado=true; mudou=true; } });
+    if(mudou) setParcelamentos(eid,ps);
+  }catch(e){ console.warn('_parcMarcarInicial',e); }
+}
+// opts.inicial: true/false (marcação da tela) ou 'auto' (Automação: só se ainda não gerou o 1º mês).
+// NUNCA entram no TXT: o pagamento da parcela (o usuário lança direto no passivo).
+function _parcLinhasPeriodo(parcs,totalIni,totalFim,opts){
+  opts=opts||{};
   const linhas=[];
   for(let tm=totalIni;tm<=totalFim;tm++){
     const ano=Math.floor((tm-1)/12)+1;
@@ -64153,6 +64167,20 @@ function _parcLinhasPeriodo(parcs,totalIni,totalFim){
         const historico=`${nomeParc} - Parcela ${r.n} - ${mesAnoStr} - Apropriação Juros`;
         linhas.push({data:r.dataBalPad,debito:'369',credito:p.contaPassivo||'',valor:r.avpVal,historico});
       }
+      // Reclassificação mensal circulante ↔ não circulante: movimento do saldo não circulante do parcelamento
+      if(p.contaPassivoNC){
+        const vlrAtArr=_parcVlrAtArray(p);
+        const ncDe=nn=>{ const sa=(vlrAtArr[nn]||r.vlr)*(r.saldoBase-nn); return _parcCirculanteNaoCirculante(vlrAtArr,r.saldoBase,nn,sa).saldoNaoCirculante; };
+        const incluiIni=opts.inicial==='auto'?!p.txtInicialGerado:!!opts.inicial;
+        const primeiro=r.n===1;
+        const cur=ncDe(r.n), prev=primeiro?(incluiIni?0:ncDe(0)):ncDe(r.n-1);
+        const dNC=cur-prev;
+        if(Math.abs(dNC)>=0.005){
+          const ini=primeiro&&incluiIni?{iniParcId:p.id}:{};
+          if(dNC>0) linhas.push({data:r.dataBalPad,debito:p.contaPassivo||'',credito:p.contaPassivoNC,valor:dNC,historico:`${nomeParc} - Parcela ${r.n} - ${mesAnoStr} - Reclassificação Passivo Circulante para Não Circulante`,...ini});
+          else linhas.push({data:r.dataBalPad,debito:p.contaPassivoNC,credito:p.contaPassivo||'',valor:-dNC,historico:`${nomeParc} - Parcela ${r.n} - ${mesAnoStr} - Reclassificação Passivo Não Circulante para Circulante`,...ini});
+        }
+      }
     });
   }
 
@@ -64163,11 +64191,12 @@ async function gerarTxtParcelamentosAuto(eid,mesIso){
   const [ano,mes]=String(mesIso).split('-').map(Number); if(!ano||!mes) return {ok:false,msg:'mês inválido'};
   const parcs=Object.values(getParcelamentos(eid)||{}).filter(p=>(p.situacao||'Ativo')==='Ativo');
   if(!parcs.length){ _jurosAvancarFinalizado('parcelamentos',eid,mesIso); return {ok:true,nada:true,msg:'Sem parcelamentos ativos — nada a gerar'}; }
-  const tm=(ano-1)*12+mes, linhas=_parcLinhasPeriodo(parcs,tm,tm);
+  const tm=(ano-1)*12+mes, linhas=_parcLinhasPeriodo(parcs,tm,tm,{inicial:'auto'});
   if(!linhas.length){ _jurosAvancarFinalizado('parcelamentos',eid,mesIso); return {ok:true,nada:true,msg:'Nenhum juros de parcelamento a lançar em '+String(mes).padStart(2,'0')+'/'+ano}; }
   const emp=S.emps().find(e=>String(e.eid)===String(eid)), nomeEmp=emp?emp.nome:eid;
   const nomeArquivo=_txtNomePadrao(`Parcelamentos_${nomeEmp}_${mesIso}_a_${mesIso}.txt`.replace(/[\\/:*?"<>|]/g,'').replace(/\s+/g,'_'));
   const rede=await baixarTxtMisterContador(_cnpjPorEid(eid),linhas,nomeArquivo);
+  _parcMarcarInicial(eid,linhas);
   _jurosAvancarFinalizado('parcelamentos',eid,mesIso);
   return {ok:true,msg:`TXT de parcelamentos gerado: ${linhas.length} lançamento(s) — ${nomeArquivo}${rede?' (pasta de rede)':' (baixado pelo navegador)'}`};
 }
@@ -64428,6 +64457,7 @@ function abrirFormParc(eid,id){
       <div style="background:#1E3558;padding:8px 14px;font-size:.82rem;font-weight:700;color:#fff">Contabilização e Situação</div>
       <div style="padding:12px 14px;display:grid;grid-template-columns:repeat(2,1fr);gap:12px">
         <div>${lbl('Conta Contábil Passivo')}${fi('parcCtPassivo',p.contaPassivo,'Ex: 10114')}</div>
+        <div>${lbl('Conta Passivo Não Circulante (reclassificação mensal no TXT)')}${fi('parcCtPassivoNC',p.contaPassivoNC,'Ex: 10120')}</div>
         <div>${lbl('Situação')}<select id="parcSituacao" class="fi" style="margin-top:3px;width:100%">${stOpts}</select></div>
       </div>
     </div>
@@ -64521,7 +64551,7 @@ function salvarParc(){
     parcs[id]={...existing,id,orgao,
       parcelNome:g('parcNome'),recibo:g('parcRecibo'),unidade:g('parcUnidade'),cnpj:g('parcCnpj'),
       dataConsolidacao:g('parcDataConsol'),primeiroVencimento:g('parcPrimVenc'),dataEntradas,dataEntrada:dataEntradas[0]||'',
-      contaPassivo:g('parcCtPassivo'),
+      contaPassivo:g('parcCtPassivo'),contaPassivoNC:g('parcCtPassivoNC'),
       txAdicional:existing.txAdicional||1,situacao:g('parcSituacao'),
       selicMesAntPrimeiroPag:g('parcSelicMesAntPrimeiro')||'sim',
       adicionalPrimeiroPag:g('parcAdicionalPrimeiro')||'sim',
@@ -64918,6 +64948,7 @@ function _renderParcTabela(p){
       ${p.cnpj?`<div><b>CNPJ</b> ${p.cnpj}</div>`:''}
       ${(p.dataEntradas&&p.dataEntradas.length)?`<div><b>${p.dataEntradas.length>1?'Datas de Entrada':'Data da Entrada'}</b> ${p.dataEntradas.join(', ')}</div>`:(p.dataEntrada?`<div><b>Data da Entrada</b> ${p.dataEntrada}</div>`:'')}
       ${p.contaPassivo?`<div><b>Conta Contábil de Passivo</b> <b style="color:#1E3558">${esc(p.contaPassivo)}</b></div>`:''}
+      ${p.contaPassivoNC?`<div><b>Passivo Não Circulante</b> <b style="color:#1E3558">${esc(p.contaPassivoNC)}</b></div>`:''}
     </div>
   </div>`;
   // build table
@@ -66201,11 +66232,19 @@ function _gerarCronogramaEmp(p){
   // Carência: juros capitalizam (juros compostos) sobre o saldo, sem
   // gerar parcela nem entrada de caixa nesses meses.
   let saldoPosCarencia=baseJuros;
+  // Parcela do contrato informada: o banco cobra juros um pouco maiores na carência (dias corridos até o 1º
+  // vencimento, CET). Acha a taxa efetiva da carência que faz a parcela (Price) fechar com o contrato.
+  let iCar=i;
+  const parcContrato=parseFloat(p.parcelaContrato)||0;
+  if(parcContrato>0&&completo&&sistema!=='SAC'&&i>0&&n>0&&carencia>0){
+    const sEff=parcContrato*(1-Math.pow(1+i,-n))/i;
+    if(sEff>baseJuros) iCar=Math.pow(sEff/baseJuros,1/carencia)-1;
+  }
   const carenciaLinhas=[];
   const dContrat=_parseDataBR(p.dataContratacao);
   for(let c=0;c<carencia;c++){
     const saldoAntes=saldoPosCarencia;
-    saldoPosCarencia*=(1+i);
+    saldoPosCarencia*=(1+iCar);
     if(completo&&dContrat){
       // mês seguinte ao da contratação em diante, uma linha por mês de carência,
       // datada no último dia do mês (os juros capitalizam — viram passivo)
@@ -66218,7 +66257,7 @@ function _gerarCronogramaEmp(p){
     }
   }
 
-  const linhas=[{n:0,data:p.dataContratacao||'',saldoInicial:baseJuros,juros:0,amortizacao:0,parcela:0,saldoFinal:saldoPosCarencia,saldoRedutora:custosTransacaoTotal,saldoSeguroAApropriar:seguroTotal,carenciaLinhas}];
+  const linhas=[{n:0,data:p.dataContratacao||'',saldoInicial:baseJuros,juros:0,amortizacao:0,parcela:0,saldoFinal:saldoPosCarencia,saldoRedutora:custosTransacaoTotal,saldoSeguroAApropriar:seguroTotal,carenciaLinhas,taxaCarenciaEfetiva:iCar}];
   if(n<=0) return linhas;
 
   let saldoAtual=saldoPosCarencia;
@@ -66315,7 +66354,9 @@ function _renderEmpList(){
 function _renderEmpListTabela(){
   const el=document.getElementById('empListTabela');if(!el)return;
   const emps=getEmprestimos(_empEid);
-  const lista=Object.values(emps);
+  // Ordenada pela data de contratação (mais antigo primeiro; sem data vai pro fim)
+  const _tc=q=>{ const d=_parseDataBR(q.dataContratacao); return d?d.getTime():Infinity; };
+  const lista=Object.values(emps).sort((a,b)=>_tc(a)-_tc(b));
   const selMes=parseInt(document.getElementById('empListMes')?.value)||new Date().getMonth()+1;
   const selAno=parseInt(document.getElementById('empListAno')?.value)||new Date().getFullYear();
   if(!lista.length){ el.innerHTML='<div style="padding:30px;text-align:center;color:var(--slate)">Nenhum empréstimo cadastrado ainda.</div>'; return; }
@@ -66327,8 +66368,11 @@ function _renderEmpListTabela(){
     const nome=p.nomeEmprestimo||p.credorNome||'Empréstimo';
     const cor=EMP_ST_COR[p.situacao||'Ativo']||'#666';
     if(r.found){ totalParcela+=r.parcela; totalJuros+=r.juros; totalAmort+=r.amortizacao; }
+    const _cr=_gerarCronogramaEmp(p); const ultParc=(_cr.length>1?_cr[_cr.length-1].data:'')||'—';
     rows+=`<tr style="cursor:pointer" onclick="abrirDetalheEmp('${p.id}')">
       <td style="padding:8px 10px">${esc(nome)}</td>
+      <td style="padding:8px 10px;text-align:center;white-space:nowrap">${esc(p.dataContratacao||'—')}</td>
+      <td style="padding:8px 10px;text-align:center;white-space:nowrap">${esc(ultParc)}</td>
       <td style="padding:8px 10px">${esc(p.credorTipo||'')}${p.credorNome?' — '+esc(p.credorNome):''}</td>
       <td style="padding:8px 10px;text-align:center">${(EMP_SISTEMAS.find(s=>s.id===p.sistemaAmortizacao)||{}).label||p.sistemaAmortizacao||'—'}</td>
       <td style="padding:8px 10px;text-align:center"><span class="badge" style="background:${cor}1a;color:${cor}">${esc(p.situacao||'Ativo')}</span></td>
@@ -66341,6 +66385,8 @@ function _renderEmpListTabela(){
   el.innerHTML=`<table style="width:100%;border-collapse:collapse;font-size:.85rem">
     <thead><tr style="background:#1E3558;color:#fff">
       <th style="padding:8px 10px;text-align:left">Empréstimo</th>
+      <th style="padding:8px 10px">Contratação</th>
+      <th style="padding:8px 10px">Última Parcela</th>
       <th style="padding:8px 10px;text-align:left">Credor</th>
       <th style="padding:8px 10px">Sistema</th>
       <th style="padding:8px 10px">Situação</th>
@@ -66351,7 +66397,7 @@ function _renderEmpListTabela(){
     </tr></thead>
     <tbody>${rows}</tbody>
     <tfoot><tr style="border-top:2px solid var(--border);font-weight:700;background:var(--bg)">
-      <td colspan="5" style="padding:8px 10px;text-align:right">Total do mês</td>
+      <td colspan="7" style="padding:8px 10px;text-align:right">Total do mês</td>
       <td style="padding:8px 10px;text-align:right">R$ ${f(totalJuros)}</td>
       <td style="padding:8px 10px;text-align:right">R$ ${f(totalAmort)}</td>
       <td style="padding:8px 10px;text-align:right">R$ ${f(totalParcela)}</td>
@@ -66558,6 +66604,7 @@ function abrirFormEmp(eid,id){
           <div style="padding:12px 14px;display:grid;grid-template-columns:1fr 1fr;gap:8px">
             <div>${lbl('Data de Contratação')}<input id="empDataContratacao" class="fi" value="${esc(String(p.dataContratacao??''))}" placeholder="DD/MM/AAAA" style="margin-top:3px;width:100%" onblur="_empCalcularCarenciaAuto()"></div>
             <div>${lbl('1º Vencimento')}<input id="empPrimVenc" class="fi" value="${esc(String(p.primeiroVencimento??''))}" placeholder="DD/MM/AAAA" style="margin-top:3px;width:100%" onblur="_empCalcularCarenciaAuto()"></div>
+            <div style="grid-column:1/3">${lbl('Parcela do contrato (R$) — valor nominal que o banco cobra (opcional)')}${fn2('empParcelaContrato',p.parcelaContrato)}<div style="font-size:.68rem;color:var(--slate);margin-top:3px">Se informada (Modelo completo, com carência), o cálculo ajusta os juros da carência para a parcela bater exatamente com o contrato.</div></div>
           </div>
         </div>
         <div style="background:var(--white);border:1px solid var(--border);border-radius:8px;overflow:hidden">
@@ -66566,12 +66613,14 @@ function abrirFormEmp(eid,id){
             <div>${lbl('Conta Contábil do Passivo')}${fi('empCtPassivo',p.contaPassivo,'Ex: 20105')}</div>
             <div>${lbl('Conta de Despesa de Juros')}${fi('empCtJuros',p.contaJurosDespesa,'Ex: 41230')}</div>
             <div>${lbl('Conta Redutora (Custos de Transação)')}<input id="empCtRedutora" class="fi" value="${esc(p.contaRedutora||'')}" placeholder="Ex: 20106" style="margin-top:3px;width:100%;color:#dc2626;font-weight:700"></div>
+            <div>${lbl('Conta do Passivo — Não Circulante')}${fi('empCtPassivoNC',p.contaPassivoNC,'Ex: 662')}</div>
+            <div>${lbl('Conta Redutora — Não Circulante')}<input id="empCtRedutoraNC" class="fi" value="${esc(p.contaRedutoraNC||'')}" placeholder="Ex: 991" style="margin-top:3px;width:100%;color:#dc2626;font-weight:700"></div>
             <div>${lbl('Conta Ativo (Seguros a Apropriar)')}${fi('empCtSeguroAtivo',p.contaSeguroAtivo,'Ex: 13850')}</div>
             <div>${lbl('Conta de Despesa de Seguros')}${fi('empCtSeguroDespesa',p.contaSeguroDespesa,'Ex: 41240')}</div>
             <div>${lbl('Situação')}<select id="empSituacao" class="fi" style="margin-top:3px;width:100%">${stOpts}</select></div>
             <div>${lbl('Parcelas Pagas')}<input id="empParcelasPagas" class="fi" value="${esc(String(p.parcelasPagas??'0'))}" style="margin-top:3px;width:100%;text-align:right"></div>
           </div>
-          <div style="padding:0 14px 12px;font-size:.68rem;color:var(--slate)">Custos de Transação (Tarifa+IOF+Outros) não rendem juros — só são amortizados linearmente contra a Conta Redutora. Seguro é um ativo à parte, amortizado linearmente pra despesa de seguros.</div>
+          <div style="padding:0 14px 12px;font-size:.68rem;color:var(--slate)">Contas do <b>Não Circulante</b>: se preenchidas, o TXT traz todo mês a reclassificação entre o circulante (vence em até 12 meses) e o não circulante. Custos de Transação (Tarifa+IOF+Outros) não rendem juros — só são amortizados linearmente contra a Conta Redutora. Seguro é um ativo à parte, amortizado linearmente pra despesa de seguros.</div>
         </div>
       </div>
     </div>
@@ -66617,8 +66666,9 @@ function salvarEmp(){
     carenciaMeses:parseInt(g('empCarencia'))||0,
     apropriacaoCompleta:!!document.getElementById('empApropCompleta')?.checked,
     dataContratacao:g('empDataContratacao'),primeiroVencimento:g('empPrimVenc'),
+    parcelaContrato:_parseEmp('empParcelaContrato'),
     contaPassivo:g('empCtPassivo'),contaJurosDespesa:g('empCtJuros'),
-    contaRedutora:g('empCtRedutora'),contaSeguroAtivo:g('empCtSeguroAtivo'),contaSeguroDespesa:g('empCtSeguroDespesa'),
+    contaRedutora:g('empCtRedutora'),contaPassivoNC:g('empCtPassivoNC'),contaRedutoraNC:g('empCtRedutoraNC'),contaSeguroAtivo:g('empCtSeguroAtivo'),contaSeguroDespesa:g('empCtSeguroDespesa'),
     situacao:g('empSituacao')||'Ativo',
     parcelasPagas:parseInt(g('empParcelasPagas'))||0,
     obs:g('emprObs'),
@@ -66745,7 +66795,7 @@ function _empEsquemaHTML(p,linhas){
   const car=l0.carenciaLinhas||[];
   if(completo&&car.length){
     html+=`<div style="font-size:.78rem;font-weight:700;color:#1E3558">2) Carência — ${car.length} mês(es) sem parcela, mas com juros</div>`
-      +`<div style="font-size:.75rem;color:var(--slate);margin:2px 0 10px">Todo mês de carência (${esc(car[0].data.slice(3))} a ${esc(car[car.length-1].data.slice(3))}) apropria o juros${usaSelic?' e a correção pela Selic':''} contra o passivo — débito ${cta(p.contaJurosDespesa,'despesa de juros')}, crédito ${cta(p.contaPassivo,'passivo')} — e o passivo vai crescendo até ${f(l0.saldoFinal)} (linhas C1, C2… da tabela abaixo; o TXT já traz).</div>`;
+      +`<div style="font-size:.75rem;color:var(--slate);margin:2px 0 10px">Todo mês de carência (${esc(car[0].data.slice(3))} a ${esc(car[car.length-1].data.slice(3))}) apropria o juros${usaSelic?' e a correção pela Selic':''} contra o passivo — débito ${cta(p.contaJurosDespesa,'despesa de juros')}, crédito ${cta(p.contaPassivo,'passivo')} — e o passivo vai crescendo até ${f(l0.saldoFinal)} (linhas C1, C2… da tabela abaixo; o TXT já traz).${l0.taxaCarenciaEfetiva&&l0.taxaCarenciaEfetiva>(parseFloat(p.taxaJurosMensal)||0)/100+1e-9?` Taxa efetiva da carência: <b>${(l0.taxaCarenciaEfetiva*100).toFixed(2).replace('.',',')}% ao mês</b> (ajustada para a parcela do contrato, ${f(parseFloat(p.parcelaContrato)||0)}, fechar com o banco).`:''}</div>`;
   } else if((parseInt(p.carenciaMeses)||0)>0){
     html+=`<div style="font-size:.75rem;color:#b45309;margin:0 0 10px">Carência de ${parseInt(p.carenciaMeses)} mês(es): neste empréstimo os juros da carência só capitalizam no cálculo (não saem no TXT). Marque "Modelo completo" na edição se quiser a apropriação mês a mês.</div>`;
   }
@@ -66777,6 +66827,8 @@ function _empEsquemaHTML(p,linhas){
     +(usaSelic?li('<b>Selic:</b> é apropriada todo mês sobre o saldo devedor, mas o banco só a cobra dentro de cada parcela (correção daquela parcela, da contratação até o vencimento). Por isso o passivo guarda a Selic já apropriada e ainda não paga, e o valor debitado pelo banco é maior que a parcela nominal. A Selic do mês vem da tabela de Selic cadastrada: mês sem Selic cadastrada não gera a linha de correção.'):'')
     +li(`<b>Todo mês:</b> botão "Gerar TXT" (mês desejado) → importar. A coluna <b>TXT gerado</b> da tabela abaixo marca os meses já gerados.`)
     +(completo?li('<b>Modelo completo:</b> juros sobre o total financiado, como no banco — o passivo acompanha o saldo devedor do banco.'):'')
+    +li(p.contaPassivoNC?`<b>Reclassificação circulante ↔ não circulante (todo mês, no TXT):</b> o passivo é lançado inteiro em ${cta(p.contaPassivo,'passivo circulante')}; todo mês o TXT move para ${cta(p.contaPassivoNC,'passivo não circulante')} a parte que só vence depois de 12 meses (débito circulante / crédito não circulante) e devolve ao circulante a parte que passou a vencer em até 12 meses (o contrário).${p.contaRedutoraNC?` O mesmo vale para a redutora (${cta(p.contaRedutora,'redutora circulante')} ↔ ${cta(p.contaRedutoraNC,'redutora não circulante')}).`:''}`:'<b>Reclassificação circulante ↔ não circulante:</b> <span style="color:#b45309">informe a conta do Passivo Não Circulante na edição para o TXT trazer essa reclassificação todo mês.</span>')
+    +li('<b>1º mês:</b> ao gerar o TXT, a caixa "Incluir os lançamentos do 1º mês" traz o reconhecimento dos custos financiados (IOF/ECG na redutora) e a divisão inicial do passivo. O valor líquido do banco e o pagamento das parcelas nunca vão no TXT.')
     +`</ul>`;
   if(p.obs) html+=`<div style="margin-top:8px;padding:8px 10px;background:#f8fafc;border:1px solid var(--border);border-radius:6px;font-size:.74rem;white-space:pre-wrap">${esc(p.obs)}</div>`;
   html+=`</div></details>`;
@@ -66973,7 +67025,7 @@ function gerarTXTEmprestimos(){
   const empresa=S.emps().find(e=>String(e.eid)===String(eid));
   const nomeEmp=empresa?empresa.nome:eid;
 
-  const linhas=_empLinhasPeriodo(emps,totalIni,totalFim);
+  const linhas=_empLinhasPeriodo(emps,totalIni,totalFim,{inicial:!!document.getElementById('empTxtInicial')?.checked});
 
   if(!linhas.length){ toast('Nenhum lançamento de juros encontrado para o período selecionado.','warn'); return; }
 
@@ -66991,14 +67043,38 @@ function _empMarcarTxtGerado(eid,linhas){
     const emps=getEmprestimos(eid); const agora=new Date().toLocaleString('pt-BR'); let mudou=false;
     (linhas||[]).forEach(l=>{
       const p=l&&l.empId?emps[l.empId]:null; if(!p||!l.mesIso) return;
+      if(l.ini&&!p.txtInicialGerado){ p.txtInicialGerado=true; mudou=true; }
       p.txtGerado=p.txtGerado||{}; if(p.txtGerado[l.mesIso]!==agora){ p.txtGerado[l.mesIso]=agora; mudou=true; }
     });
     if(mudou) setEmprestimos(eid,emps);
   }catch(e){ console.warn('_empMarcarTxtGerado',e); }
 }
 
+// Saldos no ÚLTIMO DIA do mês (ano/mes): passivo e redutora, cada um dividido em circulante
+// (parte do principal/custo que vence em até 12 meses depois desse dia) e não circulante (o resto).
+// Usado pela reclassificação mensal do TXT (25/12/2026).
+function _empSaldosFimMes(p,ano,mes){
+  const lin=_gerarCronogramaEmp(p), l0=lin[0]||{};
+  const fim=new Date(ano,mes,0,23,59,59), lim=new Date(ano,mes+12,0,23,59,59);
+  const dc=_parseDataBR(p.dataContratacao);
+  const car=l0.carenciaLinhas||[];
+  let B=l0.saldoInicial||0, R=l0.saldoRedutora||0;
+  if(!car.length&&dc&&dc<=fim) B=l0.saldoFinal||B;
+  car.forEach(cl=>{ if(new Date(cl.ano,cl.mes,0,23,59,59)<=fim) B=cl.saldoFinal; });
+  let somaAmort=0,somaRed=0;
+  for(let k=1;k<lin.length;k++){
+    const d=_parseDataBR(lin[k].data); if(!d) continue;
+    if(d<=fim){ B=lin[k].saldoFinal; R=lin[k].saldoRedutora||0; }
+    else if(d<=lim){ somaAmort+=lin[k].amortizacao||0; somaRed+=lin[k].custosTransacaoAmortizado||0; }
+  }
+  const circ=Math.min(B,somaAmort), redCirc=Math.min(R,somaRed);
+  return {B,circ,nc:Math.max(0,B-circ),R,redCirc,redNC:Math.max(0,R-redCirc)};
+}
 // Linhas do TXT de Empréstimos pra um intervalo de meses — usado pelo botão da tela e pela Automação Total
-function _empLinhasPeriodo(emps,totalIni,totalFim){
+// opts.inicial: true/false (marcação da tela) ou 'auto' (Automação: só se ainda não gerou o 1º mês deste empréstimo).
+// NUNCA entram no TXT: o valor líquido recebido do banco e o pagamento da parcela (o usuário lança direto).
+function _empLinhasPeriodo(emps,totalIni,totalFim,opts){
+  opts=opts||{};
   const linhas=[];
   for(let tm=totalIni;tm<=totalFim;tm++){
     const ano=Math.floor((tm-1)/12)+1;
@@ -67010,6 +67086,34 @@ function _empLinhasPeriodo(emps,totalIni,totalFim){
       // empId/mesIso só servem pro controle "TXT gerado" da tela (o gerador de TXT ignora)
       const add=o=>linhas.push({...o,empId:p.id,mesIso});
       const nomeEmprestimo=p.nomeEmprestimo||p.credorNome||'Empréstimo';
+      // 1º mês (mês da contratação): reconhecimento inicial — só o que o banco NÃO creditou em conta
+      // (custos financiados, IOF/ECG, na redutora) + a divisão inicial do passivo em circulante / não circulante
+      const dcont=_parseDataBR(p.dataContratacao);
+      const mesContrato=!!dcont&&dcont.getFullYear()===ano&&dcont.getMonth()+1===mes;
+      const incluiIni=opts.inicial==='auto'?!p.txtInicialGerado:!!opts.inicial;
+      const ultDia=new Date(ano,mes,0); const dtFim=String(ultDia.getDate()).padStart(2,'0')+'/'+String(mes).padStart(2,'0')+'/'+ano;
+      if(mesContrato&&incluiIni&&p.apropriacaoCompleta){
+        const custosIni=(parseFloat(p.valorTarifa)||0)+(parseFloat(p.valorIOF)||0)+(parseFloat(p.outrosCustosFinanciados)||0);
+        if(custosIni>0) add({data:p.dataContratacao||dtFim,debito:p.contaRedutora||'',credito:p.contaPassivo||'',valor:custosIni,historico:`${nomeEmprestimo} - ${mesAnoStr} - Reconhecimento Inicial - Custos Financiados (IOF/ECG) em Redutora`,ini:true});
+      }
+      // Reclassificação mensal circulante ↔ não circulante (passivo e redutora): movimento do saldo não circulante
+      if(p.contaPassivoNC&&dcont&&(ano*12+mes>=dcont.getFullYear()*12+dcont.getMonth()+1)&&(!mesContrato||incluiIni)){
+        const cur=_empSaldosFimMes(p,ano,mes);
+        const pm=mes===1?12:mes-1, pa=mes===1?ano-1:ano;
+        const prev=mesContrato?{nc:0,redNC:0}:_empSaldosFimMes(p,pa,pm);
+        const dNC=cur.nc-prev.nc;
+        if(Math.abs(dNC)>=0.005){
+          if(dNC>0) add({data:dtFim,debito:p.contaPassivo||'',credito:p.contaPassivoNC||'',valor:dNC,historico:`${nomeEmprestimo} - ${mesAnoStr} - Reclassificação Passivo Circulante para Não Circulante`,ini:mesContrato});
+          else add({data:dtFim,debito:p.contaPassivoNC||'',credito:p.contaPassivo||'',valor:-dNC,historico:`${nomeEmprestimo} - ${mesAnoStr} - Reclassificação Passivo Não Circulante para Circulante`,ini:mesContrato});
+        }
+        if(p.contaRedutoraNC&&p.contaRedutora){
+          const dR=cur.redNC-prev.redNC;
+          if(Math.abs(dR)>=0.005){
+            if(dR>0) add({data:dtFim,debito:p.contaRedutoraNC,credito:p.contaRedutora,valor:dR,historico:`${nomeEmprestimo} - ${mesAnoStr} - Reclassificação Redutora Circulante para Não Circulante`});
+            else add({data:dtFim,debito:p.contaRedutora,credito:p.contaRedutoraNC,valor:-dR,historico:`${nomeEmprestimo} - ${mesAnoStr} - Reclassificação Redutora Não Circulante para Circulante`});
+          }
+        }
+      }
       // Modelo completo: juros dos meses de carência (capitalizam no passivo)
       if(p.apropriacaoCompleta){
         const l0=_gerarCronogramaEmp(p)[0]||{};
@@ -67048,7 +67152,7 @@ async function gerarTxtEmprestimosAuto(eid,mesIso){
   const [ano,mes]=String(mesIso).split('-').map(Number); if(!ano||!mes) return {ok:false,msg:'mês inválido'};
   const emps=Object.values(getEmprestimos(eid)||{}).filter(p=>(p.situacao||'Ativo')==='Ativo');
   if(!emps.length){ _jurosAvancarFinalizado('emprestimos',eid,mesIso); return {ok:true,nada:true,msg:'Sem empréstimos ativos — nada a gerar'}; }
-  const tm=(ano-1)*12+mes, linhas=_empLinhasPeriodo(emps,tm,tm);
+  const tm=(ano-1)*12+mes, linhas=_empLinhasPeriodo(emps,tm,tm,{inicial:'auto'});
   if(!linhas.length){ _jurosAvancarFinalizado('emprestimos',eid,mesIso); return {ok:true,nada:true,msg:'Nenhum juros de empréstimo a lançar em '+String(mes).padStart(2,'0')+'/'+ano}; }
   const empresa=S.emps().find(e=>String(e.eid)===String(eid)), nomeEmp=empresa?empresa.nome:eid;
   const nomeArquivo=_txtNomePadrao(`Emprestimos_${nomeEmp}_${mesIso}_a_${mesIso}.txt`.replace(/[\\/:*?"<>|]/g,'').replace(/\s+/g,'_'));
