@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-25-157">
+<meta name="app-build" content="2026-12-25-158">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -4991,6 +4991,7 @@ janela, não cancela nada, então o chip deixa reabrir pra ver o resultado. -->
         <input class="fi" id="parcTxtFim" type="month">
       </div>
       <label style="display:flex;gap:8px;align-items:flex-start;font-size:.78rem;margin-top:6px;cursor:pointer"><input type="checkbox" id="parcTxtInicial" checked style="margin-top:3px"><span><b>Incluir os lançamentos do 1º mês</b> (reconhecimento inicial).<br><span style="color:var(--slate)">Desmarque se já lançou. O valor líquido recebido do banco e o pagamento da parcela <u>nunca</u> vão no TXT.</span></span></label>
+      <label style="display:flex;gap:8px;align-items:flex-start;font-size:.78rem;margin-top:6px;cursor:pointer"><input type="checkbox" id="parcTxtSaldoNC" style="margin-top:3px"><span><b>Trazer o saldo não circulante que já existe</b> (parcelamento em andamento).<br><span style="color:var(--slate)">Marque na 1ª vez que gerar o TXT de um parcelamento que já vinha sendo pago com tudo no circulante: no 1º mês do período sai um lançamento passando a parte de longo prazo do circulante para o não circulante (saldo do fim do mês anterior). Depois, mês a mês, só a variação. Não marque se esse saldo já foi lançado.</span></span></label>
       <div style="margin-top:10px;padding:8px 10px;background:#f8fafc;border:1px solid var(--border);border-radius:6px">
         <label style="display:flex;gap:8px;align-items:flex-start;font-size:.78rem;cursor:pointer"><input type="checkbox" id="parcTxtAjuste" style="margin-top:3px" onchange="document.getElementById('parcTxtContaAjuste').disabled=!this.checked;document.getElementById('parcTxtDataAjuste').disabled=!this.checked"><span><b>Período anterior já fechado — usar conta de ajuste</b><br><span style="color:var(--slate)">No lugar da conta de despesa, o débito sai na conta de ajuste que você informar (não mexe no resultado do passado).</span></span></label>
         <input class="fi" id="parcTxtContaAjuste" placeholder="Conta de ajuste desta empresa (ex.: 2xxxx)" disabled style="margin-top:6px;width:100%">
@@ -64130,7 +64131,7 @@ function gerarTXTParcelamentos(){
   const dataAj=(document.getElementById('parcTxtDataAjuste')?.value||'').trim();
   if(usaAj&&!(typeof _parseDataBR==='function'&&_parseDataBR(dataAj)&&/^\d{2}\/\d{2}\/\d{4}$/.test(dataAj))){ toast('Informe a data dos lançamentos de ajuste (dd/mm/aaaa).','err'); return; }
   if(usaAj){ S.s('contaAjusteTxt_'+eid,contaAj); S.s('dataAjusteTxt_'+eid,dataAj); }
-  const linhas=_parcLinhasPeriodo(parcs,totalIni,totalFim,{inicial:!!document.getElementById('parcTxtInicial')?.checked,contaAjuste:usaAj?contaAj:''});
+  const linhas=_parcLinhasPeriodo(parcs,totalIni,totalFim,{inicial:!!document.getElementById('parcTxtInicial')?.checked,contaAjuste:usaAj?contaAj:'',saldoNCInicial:!!document.getElementById('parcTxtSaldoNC')?.checked});
 
   if(!linhas.length){ toast('Nenhum lançamento de Apropriação de Juros a Transcorrer encontrado para o período selecionado.','warn'); return; }
   if(usaAj) linhas.forEach(l=>{ l.data=dataAj; }); // ajuste: todos os lançamentos na data informada
@@ -64157,6 +64158,7 @@ function _parcMarcarInicial(eid,linhas){
 function _parcLinhasPeriodo(parcs,totalIni,totalFim,opts){
   opts=opts||{};
   const linhas=[];
+  const _trouxeNC=new Set(); // parcelamentos que já receberam o saldo não circulante inicial nesta geração
   for(let tm=totalIni;tm<=totalFim;tm++){
     const ano=Math.floor((tm-1)/12)+1;
     const mes=((tm-1)%12)+1;
@@ -64178,6 +64180,12 @@ function _parcLinhasPeriodo(parcs,totalIni,totalFim,opts){
         const incluiIni=opts.inicial==='auto'?!p.txtInicialGerado:!!opts.inicial;
         const primeiro=r.n===1;
         const cur=ncDe(r.n), prev=primeiro?(incluiIni?0:ncDe(0)):ncDe(r.n-1);
+        // Parcelamento já em andamento: no 1º mês gerado, traz de uma vez o saldo não circulante que ficou todo no circulante (saldo do fim do mês anterior)
+        if(opts.saldoNCInicial&&!primeiro&&!_trouxeNC.has(p.id)){
+          _trouxeNC.add(p.id);
+          const ini0=ncDe(r.n-1);
+          if(ini0>=0.005) linhas.push({data:_ultimoDiaMesParc(r.primDate,r.n-1),debito:p.contaPassivo||'',credito:p.contaPassivoNC,valor:ini0,historico:`${nomeParc} - ${mesAnoStr} - Saldo Não Circulante Inicial - Reclassificação do Passivo Circulante para Não Circulante`});
+        }
         const dNC=cur-prev;
         if(Math.abs(dNC)>=0.005){
           const ini=primeiro&&incluiIni?{iniParcId:p.id}:{};
