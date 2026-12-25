@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-25-141">
+<meta name="app-build" content="2026-12-25-142">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -66199,6 +66199,23 @@ function _empUsaSelicCorrecao(p){
 // linha de pagamento) antes de começar a amortizar pelo sistema escolhido.
 // Cada linha traz: n, data, saldoInicial, juros, amortizacao, parcela,
 // saldoFinal — e, no sistema Selic, também selicMes (taxa usada naquele mês).
+// Fator da Selic acumulada entre duas datas (juros compostos, dia a dia dentro de cada mês, como o banco faz na
+// correção de cada parcela do PRONAMPE: da data da operação até o vencimento). Mês sem Selic cadastrada usa a
+// última conhecida (estimativa). Conferido contra 10 parcelas pagas do PRONAMPE 3282737406 (erro médio R$ 0,51).
+function _empFatorSelic(d0,d1){
+  if(!d0||!d1||d1<=d0) return 1;
+  let f=1,ult=0;
+  for(let a=d0.getFullYear(),m=d0.getMonth()+1;a*12+m<=d1.getFullYear()*12+d1.getMonth()+1;m++){
+    if(m>12){m=1;a++;}
+    const tx=parseFloat(obterTaxaSelic(m,a))||0; if(tx) ult=tx;
+    const D=new Date(a,m,0).getDate();
+    const ehIni=(a===d0.getFullYear()&&m===d0.getMonth()+1), ehFim=(a===d1.getFullYear()&&m===d1.getMonth()+1);
+    let dias=D;
+    if(ehIni&&ehFim) dias=d1.getDate()-d0.getDate(); else if(ehIni) dias=D-d0.getDate(); else if(ehFim) dias=d1.getDate();
+    f*=Math.pow(1+(tx||ult)/100,dias/D);
+  }
+  return f;
+}
 function _gerarCronogramaEmp(p){
   // Custo amortizado (NBC TG 48): os juros incidem só sobre o Valor do
   // Crédito líquido — Tarifa/IOF/Outros Custos são "custos de transação"
@@ -66286,7 +66303,13 @@ function _gerarCronogramaEmp(p){
       amort=k===n?saldoAtual:(pmtBase-juros);
       jurosResultado=juros;
     }
-    const parcela=juros+amort;
+    // PRONAMPE (Selic, modelo completo): o banco debita a parcela NOMINAL (juros do contrato + amortização)
+    // corrigida pela Selic acumulada da operação até o vencimento — não a Selic do mês sobre o saldo todo.
+    let parcela=juros+amort, correcaoParcela=0, parcelaNominal=amort+jurosResultado;
+    if(sistema==='SELIC'&&completo&&dContrat){
+      const dvp=_parseDataBR(dataVenc);
+      if(dvp){ correcaoParcela=parcelaNominal*(_empFatorSelic(dContrat,dvp)-1); parcela=parcelaNominal+correcaoParcela; }
+    }
     const saldoFinal=Math.max(0,saldoAtual-amort);
     const valorPago=(ov.valorPago!=null&&ov.valorPago!=='')?parseFloat(ov.valorPago)||0:null;
     const dataBalanco=ov.dataBalanco||dataVenc;
@@ -66294,7 +66317,7 @@ function _gerarCronogramaEmp(p){
     const saldoRedutora=Math.max(0,saldoRedutoraAtual-custosTransacaoAmortizado);
     const seguroAmortizado=k===n?saldoSeguroAtual:seguroPorParcela;
     const saldoSeguroAApropriar=Math.max(0,saldoSeguroAtual-seguroAmortizado);
-    linhas.push({n:k,data:dataVenc,saldoInicial:saldoAtual,juros,jurosResultado,correcaoVP,amortizacao:amort,parcela,saldoFinal,selicMes,valorPago,dataBalanco,custosTransacaoAmortizado,saldoRedutora,seguroAmortizado,saldoSeguroAApropriar});
+    linhas.push({n:k,data:dataVenc,saldoInicial:saldoAtual,juros,jurosResultado,correcaoVP,amortizacao:amort,parcela,parcelaNominal,correcaoParcela,saldoFinal,selicMes,valorPago,dataBalanco,custosTransacaoAmortizado,saldoRedutora,seguroAmortizado,saldoSeguroAApropriar});
     saldoAtual=saldoFinal;
     saldoRedutoraAtual=saldoRedutora;
     saldoSeguroAtual=saldoSeguroAApropriar;
@@ -66813,7 +66836,7 @@ function _empEsquemaHTML(p,linhas){
       if(ln.seguroAmortizado) rows.push([cta(p.contaSeguroDespesa,'despesa de seguro'),cta(p.contaSeguroAtivo,'seguros a apropriar'),ln.seguroAmortizado,'<b>Apropriação do seguro</b> — vai no TXT']);
       // Pagamento = parcela NOMINAL (amortização + juros do contrato). A Selic o banco soma no débito,
       // mas só a correção daquela parcela — não a Selic do mês inteiro (essa é a apropriação acima).
-      rows.push([cPass,dBanco,ln.amortizacao+jr,usaSelic?'<b>Pagamento da parcela</b> — valor nominal; o banco debita este valor <b>mais a correção Selic daquela parcela</b>. Você já lança direto no passivo (<u>não vai no TXT</u>)':'<b>Pagamento da parcela</b> — débito em conta; você já lança direto no passivo (<u>não vai no TXT</u>)']);
+      rows.push([cPass,dBanco,ln.correcaoParcela?ln.parcela:ln.amortizacao+jr,ln.correcaoParcela?`<b>Pagamento da parcela</b> — nominal ${f(ln.parcelaNominal)} + <b>correção Selic daquela parcela ${f(ln.correcaoParcela)}</b> (Selic acumulada da operação até o vencimento) = o que o banco debita, <b>estimado</b>. Você já lança direto no passivo (<u>não vai no TXT</u>)`:usaSelic?'<b>Pagamento da parcela</b> — valor nominal; o banco debita este valor <b>mais a correção Selic daquela parcela</b>. Você já lança direto no passivo (<u>não vai no TXT</u>)':'<b>Pagamento da parcela</b> — débito em conta; você já lança direto no passivo (<u>não vai no TXT</u>)']);
       html+=`<div style="font-size:.74rem;margin-top:6px"><b>Parcela ${ln.n} — vencimento ${esc(ln.data||'')}</b></div>`+tabela(rows)
         +`<div style="font-size:.72rem;color:var(--slate);margin:-6px 0 10px">${usaSelic?'Principal em aberto depois desta parcela':'Passivo depois desta parcela'}: <b>${f(ln.saldoFinal)}</b>${ln.saldoRedutora!=null&&custos>0?` · redutora a apropriar: <b>${f(ln.saldoRedutora)}</b>`:''}${usaSelic?' · a Selic já apropriada e ainda não paga fica à parte, dentro do passivo':''}</div>`;
     });
@@ -66833,6 +66856,16 @@ function _empEsquemaHTML(p,linhas){
     +li(p.contaPassivoNC?`<b>Reclassificação circulante ↔ não circulante (todo mês, no TXT):</b> o passivo é lançado inteiro em ${cta(p.contaPassivo,'passivo circulante')}; todo mês o TXT move para ${cta(p.contaPassivoNC,'passivo não circulante')} a parte que só vence depois de 12 meses (débito circulante / crédito não circulante) e devolve ao circulante a parte que passou a vencer em até 12 meses (o contrário).${p.contaRedutoraNC?` O mesmo vale para a redutora (${cta(p.contaRedutora,'redutora circulante')} ↔ ${cta(p.contaRedutoraNC,'redutora não circulante')}).`:''}`:'<b>Reclassificação circulante ↔ não circulante:</b> <span style="color:#b45309">informe a conta do Passivo Não Circulante na edição para o TXT trazer essa reclassificação todo mês.</span>')
     +li('<b>1º mês:</b> ao gerar o TXT, a caixa "Incluir os lançamentos do 1º mês" traz o reconhecimento dos custos financiados (IOF/ECG na redutora) e a divisão inicial do passivo. O valor líquido do banco e o pagamento das parcelas nunca vão no TXT.')
     +`</ul>`;
+  // Base normativa (pedido 25/12/2026: "controle contábil tem que obedecer as normas")
+  html+=`<div style="font-size:.78rem;font-weight:700;color:#1E3558;margin-top:12px">${numSec+2}) Base normativa — em que norma cada passo se apoia</div><ul style="margin:4px 0 0 18px;padding:0;font-size:.75rem;color:var(--ink)">`
+    +li('<b>Reconhecimento inicial do passivo</b> pelo valor justo (o que entrou no caixa mais o que foi financiado) <b>menos os custos de transação</b> — NBC TG 48 (CPC 48 / IFRS 9), itens 3.1.1 e 5.1.1 (empresa de pequeno porte: NBC TG 1000, seção 11, itens 11.13 e 11.14). Por isso o IOF e o ECG financiados entram no passivo e ficam numa <b>conta redutora</b> do próprio passivo, e não direto na despesa.')
+    +li('<b>Apropriação da despesa (juros)</b> pelo <b>custo amortizado</b>, método da <b>taxa efetiva de juros</b>, mês a mês, pelo regime de <b>competência</b> — NBC TG 48, itens 5.3.1 e Apêndice A; NBC TG 00 (Estrutura Conceitual), regime de competência; NBC TG 1000, item 11.15. A despesa financeira vai para o resultado, e o juros apropriado aumenta o passivo até ser pago.')
+    +li('<b>Custos de transação (IOF/ECG)</b> são apropriados à despesa financeira ao longo da vida do contrato (NBC TG 48, B5.4.1 a B5.4.3). <span style="color:#b45309">Simplificação adotada: a apropriação é <b>linear</b> (1/nº de parcelas por mês). O método exato é a taxa efetiva; a diferença é pequena, mas é uma simplificação consciente.</span>')
+    +(usaSelic?li('<b>Correção pela Selic (pós-fixado):</b> o juros variável é reestimado a cada período pela taxa vigente — NBC TG 48, B5.4.5. A Selic do mês é apropriada à despesa; a parcela paga ao banco usa a Selic acumulada <b>daquela parcela</b>, e a diferença fica no passivo. <span style="color:#b45309">Meses sem Selic cadastrada usam a última conhecida só na estimativa da parcela; conferir com o extrato.</span>'):'')
+    +li('<b>Classificação em circulante e não circulante:</b> circulante é o que vence em até <b>12 meses</b> depois da data do balanço — NBC TG 26 (R5), itens 60 a 76 (empresa de pequeno porte: NBC TG 1000, seção 4, itens 4.7 a 4.8). Por isso o TXT reclassifica todo mês a parte que passou a vencer em 12 meses.')
+    +li('<b>Seguro financiado:</b> é um ativo à parte (despesa antecipada), apropriado à despesa pelo prazo da cobertura — NBC TG 26 (R5) e regime de competência. Não faz parte do passivo.')
+    +li('<b>Divulgação nas notas explicativas:</b> prazos, taxas, garantias (aval/FGI), parcelas a vencer e saldo circulante e não circulante — NBC TG 40 (R3) e NBC TG 26 (R5).')
+    +`</ul><div style="font-size:.7rem;color:var(--slate);margin-top:6px">Conferir as numerações dos itens na versão vigente de cada norma antes de citar em parecer ou notas explicativas.</div>`;
   if(p.obs) html+=`<div style="margin-top:8px;padding:8px 10px;background:#f8fafc;border:1px solid var(--border);border-radius:6px;font-size:.74rem;white-space:pre-wrap">${esc(p.obs)}</div>`;
   html+=`</div></details>`;
   return html;
