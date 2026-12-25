@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-25-149">
+<meta name="app-build" content="2026-12-25-150">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -66309,6 +66309,18 @@ function _empFatorSelic(d0,d1){
   if(i0<0||i1>=t.acc.length||i1<=i0) return 1;
   return t.acc[i1]/t.acc[i0];
 }
+// Custos de transação financiados separados por natureza: IOF de um lado; ECG/tarifa/outros do outro (cada um com sua conta de despesa).
+// O valor do mês (apropriação linear) é repartido na proporção de cada custo; a sobra de centavos fica no ECG/tarifa/outros.
+// saldoRedutoraApos (opcional): saldo da redutora depois desta apropriação — permite repartir pelo acumulado, sem sobra de centavos no total.
+function _empSplitCustos(p,valor,saldoRedutoraApos){
+  const iof=parseFloat(p.valorIOF)||0, tot=iof+(parseFloat(p.valorTarifa)||0)+(parseFloat(p.outrosCustosFinanciados)||0);
+  const v=parseFloat(valor)||0, r2=x=>Math.round(x*100)/100;
+  let a, t=r2(v);
+  if(tot>0&&saldoRedutoraApos!=null){ const cum=tot-saldoRedutoraApos; a=r2(r2(cum*iof/tot)-r2((cum-v)*iof/tot)); t=r2(r2(cum)-r2(cum-v)); }
+  else a=tot>0?r2(v*iof/tot):0;
+  return {iof:a,outros:r2(t-a),temIof:iof>0,temOutros:(tot-iof)>0};
+}
+function _empContaDespCusto(p,tipo){ return (tipo==='iof'?p.contaDespesaIOF:p.contaDespesaECG)||p.contaJurosDespesa||''; }
 function _gerarCronogramaEmp(p){
   // Custo amortizado (NBC TG 48): os juros incidem só sobre o Valor do
   // Crédito líquido — Tarifa/IOF/Outros Custos são "custos de transação"
@@ -66760,6 +66772,8 @@ function abrirFormEmp(eid,id){
           <div style="padding:12px 14px;display:grid;grid-template-columns:1fr 1fr;gap:8px">
             <div>${lbl('Conta Contábil do Passivo')}${fi('empCtPassivo',p.contaPassivo,'Ex: 20105')}</div>
             <div>${lbl('Conta de Despesa de Juros')}${fi('empCtJuros',p.contaJurosDespesa,'Ex: 41230')}</div>
+            <div>${lbl('Conta de Despesa — IOF (apropriação)')}${fi('empCtDespIOF',p.contaDespesaIOF,'Ex: 41231 (vazio = usa a de juros)')}</div>
+            <div>${lbl('Conta de Despesa — ECG/Tarifa/Outros (apropriação)')}${fi('empCtDespECG',p.contaDespesaECG,'Ex: 41232 (vazio = usa a de juros)')}</div>
             <div>${lbl('Conta Redutora (Custos de Transação)')}<input id="empCtRedutora" class="fi" value="${esc(p.contaRedutora||'')}" placeholder="Ex: 20106" style="margin-top:3px;width:100%;color:#dc2626;font-weight:700"></div>
             <div>${lbl('Conta do Passivo — Não Circulante')}${fi('empCtPassivoNC',p.contaPassivoNC,'Ex: 662')}</div>
             <div>${lbl('Conta Redutora — Não Circulante')}<input id="empCtRedutoraNC" class="fi" value="${esc(p.contaRedutoraNC||'')}" placeholder="Ex: 991" style="margin-top:3px;width:100%;color:#dc2626;font-weight:700"></div>
@@ -66782,7 +66796,7 @@ function abrirFormEmp(eid,id){
     </div>
   </div>`;
   _calcEmpPreview();
-  _contaPlanoAnexar(eid,['empCtPassivo','empCtJuros','empCtRedutora','empCtPassivoNC','empCtRedutoraNC','empCtSeguroAtivo','empCtSeguroDespesa']);
+  _contaPlanoAnexar(eid,['empCtPassivo','empCtJuros','empCtRedutora','empCtPassivoNC','empCtRedutoraNC','empCtSeguroAtivo','empCtSeguroDespesa','empCtDespIOF','empCtDespECG']);
 }
 function fecharFormEmp(){
   document.getElementById('empFormView').style.display='none';
@@ -66817,7 +66831,7 @@ function salvarEmp(){
     dataContratacao:g('empDataContratacao'),primeiroVencimento:g('empPrimVenc'),
     parcelaContrato:_parseEmp('empParcelaContrato'),
     contaPassivo:g('empCtPassivo'),contaJurosDespesa:g('empCtJuros'),
-    contaRedutora:g('empCtRedutora'),contaPassivoNC:g('empCtPassivoNC'),contaRedutoraNC:g('empCtRedutoraNC'),contaSeguroAtivo:g('empCtSeguroAtivo'),contaSeguroDespesa:g('empCtSeguroDespesa'),
+    contaRedutora:g('empCtRedutora'),contaPassivoNC:g('empCtPassivoNC'),contaRedutoraNC:g('empCtRedutoraNC'),contaSeguroAtivo:g('empCtSeguroAtivo'),contaSeguroDespesa:g('empCtSeguroDespesa'),contaDespesaIOF:g('empCtDespIOF'),contaDespesaECG:g('empCtDespECG'),
     situacao:g('empSituacao')||'Ativo',
     parcelasPagas:parseInt(g('empParcelasPagas'))||0,
     obs:g('emprObs'),
@@ -66935,7 +66949,11 @@ function _empEsquemaHTML(p,linhas){
   const cRed=cta(p.contaRedutora,'redutora — custos de transação');
   // 1) Reconhecimento inicial
   const ini=[[dBanco,cPass,credito,'Dinheiro que entrou na conta corrente'+(p.dataContratacao?' em '+esc(p.dataContratacao):'')]];
-  if(custos>0) ini.push([cRed,cPass,custos,'IOF/ECG/tarifa <b>financiados</b>: não saem do caixa, entram na dívida e ficam como redutora do passivo até serem apropriados']);
+  if(custos>0){
+    const _sp=_empSplitCustos(p,custos);
+    if(_sp.temIof) ini.push([cRed,cPass,_sp.iof,'<b>IOF financiado</b>: não sai do caixa, entra na dívida e fica como redutora do passivo até ser apropriado']);
+    if(_sp.temOutros) ini.push([cRed,cPass,_sp.outros,'<b>ECG/tarifa/outros custos financiados</b>: não saem do caixa, entram na dívida e ficam como redutora do passivo até serem apropriados']);
+  }
   const totalPassivo=credito+custos;
   let html=`<details open style="margin:0 0 16px;background:var(--white);border:2px solid #1E3558;border-radius:8px;overflow:hidden"><summary style="cursor:pointer;background:#1E3558;color:#fff;padding:8px 14px;font-size:.82rem;font-weight:700">Como contabilizar este empréstimo (modelo e controle)</summary><div style="padding:12px 14px">`;
   html+=`<div style="font-size:.78rem;font-weight:700;color:#1E3558">1) Reconhecimento inicial — uma vez só, na contratação</div>`+tabela(ini);
@@ -66958,7 +66976,11 @@ function _empEsquemaHTML(p,linhas){
       const jr=ln.jurosResultado!=null?ln.jurosResultado:ln.juros;
       rows.push([dJuros,cPass,jr,'<b>Apropriação do juros</b> do mês (competência) — vai no TXT']);
       if(ln.correcaoVP) rows.push([dJuros,cPass,ln.correcaoVP,'<b>Correção pela Selic</b> do mês (pós-fixado) — vai no TXT; estimada pela Selic cadastrada']);
-      if(ln.custosTransacaoAmortizado) rows.push([dJuros,cRed,ln.custosTransacaoAmortizado,'<b>Apropriação do IOF/ECG</b> (1/'+(parseInt(p.totalParcelas)||1)+' por parcela) — vai no TXT']);
+      if(ln.custosTransacaoAmortizado){
+        const _sp=_empSplitCustos(p,ln.custosTransacaoAmortizado,ln.saldoRedutora);
+        if(_sp.temIof) rows.push([cta(_empContaDespCusto(p,'iof'),'despesa — IOF'),cRed,_sp.iof,'<b>Apropriação do IOF</b> (1/'+(parseInt(p.totalParcelas)||1)+' por parcela) — vai no TXT']);
+        if(_sp.temOutros) rows.push([cta(_empContaDespCusto(p,'ecg'),'despesa — ECG/tarifa/outros'),cRed,_sp.outros,'<b>Apropriação do ECG/tarifa/outros</b> (1/'+(parseInt(p.totalParcelas)||1)+' por parcela) — vai no TXT']);
+      }
       if(ln.seguroAmortizado) rows.push([cta(p.contaSeguroDespesa,'despesa de seguro'),cta(p.contaSeguroAtivo,'seguros a apropriar'),ln.seguroAmortizado,'<b>Apropriação do seguro</b> — vai no TXT']);
       // Pagamento = parcela NOMINAL (amortização + juros do contrato). A Selic o banco soma no débito,
       // mas só a correção daquela parcela — não a Selic do mês inteiro (essa é a apropriação acima).
@@ -67263,7 +67285,11 @@ function _empLinhasPeriodo(emps,totalIni,totalFim,opts){
       const ultDia=new Date(ano,mes,0); const dtFim=String(ultDia.getDate()).padStart(2,'0')+'/'+String(mes).padStart(2,'0')+'/'+ano;
       if(mesContrato&&incluiIni&&p.apropriacaoCompleta){
         const custosIni=(parseFloat(p.valorTarifa)||0)+(parseFloat(p.valorIOF)||0)+(parseFloat(p.outrosCustosFinanciados)||0);
-        if(custosIni>0) add({data:p.dataContratacao||dtFim,debito:p.contaRedutora||'',credito:p.contaPassivo||'',valor:custosIni,historico:`${nomeEmprestimo} - ${mesAnoStr} - Reconhecimento Inicial - Custos Financiados (IOF/ECG) em Redutora`,ini:true});
+        if(custosIni>0){
+          const _sp=_empSplitCustos(p,custosIni);
+          if(_sp.temIof) add({data:p.dataContratacao||dtFim,debito:p.contaRedutora||'',credito:p.contaPassivo||'',valor:_sp.iof,historico:`${nomeEmprestimo} - ${mesAnoStr} - Reconhecimento Inicial - IOF Financiado em Redutora`,ini:true});
+          if(_sp.temOutros) add({data:p.dataContratacao||dtFim,debito:p.contaRedutora||'',credito:p.contaPassivo||'',valor:_sp.outros,historico:`${nomeEmprestimo} - ${mesAnoStr} - Reconhecimento Inicial - ECG/Tarifa/Outros Custos Financiados em Redutora`,ini:true});
+        }
       }
       // Reclassificação mensal circulante ↔ não circulante (passivo e redutora): movimento do saldo não circulante
       if(p.contaPassivoNC&&dcont&&(ano*12+mes>=dcont.getFullYear()*12+dcont.getMonth()+1)&&(!mesContrato||incluiIni)){
@@ -67305,8 +67331,9 @@ function _empLinhasPeriodo(emps,totalIni,totalFim,opts){
         add({data:r.dataBalanco||'',debito:_dsp(p.contaJurosDespesa),credito:p.contaPassivo||'',valor:r.correcaoVP,historico});
       }
       if(r.custosTransacaoAmortizado){
-        const historico=`${nomeEmprestimo} - Parcela ${r.n} - ${mesAnoStr} - Amortização de Custos de Transação (Redutora)`;
-        add({data:r.dataBalanco||'',debito:_dsp(p.contaJurosDespesa),credito:p.contaRedutora||'',valor:r.custosTransacaoAmortizado,historico});
+        const _sp=_empSplitCustos(p,r.custosTransacaoAmortizado,r.saldoRedutora);
+        if(_sp.temIof) add({data:r.dataBalanco||'',debito:_dsp(_empContaDespCusto(p,'iof')),credito:p.contaRedutora||'',valor:_sp.iof,historico:`${nomeEmprestimo} - Parcela ${r.n} - ${mesAnoStr} - Apropriação do IOF (Redutora)`});
+        if(_sp.temOutros) add({data:r.dataBalanco||'',debito:_dsp(_empContaDespCusto(p,'ecg')),credito:p.contaRedutora||'',valor:_sp.outros,historico:`${nomeEmprestimo} - Parcela ${r.n} - ${mesAnoStr} - Apropriação do ECG/Tarifa/Outros (Redutora)`});
       }
       if(r.seguroAmortizado){
         const historico=`${nomeEmprestimo} - Parcela ${r.n} - ${mesAnoStr} - Apropriação de Seguro a Apropriar`;
