@@ -390,6 +390,47 @@
       }
     }
     rel.tentativas = faltam.length;
+    // 26/12/2026 (dono): o MESMO extrato da aplicação automática alimenta também Ganhos e Rendimentos
+    try { rel.ganhos = await subirParaGanhos(eid, mes); if (rel.ganhos && rel.ganhos.avisos) rel.ganhos.avisos.forEach(x => rel.avisos.push('Ganhos: ' + x)); } catch (e) { console.warn('subirParaGanhos', eid, e); rel.avisos.push('Ganhos: não consegui preencher (' + (e.message || e) + ')'); }
+    return rel;
+  }
+
+  // Ganhos e Rendimentos a partir dos movimentos da aplicação automática (mesmas contas conferidas com ago e set/2026 da PULSE, centavo por centavo):
+  //   aplic = Σ principal das aplicações · resgate = Σ principal dos resgates · bruto = Σ (bruto − principal) dos resgates
+  //   irrf = Σ IR · iof = Σ IOF · rendLiq = Σ (líquido − principal) dos resgates
+  // SÓ preenche campo vazio ou zero (nunca troca valor já lançado), nunca mexe em trimestre finalizado, e só se o mês anterior já tem dados (regra de 23/12/2026).
+  // "Rendimento do mês" e "saldo bruto do extrato" não vêm dos movimentos: ficam para o extrato completo (o aviso diz o que falta).
+  async function subirParaGanhos(eid, mes) {
+    eid = String(eid); if (typeof getGanhos !== 'function' || typeof setGanhos !== 'function') return null;
+    const itens = getGanhos(eid), pares = Object.entries(itens || {}).filter(([, g]) => g && /^aplic/i.test(String(g.nome || '').trim())); if (!pares.length) return null;
+    const ap = await _supaClient.from('aplicacoes_financeiras').select('id,nome').eq('empresa_eid', eid).eq('ativo', true); if (ap.error) throw ap.error;
+    const rel = { preenchidos: [], avisos: [] }; if (!(ap.data || []).length) return rel;
+    const [a, n] = mes.split('-').map(Number), chave = String(n).padStart(2, '0') + '/' + a, ant = n === 1 ? '12/' + (a - 1) : String(n - 1).padStart(2, '0') + '/' + a;
+    const trimestre = 'T' + Math.ceil(n / 3) + '/' + a, norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+    const num = v => Number(v) || 0, r2 = v => Math.round(v * 100) / 100, vazio = v => !(Math.abs(Number(v) || 0) > 0.004);
+    let mudou = false;
+    for (const apl of ap.data) {
+      const par = pares.find(([, g]) => norm(g.nome) === norm(apl.nome)); if (!par) continue;
+      const [pid, g] = par;
+      if ((g.statusPorPeriodo || {})[trimestre] === 'finalizada') { rel.avisos.push(apl.nome + ': ' + trimestre + ' já está finalizado — não mexi'); continue; }
+      const q = await _supaClient.from('aplicacoes_financeiras_movimentos').select('tipo,valor_bruto,valor_liquido,valor_principal,valor_ir,valor_iof').eq('aplicacao_id', apl.id).in('tipo', ['aplicacao', 'resgate']).gte('data', mes + '-01').lt('data', ate(mes)); if (q.error) throw q.error;
+      const movs = q.data || []; if (!movs.length) continue;
+      const dAnt = (g.dados || {})[ant];
+      if (!dAnt || !Object.values(dAnt).some(v => typeof v === 'number' && Math.abs(v) > 0.004)) { rel.avisos.push(apl.nome + ': o Ganhos de ' + ant + ' está vazio — não preenchi ' + chave + ' (rendimento sairia errado)'); continue; }
+      const nv = { aplic: 0, resgate: 0, bruto: 0, iof: 0, irrf: 0, rendLiq: 0 };
+      movs.forEach(m => {
+        const pr = num(m.valor_principal);
+        if (m.tipo === 'aplicacao') { nv.aplic += pr || num(m.valor_bruto); return; }
+        nv.resgate += pr; nv.bruto += num(m.valor_bruto) - pr; nv.irrf += num(m.valor_ir); nv.iof += num(m.valor_iof);
+        if (m.valor_liquido != null) nv.rendLiq += num(m.valor_liquido) - pr;
+      });
+      g.dados = g.dados || {}; const d = g.dados[chave] = g.dados[chave] || {}; const feitos = [];
+      Object.keys(nv).forEach(k => { const v = r2(nv[k]); if (vazio(d[k]) && !vazio(v)) { d[k] = v; feitos.push(k); } });
+      if (feitos.length) { mudou = true; rel.preenchidos.push(apl.nome + ' ' + chave + ': ' + feitos.join(', ')); }
+      const falta = []; if (vazio(d.rendMes)) falta.push('Rendimento do Mês'); if (vazio(d.saldoBrutoExtrato)) falta.push('saldo bruto do extrato');
+      if (falta.length) rel.avisos.push(apl.nome + ' ' + chave + ': faltam ' + falta.join(' e ') + ' (vêm do extrato completo da aplicação)');
+    }
+    if (mudou) setGanhos(eid, itens);
     return rel;
   }
 
@@ -406,5 +447,5 @@
     const m = document.getElementById('aplicfinModMes'); if (m && !m.value) m.value = mesAtual();
     render();
   }
-  root.AplicFinMod = { iniciar, render, abrir, gerar, automatico, desfazerGerados, saldoForaDoNormal, temAtencao, textoSaldo, alertaDaEmpresa, detalhe, ordenar, filtro, limparFiltros, busca: v => { busca = v; desenhar(); } };
+  root.AplicFinMod = { subirParaGanhos, iniciar, render, abrir, gerar, automatico, desfazerGerados, saldoForaDoNormal, temAtencao, textoSaldo, alertaDaEmpresa, detalhe, ordenar, filtro, limparFiltros, busca: v => { busca = v; desenhar(); } };
 })(window);
