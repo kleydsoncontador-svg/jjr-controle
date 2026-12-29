@@ -1723,7 +1723,17 @@
           if (ids.length) robosAqui(ids); else toast('Os robôs de ' + mmaa(f) + ' já constam como processados. Para rodar de novo, use o ▶ da linha.', 'ok');
         } else processar(c);
       }
-      else if (a === 'rel') { if (l === 'nibo') await relatorioNibo(m); else relatorio(l, m); }
+      else if (a === 'rel') {
+        // 29/12/2026 (dono): tarefa do processo "geral" (Selic) NÃO é por empresa — a caixinha só alterna concluído ↔ não feito, sem abrir a lista de empresas
+        const cadG = AT.cfg.cadeias.find(x => x.geral && x.linhas.some(y => y.id === l));
+        if (cadG) {
+          try {
+            await gravarRun(m, r => { const x = r.linhas[l] || (r.linhas[l] = { empresas: {} }); if (x.manual === 'ok') delete x.manual; else x.manual = 'ok'; });
+            desenhar(); const feito = ((((AT.run[m] || {}).linhas || {})[l]) || {}).manual === 'ok'; toast((feito ? 'Marcada como concluída' : 'Marcada como não feita') + ' em ' + mmaa(m), 'ok');
+          } catch (e) { erro(e); }
+        }
+        else if (l === 'nibo') await relatorioNibo(m); else relatorio(l, m);
+      }
       else if (a === 'gear') gear(l);
       else if (a === 'pastasAqui') { if (window.VerificarPastas) await comAndamento([() => VerificarPastas.verificar(empSel() || undefined)]); }
       else if (a === 'rec') { const f = fechados(); setFechados(f.includes(c) ? f.filter(x => x !== c) : f.concat(c)); desenhar(); }
