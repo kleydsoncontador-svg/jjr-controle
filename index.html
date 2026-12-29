@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-26-167">
+<meta name="app-build" content="2026-12-28-168">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -60723,7 +60723,7 @@ async function _lancctbAplicParseItauCdbDiOcrDetLegado(file){
 // assim não fechar, devolve erro — nunca grava número em que o OCR possa ter errado.
 const _CDBDI_RE_NUM=/^-?\d{1,3}(?:\.\d{3})*,\d{2}$/;
 const _CDBDI_RE_DATA=/^\d{2}\/\d{2}\/\d{4}$/;
-const _CDBDI_OCR_VERSAO='v2'; // subir se mudar a resolução/renderização do OCR abaixo (invalida o cache do que o OCR leu)
+const _CDBDI_OCR_VERSAO='v3'; // subir se mudar a resolução/renderização do OCR abaixo (invalida o cache do que o OCR leu)
 function _cdbdiNum(s){ // limpa ruído do OCR (pontuação solta no fim: "12.338,77."; aspas/barras coladas) e só aceita número BR válido
   const t=String(s||'').trim().replace(/^[|\[(—–_~]+/,'').replace(/[|\]);:'"”“]+$/,'').replace(/[.,]+$/,'');
   return _CDBDI_RE_NUM.test(t)?t:null;
@@ -60991,6 +60991,16 @@ function _cdbdiOcrResolver(ocr,conflitos){
   return null;
 }
 // Ponto de entrada: PDF cuja camada de texto é inútil → OCR local → parser acima. Devolve contrato | {error,detail} | null (não é este documento)
+// Extrato com muitos resgates passa de 1 página (BRI Capital 10/2026: Resumo do período e Posição caíram na pág. 2) — empilha TODAS as páginas numa imagem só (28/12/2026)
+async function _cdbdiRenderizarTodas(pdf,rot,scale){
+  const cs=[]; for(let p=1;p<=Math.min(pdf.numPages,4);p++) cs.push(await _ganhoItauFundoRenderizarPagina(await pdf.getPage(p),rot,scale));
+  if(cs.length===1) return cs[0];
+  const w=Math.max(...cs.map(c=>c.width)), h=cs.reduce((s,c)=>s+c.height,0);
+  const out=document.createElement('canvas'); out.width=w; out.height=h;
+  const cx=out.getContext('2d'); cx.fillStyle='#fff'; cx.fillRect(0,0,w,h);
+  let y=0; cs.forEach(c=>{ cx.drawImage(c,0,y); y+=c.height; });
+  return out;
+}
 async function _aplicfinParseItauCdbDiOcr(pdf,file,statusCb,forcar){
   if(!forcar&&!(await _cdbdiTextoInutil(pdf))) return null; // tem texto bom: quem lê é o leitor de texto (forcar = o de texto já tentou e saiu incompleto)
   const chave=file?[file.name,file.size,file.lastModified,'cdbdi',_CDBDI_OCR_VERSAO].join('|'):null;
@@ -61002,7 +61012,7 @@ async function _aplicfinParseItauCdbDiOcr(pdf,file,statusCb,forcar){
     const worker=await _lancctbOcrEmprestar();
     try{
       for(const rot of [0,90,180,270]){
-        const canvas=await _ganhoItauFundoRenderizarPagina(page1,rot,3);
+        const canvas=await _cdbdiRenderizarTodas(pdf,rot,3);
         const {data}=await worker.recognize(canvas);
         const cand={ w:canvas.width, h:canvas.height, rot, texto:data.text||'', words:(data.words||[]).filter(w=>w.text&&w.text.trim()).map(w=>[w.text,w.bbox.x0,w.bbox.y0,w.bbox.x1,w.bbox.y1,Math.round(w.confidence)]) };
         if(_cdbdiReconhecido(cand.texto)){ ocr=cand; break; }
@@ -61017,7 +61027,7 @@ async function _aplicfinParseItauCdbDiOcr(pdf,file,statusCb,forcar){
     say('Conferindo os números lidos (releitura célula a célula)…');
     const worker=await _lancctbOcrEmprestar();
     try{
-      const canvas=await _ganhoItauFundoRenderizarPagina(page1,ocr.rot||0,3);
+      const canvas=await _cdbdiRenderizarTodas(pdf,ocr.rot||0,3);
       const conflitos=await _cdbdiOcrCelulas(ocr,canvas,worker);
       const res=conflitos.length?_cdbdiOcrResolver(ocr,conflitos):null;
       if(res){ ocr={ ...res.novo, texto:ocr.texto }; r=res.r; r.contrato.warnings.push(`${res.qtd} número(s) corrigido(s) pela releitura célula a célula (a 1ª leitura não fechava nas conferências).`); }
