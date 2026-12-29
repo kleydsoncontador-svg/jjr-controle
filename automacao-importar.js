@@ -136,7 +136,13 @@
           }
           const lidos = await _lancctbProcessarUmArquivoComprovante(await h.getFile(), status, tp);
           const bons = lidos.filter(c => Number(c.valor_pago) && c.data_pagamento), ruins = lidos.length - bons.length;
-          const conta = contaDoArquivo(h.name, contas);
+          let conta = contaDoArquivo(h.name, contas);
+          // Mercado Pago (29/12/2026): o arquivo não diz a conta; o nº da operação do comprovante aparece no fim do histórico do extrato daquela conta
+          if (!conta && !ehRec && bons.length && /^MERCADO_PAGO/.test(bons[0].parser_type || '') && bons[0].transaction_id) {
+            const { data: ex } = await _supaClient.from('lancamentos_extrato').select('conta_bancaria_id').eq('empresa_eid', eid).ilike('historico_bancario', '%' + bons[0].transaction_id + '%').limit(5);
+            const ids = [...new Set((ex || []).map(x => String(x.conta_bancaria_id)))];
+            if (ids.length === 1) conta = ids[0];
+          }
           let r = { salvos: 0, ignorados: 0 };
           if (bons.length) {
             _lancctbComprovPreview = bons.map(c => Object.assign(c, { _incluir: true }));
