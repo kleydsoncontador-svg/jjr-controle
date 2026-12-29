@@ -172,11 +172,8 @@
     const th = (col, txt, extra) => '<th style="padding:8px;cursor:pointer;user-select:none;white-space:nowrap' + (extra || '') + '" title="Clique para classificar" onclick="AplicFinMod.ordenar(\'' + col + '\')">' + txt + ' <span id="aplicfinSeta_' + col + '" style="color:var(--teal)"></span></th>';
     const fi = (campo, ph, larg) => '<input class="fi" type="search" value="' + E(filtros[campo]) + '" placeholder="' + ph + '" style="width:' + larg + ';box-sizing:border-box;font-size:12px;padding:4px 6px" oninput="AplicFinMod.filtro(\'' + campo + '\',this.value)">';
     const sit = [['', 'Todas'], ['pend', 'Com pendência'], ['ok', 'Sem pendência'], ['mov', 'Com movimento no mês']];
-    // Pedido 29/12/2026 (ADAS): empresa que ainda não está na lista pode ser acrescentada — abre a aba "Aplic. Financeiras" dela para cadastrar a aplicação (ex.: Aut Mais Itaú); depois ela aparece aqui.
-    let opts = ''; try { opts = S.emps().slice().sort((x, y) => Number(x.eid) - Number(y.eid)).map(e => '<option value="' + E(e.eid) + '">' + E(e.eid) + ' - ' + E(e.nome) + '</option>').join(''); } catch (e) {}
-    const addHtml = '<div class="hide-in-print" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px"><label style="font-size:12px;color:var(--slate)">Adicionar empresa a esta lista '
-      + '<select id="aplicfinModAdd" class="fi" style="font-size:12px;padding:4px 6px;max-width:340px"><option value="">Escolha a empresa…</option>' + opts + '</select></label>'
-      + '<button class="btn bsm" onclick="AplicFinMod.adicionar()">+ Adicionar</button></div>';
+    // Pedido 29/12/2026 (ADAS): empresa que ainda não está na lista é cadastrada AQUI MESMO (sem sair desta tela): escolhe a empresa, a conta corrente e a conta contábil da aplicação.
+    const addHtml = '<div class="hide-in-print" style="margin:0 0 10px"><button class="btn bsm" onclick="AplicFinMod.adicionar()">+ Adicionar empresa</button><div id="aplicfinModAddForm"></div></div>';
     el.innerHTML = addHtml + '<div style="font-size:12px;color:var(--slate);margin:6px 0 10px"><span id="aplicfinModContagem"></span> "Pendente" = aplicação ou resgate do mês que ainda não foi levado ao Extrato Bancário.</div>'
       + '<div class="hide-in-print" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 8px">'
       + '<label style="font-size:12px;color:var(--slate)">Situação <select class="fi" style="font-size:12px;padding:4px 6px" onchange="AplicFinMod.filtro(\'sit\',this.value)">' + sit.map(o => '<option value="' + o[0] + '"' + (filtros.sit === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>'
@@ -263,7 +260,48 @@
     }
   }
 
-  function adicionar() { const v = (document.getElementById('aplicfinModAdd') || {}).value; if (!v) { if (typeof toast === 'function') toast('Escolha a empresa.', 'err'); return; } abrir(v); if (typeof toast === 'function') toast('Cadastre a aplicação (ex.: Aut Mais Itaú) na aba Aplic. Financeiras — depois a empresa aparece nesta lista.', 'ok'); }
+  // formulário de cadastro da aplicação, dentro do próprio módulo (não leva aos Lançamentos Contábeis)
+  async function adicionar() {
+    const box = document.getElementById('aplicfinModAddForm'); if (!box) return;
+    if (box.innerHTML) { box.innerHTML = ''; return; }
+    let opts = ''; try { opts = S.emps().slice().sort((x, y) => Number(x.eid) - Number(y.eid)).map(e => '<option value="' + E(e.eid) + '">' + E(e.eid) + ' - ' + E(e.nome) + '</option>').join(''); } catch (e) {}
+    let nomes = ''; try { nomes = [...new Set((S.listagem() || []).map(l => l.nome).filter(n => /^aplic\./i.test(String(n || '').trim())))].sort().map(n => '<option value="' + E(n) + '">').join(''); } catch (e) {}
+    const f = 'class="fi" style="font-size:12px;padding:4px 6px;width:100%;box-sizing:border-box"';
+    box.innerHTML = '<div style="border:1px solid var(--border);border-radius:8px;padding:12px;margin-top:8px;max-width:720px;display:grid;grid-template-columns:1fr 1fr;gap:10px">'
+      + '<label style="font-size:12px;grid-column:1/3">Empresa<select id="apmAddEmp" ' + f + ' onchange="AplicFinMod._addEmp(this.value)"><option value="">Escolha a empresa…</option>' + opts + '</select></label>'
+      + '<label style="font-size:12px">Nome da aplicação<input id="apmAddNome" list="apmAddNomes" ' + f + ' placeholder="Ex.: Aplic. Aut Mais Itaú"><datalist id="apmAddNomes">' + nomes + '</datalist></label>'
+      + '<label style="font-size:12px">Conta corrente (do extrato oficial)<select id="apmAddConta" ' + f + '><option value="">Escolha a empresa primeiro</option></select></label>'
+      + '<label style="font-size:12px">Conta contábil da aplicação<input id="apmAddContabil" list="apmAddContabilDL" ' + f + ' placeholder="Número ou nome da conta" autocomplete="off"><datalist id="apmAddContabilDL"></datalist></label>'
+      + '<label style="font-size:12px">Valor a levar ao extrato<select id="apmAddValor" ' + f + '><option value="principal">Principal (Itaú)</option><option value="liquido">Líquido (Bradesco)</option><option value="bruto">Bruto</option></select></label>'
+      + '<label style="font-size:12px"><input type="checkbox" id="apmAddAplic" checked> Levar aplicações ao extrato</label><label style="font-size:12px"><input type="checkbox" id="apmAddResg" checked> Levar resgates ao extrato</label>'
+      + '<div style="grid-column:1/3;display:flex;gap:8px"><button class="btn bsm" onclick="AplicFinMod._addSalvar()">Salvar</button><button class="btn bo bsm" onclick="AplicFinMod.adicionar()">Cancelar</button></div></div>';
+  }
+  let _addContas = [];
+  async function _addEmp(eid) {
+    const sel = document.getElementById('apmAddConta'), dl = document.getElementById('apmAddContabilDL'); if (!sel) return;
+    if (!eid) { sel.innerHTML = '<option value="">Escolha a empresa primeiro</option>'; return; }
+    const [ag, pc] = await Promise.all([
+      _supaClient.from('agencias_bancarias').select('id,banco_nome,agencia,conta_corrente,digito_cc').eq('empresa_eid', String(eid)).eq('ativo', true).order('id'),
+      _supaClient.from('plano_contas').select('id,numero_conta,descricao,classificacao').eq('empresa_eid', String(eid)).eq('ignorada_em_regras', false).order('classificacao')
+    ]);
+    sel.innerHTML = (ag.data || []).length ? (ag.data || []).map(a => '<option value="' + a.id + '">' + E(a.banco_nome) + ' · Ag ' + E(a.agencia) + ' · C/C ' + E(a.conta_corrente) + (a.digito_cc ? '-' + E(a.digito_cc) : '') + '</option>').join('') : '<option value="">Esta empresa não tem conta corrente cadastrada</option>';
+    _addContas = pc.data || [];
+    dl.innerHTML = _addContas.map(c => '<option value="' + E(c.numero_conta + ' - ' + c.descricao) + '">').join('');
+    const nm = document.getElementById('apmAddNome'); if (nm && !nm.value) { const b = ((ag.data || [])[0] || {}).banco_nome || ''; nm.value = /itaú/i.test(b) ? 'Aplic. Aut Mais Itaú' : ''; }
+  }
+  async function _addSalvar() {
+    const g = id => (document.getElementById(id) || {}).value || '';
+    const eid = g('apmAddEmp'), nome = g('apmAddNome').trim(), conta = g('apmAddConta'), ctb = g('apmAddContabil').trim();
+    if (!eid || !nome || !conta) { toast('Escolha a empresa, o nome da aplicação e a conta corrente.', 'err'); return; }
+    let cc = null;
+    if (ctb) { const num = ctb.split(' - ')[0].trim(); const c = _addContas.find(x => String(x.numero_conta) === num); if (!c) { toast('Conta contábil não encontrada no plano de contas desta empresa.', 'err'); return; } cc = c.id; }
+    const { data: ja } = await _supaClient.from('aplicacoes_financeiras').select('id').eq('empresa_eid', String(eid)).eq('nome', nome).eq('ativo', true).limit(1);
+    if (ja && ja.length) { toast('Esta empresa já tem uma aplicação com este nome.', 'err'); return; }
+    const { error } = await _supaClient.from('aplicacoes_financeiras').insert({ empresa_eid: String(eid), nome, conta_bancaria_id: conta, conta_contabil_id: cc,
+      levar_aplicacao_para_extrato: document.getElementById('apmAddAplic').checked, levar_resgate_para_extrato: document.getElementById('apmAddResg').checked, valor_usar_extrato: g('apmAddValor') });
+    if (error) { toast('Não consegui salvar: ' + error.message, 'err'); return; }
+    toast('Empresa adicionada às Aplicações Automáticas.', 'ok'); render();
+  }
   function abrir(eid) { if (typeof _voltarParaAplicFinanceiras === 'function') _voltarParaAplicFinanceiras(String(eid)); }
 
   // gera, para UMA empresa e UM mês, os lançamentos de aplicação/resgate que ainda não têm extrato (nunca mexe no que já foi gerado)
@@ -453,5 +491,5 @@
     const m = document.getElementById('aplicfinModMes'); if (m && !m.value) m.value = mesAtual();
     render();
   }
-  root.AplicFinMod = { subirParaGanhos, iniciar, render, abrir, adicionar, gerar, automatico, desfazerGerados, saldoForaDoNormal, temAtencao, textoSaldo, alertaDaEmpresa, detalhe, ordenar, filtro, limparFiltros, busca: v => { busca = v; desenhar(); } };
+  root.AplicFinMod = { subirParaGanhos, iniciar, render, abrir, adicionar, _addEmp, _addSalvar, gerar, automatico, desfazerGerados, saldoForaDoNormal, temAtencao, textoSaldo, alertaDaEmpresa, detalhe, ordenar, filtro, limparFiltros, busca: v => { busca = v; desenhar(); } };
 })(window);
