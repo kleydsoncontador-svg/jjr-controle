@@ -83,7 +83,7 @@
     if(banco){ const nsb=ns.replace(banco.replace(/ /g,''),''); const semBanco=doCliente.filter(f=>f.pastas.some(p=>sem(p)===nsb)&&(norm(f.nome).includes(banco)||(/comprovante/.test(n)&&/pagamento/.test(n)&&/salario/.test(norm(f.nome))))); if(semBanco.length) return {arquivos:semBanco}; }
     if(/^aplic /.test(n)){
       // 29/12/2026 (Taylu): o item "Aplic. Mercado Pago (1)" traz o nº da conta em ⓘ (76687961526) e o arquivo se chama "MERCADO PAGO COFRINHO INVESTIMENTO 76687961526_2026-11.xls" — conta + pasta de aplicações bastam
-      { const dig=String(item.info||'').replace(/\D/g,'').replace(/^0+/,''); if(dig.length>=6){ const porConta=doCliente.filter(f=>f.pastas.some(p=>norm(p).includes('aplicac'))&&String(f.nome).replace(/\D/g,'').includes(dig)); if(porConta.length) return {arquivos:porConta}; } }
+      { const runs=s=>(String(s||'').match(/\d{6,}/g)||[]).map(x=>x.replace(/^0+/,'')); const contas=runs(item.info); /* só sequências longas: "Ag. 1 / C-C 766..." não junta agência com conta */ if(contas.length){ const porConta=doCliente.filter(f=>f.pastas.some(p=>norm(p).includes('aplicac'))&&runs(f.nome).some(r=>contas.includes(r))); if(porConta.length) return {arquivos:porConta}; } }
       const prod=n.replace(/^aplic /,'').split(' ').filter(t=>t&&t!==banco&&!['banco','de','do'].includes(t));
       // 21/12/2026 (SQ2, ContaMax): o arquivo "Posição Consolidada Trimestral ContaMax_AAAA-MM" não traz "CDB" nem "Empresarial" — palavras genéricas do produto não são exigidas (se sobrar ao menos uma palavra própria, ex.: "contamax")
       const proprias=prod.filter(t=>!['cdb','empresarial','empresa','fundo','fundos','investimento','investimentos','aplicacao','aplicacoes'].includes(t)); if(proprias.length) prod.splice(0,prod.length,...proprias);
