@@ -68,6 +68,11 @@
       const re={'contas a pagar':/^contas a pagar /,'contas a receber':/^contas a receber /,'lancamentos diversos':/^lancamentos /,'w o':/^w o /}[tipoTxt];
       return {arquivos:daPasta.filter(f=>re.test(norm(f.nome).replace(/^20\d\d \d\d /,'')+' '))};
     }
+    // "Docs. para Demais Pagtos. no Mês > EXCETO NOTAS FISCAIS" (Visão geral) = pasta "Docs. Suporte para Pagamentos\2026\…_AAAA-MM" (Taylu #203, 29/12/2026)
+    if(/demais pagt/.test(n)){
+      const dp=doCliente.filter(f=>f.pastas.some(p=>norm(p).startsWith('docs suporte para pagamentos')));
+      if(dp.length) return {arquivos:dp};
+    }
     // pasta com o mesmo nome do item
     // "CT-e" = "CTe"; "Controle do Saldo Contas a Pagar" = pasta "Relação de Contas a Pagar" (Rufato, 07/12/2026)
     // também ignora o mês no fim da pasta ("…Receitas Recebidas_2026-11") e as palavras de/da/do/banco ("Fatura de Cartão de Crédito Sicoob" = "Fatura Cartão de Crédito Banco Sicoob") — Ibirité, 07/12/2026
