@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-29-179">
+<meta name="app-build" content="2026-12-29-180">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -38296,13 +38296,33 @@ async function _lancctbPassadaMpNfTaylu(eid,contaId,log,restringirPeriodo){
       if(cands.length!==1) continue;
       pares.push({ l, p:cands[0] }); usoParcela.set(cands[0].id,(usoParcela.get(cands[0].id)||0)+1);
     }
+    // 29/12/2026: COMPROVANTE do Mercado Pago (CNPJ exato + nº da operação no fim do histórico do extrato) × UMA parcela de NF de compra do mesmo CNPJ, valor EXATO,
+    // vencimento no dia do pagamento ou até 75 dias antes. Uma só candidata e sem disputa → amarra (o nome no histórico do banco não precisa ajudar).
+    try{
+      const { data: cps } = await _lancctbFetchTudo(()=>_supaClient.from('comprovantes_bancarios').select('id,transaction_id,cnpj_cpf,valor_pago,data_pagamento').eq('empresa_eid',eid).eq('conta_bancaria_id',contaId).eq('status_conciliacao','pendente').not('transaction_id','is',null).not('cnpj_cpf','is',null));
+      const jaPar=new Set(pares.map(x=>x.l.id));
+      const dia=d=>Math.round(new Date(String(d).slice(0,10)+'T12:00:00').getTime()/86400000);
+      for(const l of ents){
+        if(jaPar.has(l.id)) continue;
+        const valor=r2(Number(l.valor_saida));
+        const cp=(cps||[]).find(c=>String(l.historico_bancario||'').trim().endsWith(String(c.transaction_id))&&Math.abs(r2(Number(c.valor_pago))-valor)<0.005);
+        if(!cp) continue;
+        const cands=parcs.filter(p=>{
+          if(String(p.notas_fiscais.cnpj_emitente||'').replace(/\D/g,'')!==String(cp.cnpj_cpf).replace(/\D/g,'')) return false;
+          if(Math.abs(r2(Number(_lancctbNfValorParaMatching(p,valor)))-valor)>=0.005) return false;
+          const dif=dia(l.data_pagamento)-dia(p.data_vencimento); return dif>=0&&dif<=75;
+        });
+        if(cands.length!==1) continue;
+        pares.push({ l, p:cands[0], cp }); usoParcela.set(cands[0].id,(usoParcela.get(cands[0].id)||0)+1);
+      }
+    }catch(e){ console.warn('MP comprovante × NF:',e); }
     const ok=pares.filter(x=>usoParcela.get(x.p.id)===1);
     if(!ok.length) return out;
     const { data: contaBancoInfo } = { data:{ conta_contabil_id:ag.conta_contabil_id, plano_contas:ag.plano_contas } };
     const { data: contasFixas } = await _supaClient.from('plano_contas').select('id,numero_conta,classificacao').eq('empresa_eid',eid).in('numero_conta',['10000','10001']);
     const contaSaidaNF=(contasFixas||[]).find(c=>c.numero_conta==='10001');
     if(!contaSaidaNF){ out.ignoradas.push({ motivo:'conta 10001 não cadastrada no Plano de Contas' }); return out; }
-    for(const { l, p } of ok){
+    for(const { l, p, cp } of ok){
       const nf=p.notas_fiscais; const valor=r2(Number(l.valor_saida));
       const cnpjT=nf.cnpj_emitente||null, nomeT=nf.nome_emitente||'';
       const { data: regraOv } = await _supaClient.from('regras_matching').select('conta_contabil_id,plano_contas(classificacao)').eq('empresa_eid',eid).eq('ativo',true).eq('tipo_regra','cliente_fornecedor').eq('cnpj_cpf_gatilho',cnpjT||'__nenhum__').maybeSingle();
@@ -38317,6 +38337,7 @@ async function _lancctbPassadaMpNfTaylu(eid,contaId,log,restringirPeriodo){
       if(error){ out.ignoradas.push({ id:l.id, motivo:'erro ao gravar: '+error.message }); continue; }
       await _supaClient.from('notas_fiscais_parcelas').update({ status_conciliacao:'conciliado', lancamento_extrato_id:l.id }).eq('id',p.id);
       await _supaClient.from('lancamentos_extrato').update({ status_conciliacao:'conciliado' }).eq('id',l.id);
+      if(cp) await _supaClient.from('comprovantes_bancarios').update({ status_conciliacao:'conciliado', lancamento_extrato_id:l.id }).eq('id',cp.id);
       out.conciliadas++;
     }
   }catch(e){ console.warn('Mercado Pago × NF Taylu:',e); }
