@@ -172,7 +172,12 @@
     const th = (col, txt, extra) => '<th style="padding:8px;cursor:pointer;user-select:none;white-space:nowrap' + (extra || '') + '" title="Clique para classificar" onclick="AplicFinMod.ordenar(\'' + col + '\')">' + txt + ' <span id="aplicfinSeta_' + col + '" style="color:var(--teal)"></span></th>';
     const fi = (campo, ph, larg) => '<input class="fi" type="search" value="' + E(filtros[campo]) + '" placeholder="' + ph + '" style="width:' + larg + ';box-sizing:border-box;font-size:12px;padding:4px 6px" oninput="AplicFinMod.filtro(\'' + campo + '\',this.value)">';
     const sit = [['', 'Todas'], ['pend', 'Com pendência'], ['ok', 'Sem pendência'], ['mov', 'Com movimento no mês']];
-    el.innerHTML = '<div style="font-size:12px;color:var(--slate);margin:6px 0 10px"><span id="aplicfinModContagem"></span> "Pendente" = aplicação ou resgate do mês que ainda não foi levado ao Extrato Bancário.</div>'
+    // Pedido 29/12/2026 (ADAS): empresa que ainda não está na lista pode ser acrescentada — abre a aba "Aplic. Financeiras" dela para cadastrar a aplicação (ex.: Aut Mais Itaú); depois ela aparece aqui.
+    let opts = ''; try { opts = S.emps().slice().sort((x, y) => Number(x.eid) - Number(y.eid)).map(e => '<option value="' + E(e.eid) + '">' + E(e.eid) + ' - ' + E(e.nome) + '</option>').join(''); } catch (e) {}
+    const addHtml = '<div class="hide-in-print" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px"><label style="font-size:12px;color:var(--slate)">Adicionar empresa a esta lista '
+      + '<select id="aplicfinModAdd" class="fi" style="font-size:12px;padding:4px 6px;max-width:340px"><option value="">Escolha a empresa…</option>' + opts + '</select></label>'
+      + '<button class="btn bsm" onclick="AplicFinMod.adicionar()">+ Adicionar</button></div>';
+    el.innerHTML = addHtml + '<div style="font-size:12px;color:var(--slate);margin:6px 0 10px"><span id="aplicfinModContagem"></span> "Pendente" = aplicação ou resgate do mês que ainda não foi levado ao Extrato Bancário.</div>'
       + '<div class="hide-in-print" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 8px">'
       + '<label style="font-size:12px;color:var(--slate)">Situação <select class="fi" style="font-size:12px;padding:4px 6px" onchange="AplicFinMod.filtro(\'sit\',this.value)">' + sit.map(o => '<option value="' + o[0] + '"' + (filtros.sit === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>'
       + '<button class="btn bo bsm" onclick="AplicFinMod.limparFiltros()">Limpar filtros</button></div>'
@@ -258,6 +263,7 @@
     }
   }
 
+  function adicionar() { const v = (document.getElementById('aplicfinModAdd') || {}).value; if (!v) { if (typeof toast === 'function') toast('Escolha a empresa.', 'err'); return; } abrir(v); if (typeof toast === 'function') toast('Cadastre a aplicação (ex.: Aut Mais Itaú) na aba Aplic. Financeiras — depois a empresa aparece nesta lista.', 'ok'); }
   function abrir(eid) { if (typeof _voltarParaAplicFinanceiras === 'function') _voltarParaAplicFinanceiras(String(eid)); }
 
   // gera, para UMA empresa e UM mês, os lançamentos de aplicação/resgate que ainda não têm extrato (nunca mexe no que já foi gerado)
@@ -447,5 +453,5 @@
     const m = document.getElementById('aplicfinModMes'); if (m && !m.value) m.value = mesAtual();
     render();
   }
-  root.AplicFinMod = { subirParaGanhos, iniciar, render, abrir, gerar, automatico, desfazerGerados, saldoForaDoNormal, temAtencao, textoSaldo, alertaDaEmpresa, detalhe, ordenar, filtro, limparFiltros, busca: v => { busca = v; desenhar(); } };
+  root.AplicFinMod = { subirParaGanhos, iniciar, render, abrir, adicionar, gerar, automatico, desfazerGerados, saldoForaDoNormal, temAtencao, textoSaldo, alertaDaEmpresa, detalhe, ordenar, filtro, limparFiltros, busca: v => { busca = v; desenhar(); } };
 })(window);
