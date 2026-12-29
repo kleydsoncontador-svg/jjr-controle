@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-29-174">
+<meta name="app-build" content="2026-12-29-175">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -46823,14 +46823,19 @@ async function _lancctbParsearItauCobrancaPdf(pdf){
 // Pix "Sua compra" (De/Para, código de autenticação = nº da operação), "Comprovante de Pix" (N.º transação do Mercado Pago).
 // O nº da operação é o mesmo que o extrato do Mercado Pago traz no fim do histórico ("… - 187921690196").
 // Devolve null se NÃO for comprovante bancário do Mercado Pago (aí nada é lido nem salvo).
-function _lancctbMpComprovParsear(textoBruto,nomeArquivo){
-  const T=String(textoBruto||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim();
-  if(!/^Comprovante de (Pix|transacao|pagamento)/i.test(T)||!/Mercado ?Pago/i.test(T)||/Itau Empresas|Autenticacao:\s*\w{10,}\s*$/i.test(T.slice(0,200))) return null;
-  const MESES={janeiro:1,fevereiro:2,marco:3,abril:4,maio:5,junho:6,julho:7,agosto:8,setembro:9,outubro:10,novembro:11,dezembro:12};
+function _lancctbMpComprovParsear(itensBrutos,nomeArquivo){
+  const sem=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim();
+  const I=(Array.isArray(itensBrutos)?itensBrutos:[String(itensBrutos||'')]).map(sem).filter(Boolean);
+  const T=I.join(' ');
+  if(!/^Comprovante de (Pix|transacao|pagamento)/i.test(T)||!/Mercado ?Pago/i.test(T)||/Itau Empresas/i.test(T.slice(0,300))) return null;
+  const MESES={janeiro:1,fevereiro:2,marco:3,abril:4,maio:5,junho:6,julho:7,agosto:8,setembro:9,outubro:10,novembro:11,dezembro:12,jan:1,fev:2,mar:3,abr:4,mai:5,jun:6,jul:7,ago:8,set:9,out:10,nov:11,dez:12};
   const iso=(d,m,a)=>a+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');
-  const num=s=>parseFloat(String(s).replace(/\./g,'').replace(',','.'));
-  let nome=null,doc=null,data=null,valor=null,op=null,venc=null,barcode=null,pixId=null,modelo=null;
-  let m;
+  const num=x=>parseFloat(String(x).replace(/\./g,'').replace(',','.'));
+  const depois=(rot,ate)=>{ const i=I.findIndex(x=>rot.test(x)); if(i<0) return null; const o=[]; for(let j=i+1;j<I.length;j++){ if(ate.test(I[j])) break; o.push(I[j]); } return o.join(' ').trim()||null; };
+  // valor: "R$ 2.790" + "22" (centavos em item separado) ou "R$ 1.234,56"; sem item de centavos = ",00"
+  const valorDoTexto=()=>{ const i=I.findIndex(x=>/^R\$\s*[\d.]+/.test(x)); if(i<0) return null; const mm=I[i].match(/^R\$\s*([\d.]+)(?:,(\d{2}))?/); if(!mm) return null; let cent=mm[2]; if(!cent){ const nx=I[i+1]||''; cent=/^\d{2}$/.test(nx)?nx:'00'; } return num(mm[1]+','+cent); };
+  let nome=null,doc=null,data=null,valor=null,op=null,venc=null,barcode=null,pixId=null,modelo=null,m;
+  const dataExtenso=()=>{ m=T.match(/(\d{1,2}) de (\w+) de (\d{4})/i); if(m&&MESES[m[2].toLowerCase()]) return iso(m[1],MESES[m[2].toLowerCase()],m[3]); m=T.match(/(\d{1,2})\/([a-z]+)\/(\d{4})/i); if(m&&MESES[m[2].toLowerCase()]) return iso(m[1],MESES[m[2].toLowerCase()],m[3]); return null; };
   if(/Voce pagou a /i.test(T)){
     modelo='BOLETO_OU_CONTA';
     m=T.match(/Voce pagou a (.+?) Total pago R\$\s*([\d.]+,\d{2})/i); if(m){ nome=m[1]; valor=num(m[2]); }
@@ -46839,29 +46844,34 @@ function _lancctbMpComprovParsear(textoBruto,nomeArquivo){
     m=T.match(/Data do pagamento\s*(\d{2})\/(\d{2})\/(\d{4})/i); if(m) data=iso(m[1],m[2],m[3]);
     m=T.match(/Vencimento(?: do boleto)?\s*(\d{2})\/(\d{2})\/(\d{4})/i); if(m) venc=iso(m[1],m[2],m[3]);
     m=T.match(/Codigo de barras\s*([\d. -]{20,})/i); if(m) barcode=m[1].trim();
+  } else if(/N\.. de operacao de Mercado Pago/i.test(T)){
+    modelo='BOLETO_NOVO';
+    valor=valorDoTexto(); data=dataExtenso();
+    nome=depois(/^Beneficiario$/i,/^CPF\/CNPJ do beneficiario$/i);
+    doc=depois(/^CPF\/CNPJ do beneficiario$/i,/^(Titular|Banco|Vencimento)/i);
+    op=depois(/^N\.. de operacao de Mercado Pago$/i,/^Codigo/i);
+    m=T.match(/Vencimento\s*(\d{1,2})\/([a-z]+)\/(\d{4})/i); if(m&&MESES[m[2].toLowerCase()]) venc=iso(m[1],MESES[m[2].toLowerCase()],m[3]);
+    barcode=(depois(/^Codigo de barras$/i,/^(Pessoa|Meio)/i)||'')||null;
   } else if(/Sua compra/i.test(T)){
     modelo='PIX_COMPRA';
     m=T.match(/Total:\s*R\$\s*([\d.]+,\d{2})/i)||T.match(/Sua compra R\$\s*([\d.]+,\d{2})/i); if(m) valor=num(m[1]);
     m=T.match(/ Para (.+?) CNPJ:\s*([\d./-]+)/i); if(m){ nome=m[1]; doc=m[2]; }
-    m=T.match(/(\d{1,2}) de (\w+) de (\d{4})/i); if(m&&MESES[m[2].toLowerCase()]) data=iso(m[1],MESES[m[2].toLowerCase()],m[3]);
+    data=dataExtenso();
     m=T.match(/Codigo de autenticacao (\d{8,})/i); if(m) op=m[1];
     m=T.match(/ID da transacao Pix (\w+)/i); if(m) pixId=m[1];
   } else if(/^Comprovante de Pix/i.test(T)){
     modelo='PIX';
-    m=T.match(/(\d{1,2})\/(\w+)\/(\d{4})/); if(m&&MESES[m[2].toLowerCase()]) data=iso(m[1],MESES[m[2].toLowerCase()],m[3]);
-    m=T.match(/ Para (.+?) CNPJ:\s*([\d./-]+)/i)||T.match(/ Para (.+?) CPF:\s*([\d.*-]+)/i); if(m){ nome=m[1]; doc=m[2]; }
+    valor=valorDoTexto(); data=dataExtenso();
+    if(/Origem e destino/i.test(T)){ // "… Mercado Pago | CNPJ: <origem> | <NOME DESTINO> | <BANCO> | CNPJ: <destino>"
+      const cnpjs=I.map((x,i)=>/^CNPJ:|^CPF:/i.test(x)?i:-1).filter(i=>i>=0);
+      if(cnpjs.length>=2){ const k=cnpjs[1]; doc=I[k].replace(/^C(NPJ|PF):\s*/i,''); nome=I[k-2]; }
+    } else {
+      m=T.match(/ Para (.+?) (?:CNPJ|CPF):\s*([\d./*-]+)/i); if(m){ nome=m[1]; doc=m[2]; }
+    }
     m=T.match(/transacao do Mercado Pago (\d{8,})/i); if(m) op=m[1];
     m=T.match(/ID de transacao Pix (\w+)/i); if(m) pixId=m[1];
-    // o valor vem "R$ 1.47282" (centavos em fonte menor, colados) ou "R$ 4.136" (sem centavos): resolve pelo padrão do milhar e pelo nome do arquivo
-    m=T.match(/R\$\s*([\d.]+)(?:,(\d{2}))?/);
-    if(m){
-      let cand=null;
-      if(m[2]) cand=num(m[1]+','+m[2]);
-      else { const p=m[1].split('.'); const ult=p[p.length-1]; if(p.length>1&&ult.length===5) cand=num(p.slice(0,-1).join('')+ult.slice(0,3)+','+ult.slice(3)); else if(p.length>1&&ult.length===3) cand=num(m[1]+',00'); else if(p.length===1&&m[1].length<=3) cand=num(m[1]+',00'); }
-      const f=String(nomeArquivo||'').match(/(\d[\d.]*,\d{2})/); const vf=f?num(f[1]):null;
-      valor=(vf&&(cand==null||Math.floor(vf)===Math.floor(cand)||String(Math.round(vf*100)).startsWith(String(Math.round((cand||0)*100)).slice(0,-2))))?vf:cand;
-    }
   } else return null;
+  if(!valor){ const f=String(nomeArquivo||'').match(/(\d[\d.]*,\d{2})/); if(f) valor=num(f[1]); }
   if(nome) nome=nome.replace(/\s+\.-$/,'').trim();
   if(!valor||!data) return null;
   const docDig=doc?String(doc).replace(/\D/g,''):'';
@@ -46879,8 +46889,8 @@ function _lancctbMpComprovParsear(textoBruto,nomeArquivo){
 async function _lancctbMpComprovLerPdf(file){
   _convItauGarantirWorker();
   const pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;
-  let txt=''; for(let p=1;p<=Math.min(pdf.numPages,3);p++) txt+=' '+(await (await pdf.getPage(p)).getTextContent()).items.map(i=>i.str).join(' ');
-  return _lancctbMpComprovParsear(txt,file.name);
+  const itens=[]; for(let p=1;p<=Math.min(pdf.numPages,3);p++) itens.push(...(await (await pdf.getPage(p)).getTextContent()).items.map(i=>i.str));
+  return _lancctbMpComprovParsear(itens,file.name);
 }
 
 async function _lancctbProcessarUmArquivoComprovante(file,status,tipo){
