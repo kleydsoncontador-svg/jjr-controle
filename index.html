@@ -13,7 +13,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230F7B6C'/%3E%3Crect x='12' y='8' width='40' height='48' rx='5' fill='white'/%3E%3Crect x='16' y='12' width='32' height='12' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='30' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='16' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='28' y='42' width='8' height='7' rx='2' fill='%230F7B6C'/%3E%3Crect x='40' y='42' width='8' height='14' rx='2' fill='%230F7B6C'/%3E%3C/svg%3E">
 <meta name="theme-color" content="#0F7B6C">
 <meta name="color-scheme" content="light dark">
-<meta name="app-build" content="2026-12-29-173">
+<meta name="app-build" content="2026-12-29-174">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <style>
@@ -1108,9 +1108,9 @@ html.dark-mode span.af-sem-txt-badge, :root[data-theme="dark"] span.af-sem-txt-b
 <script src="dre-previa.js?v=2"></script>
 <script src="contab-anterior.js?v=1"></script>
 <script src="timesheet.js?v=27"></script>
-<script src="automacao-total.js?v=93"></script>
+<script src="automacao-total.js?v=94"></script>
 <script src="cartao-itau-xlsx.js?v=1"></script>
-<script src="automacao-importar.js?v=19"></script>
+<script src="automacao-importar.js?v=20"></script>
 <script src="automacao-conversores.js?v=2"></script>
 <script src="pa-documentos.js?v=5"></script>
 <script src="avaliacao-equipe.js?v=5"></script>
@@ -46817,10 +46817,82 @@ async function _lancctbParsearItauCobrancaPdf(pdf){
 // grátis, sem IA); se não reconhecer o layout, cai pro caminho genérico
 // (Edge Function via IA) — mesmo comportamento de sempre pra pagamento e
 // pra qualquer PDF de recebimento que não seja um desses 2 bancos.
+// ─── Leitor de comprovante de pagamento do MERCADO PAGO (pedido do usuário 29/12/2026, Taylu #203) ───
+// "se tiver documento bancário de pagamento, tenta subir nos pagamentos... se for recibo, contrato, nota, boleto, não sobe."
+// Um PDF = um comprovante. Modelos: boleto/concessionária/imposto ("Você pagou a … Total pago", #operação),
+// Pix "Sua compra" (De/Para, código de autenticação = nº da operação), "Comprovante de Pix" (N.º transação do Mercado Pago).
+// O nº da operação é o mesmo que o extrato do Mercado Pago traz no fim do histórico ("… - 187921690196").
+// Devolve null se NÃO for comprovante bancário do Mercado Pago (aí nada é lido nem salvo).
+function _lancctbMpComprovParsear(textoBruto,nomeArquivo){
+  const T=String(textoBruto||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim();
+  if(!/^Comprovante de (Pix|transacao|pagamento)/i.test(T)||!/Mercado ?Pago/i.test(T)||/Itau Empresas|Autenticacao:\s*\w{10,}\s*$/i.test(T.slice(0,200))) return null;
+  const MESES={janeiro:1,fevereiro:2,marco:3,abril:4,maio:5,junho:6,julho:7,agosto:8,setembro:9,outubro:10,novembro:11,dezembro:12};
+  const iso=(d,m,a)=>a+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+  const num=s=>parseFloat(String(s).replace(/\./g,'').replace(',','.'));
+  let nome=null,doc=null,data=null,valor=null,op=null,venc=null,barcode=null,pixId=null,modelo=null;
+  let m;
+  if(/Voce pagou a /i.test(T)){
+    modelo='BOLETO_OU_CONTA';
+    m=T.match(/Voce pagou a (.+?) Total pago R\$\s*([\d.]+,\d{2})/i); if(m){ nome=m[1]; valor=num(m[2]); }
+    const mb=T.match(/Beneficiario (.+?) CPF\/CNPJ\s*([\d*.\/-]+)/i); if(mb){ nome=mb[1]; doc=mb[2]; }
+    m=T.match(/#(\d{8,})/); if(m) op=m[1];
+    m=T.match(/Data do pagamento\s*(\d{2})\/(\d{2})\/(\d{4})/i); if(m) data=iso(m[1],m[2],m[3]);
+    m=T.match(/Vencimento(?: do boleto)?\s*(\d{2})\/(\d{2})\/(\d{4})/i); if(m) venc=iso(m[1],m[2],m[3]);
+    m=T.match(/Codigo de barras\s*([\d. -]{20,})/i); if(m) barcode=m[1].trim();
+  } else if(/Sua compra/i.test(T)){
+    modelo='PIX_COMPRA';
+    m=T.match(/Total:\s*R\$\s*([\d.]+,\d{2})/i)||T.match(/Sua compra R\$\s*([\d.]+,\d{2})/i); if(m) valor=num(m[1]);
+    m=T.match(/ Para (.+?) CNPJ:\s*([\d./-]+)/i); if(m){ nome=m[1]; doc=m[2]; }
+    m=T.match(/(\d{1,2}) de (\w+) de (\d{4})/i); if(m&&MESES[m[2].toLowerCase()]) data=iso(m[1],MESES[m[2].toLowerCase()],m[3]);
+    m=T.match(/Codigo de autenticacao (\d{8,})/i); if(m) op=m[1];
+    m=T.match(/ID da transacao Pix (\w+)/i); if(m) pixId=m[1];
+  } else if(/^Comprovante de Pix/i.test(T)){
+    modelo='PIX';
+    m=T.match(/(\d{1,2})\/(\w+)\/(\d{4})/); if(m&&MESES[m[2].toLowerCase()]) data=iso(m[1],MESES[m[2].toLowerCase()],m[3]);
+    m=T.match(/ Para (.+?) CNPJ:\s*([\d./-]+)/i)||T.match(/ Para (.+?) CPF:\s*([\d.*-]+)/i); if(m){ nome=m[1]; doc=m[2]; }
+    m=T.match(/transacao do Mercado Pago (\d{8,})/i); if(m) op=m[1];
+    m=T.match(/ID de transacao Pix (\w+)/i); if(m) pixId=m[1];
+    // o valor vem "R$ 1.47282" (centavos em fonte menor, colados) ou "R$ 4.136" (sem centavos): resolve pelo padrão do milhar e pelo nome do arquivo
+    m=T.match(/R\$\s*([\d.]+)(?:,(\d{2}))?/);
+    if(m){
+      let cand=null;
+      if(m[2]) cand=num(m[1]+','+m[2]);
+      else { const p=m[1].split('.'); const ult=p[p.length-1]; if(p.length>1&&ult.length===5) cand=num(p.slice(0,-1).join('')+ult.slice(0,3)+','+ult.slice(3)); else if(p.length>1&&ult.length===3) cand=num(m[1]+',00'); else if(p.length===1&&m[1].length<=3) cand=num(m[1]+',00'); }
+      const f=String(nomeArquivo||'').match(/(\d[\d.]*,\d{2})/); const vf=f?num(f[1]):null;
+      valor=(vf&&(cand==null||Math.floor(vf)===Math.floor(cand)||String(Math.round(vf*100)).startsWith(String(Math.round((cand||0)*100)).slice(0,-2))))?vf:cand;
+    }
+  } else return null;
+  if(nome) nome=nome.replace(/\s+\.-$/,'').trim();
+  if(!valor||!data) return null;
+  const docDig=doc?String(doc).replace(/\D/g,''):'';
+  const docCompleto=(docDig.length===14||docDig.length===11)&&!/\*/.test(doc)?docDig:null;
+  const chave=op||pixId||(data+'|'+valor+'|'+(nome||''));
+  return {
+    cliente_fornecedor_nome:nome||null, cnpj_cpf:docCompleto, data_pagamento:data, data_vencimento:venc||data,
+    valor_documento:valor, valor_pago:valor, documento_numero:null, numero_parcela:1,
+    tipo_operacao:'liquidacao', parser_type:'MERCADO_PAGO_'+modelo, transaction_id:op||pixId||null,
+    barcode:barcode||null, barcode_normalized:barcode?barcode.replace(/\D/g,''):null, payment_reference:null,
+    beneficiary_name:nome||null, beneficiary_document:doc||null, final_beneficiary_name:null, final_beneficiary_document:null,
+    raw_text:T.slice(0,1500), warnings:[], page_number:1, hash_dedup:'mp_comprov_'+chave
+  };
+}
+async function _lancctbMpComprovLerPdf(file){
+  _convItauGarantirWorker();
+  const pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;
+  let txt=''; for(let p=1;p<=Math.min(pdf.numPages,3);p++) txt+=' '+(await (await pdf.getPage(p)).getTextContent()).items.map(i=>i.str).join(' ');
+  return _lancctbMpComprovParsear(txt,file.name);
+}
+
 async function _lancctbProcessarUmArquivoComprovante(file,status,tipo){
   const ehExcel=/\.(xlsx?|csv)$/i.test(file.name);
   const ehPdf=/\.pdf$/i.test(file.name);
   const bucket=_lancctbComprovBucket(tipo);
+
+  // Mercado Pago (29/12/2026): comprovante de pagamento do app/portal do Mercado Pago, lido sem IA
+  if(tipo==='pagamento'&&ehPdf&&!_lancctbComprovForcarIA){
+    const mp=await _lancctbMpComprovLerPdf(file).catch(()=>null);
+    if(mp) return [{...mp,_incluir:true,_arquivoNome:file.name,_arquivoStoragePath:null}];
+  }
 
   if(tipo==='pagamento'&&ehPdf&&_lancctbComprovForcarIA){
     return await _lancctbProcessarUmArquivoComprovanteViaIA(file,status,tipo);

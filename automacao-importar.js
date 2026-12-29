@@ -129,6 +129,11 @@
       for (const h of lista) {
         const status = rel.linha(E(h.name) + ' — lendo…');
         try {
+          // "Docs. para Demais Pagtos" (29/12/2026): só sobe se for comprovante bancário (hoje: Mercado Pago); recibo, contrato, nota e boleto ficam de fora
+          if (!ehRec && /demais pagt/.test(norm(h.item || ''))) {
+            const mp = /\.pdf$/i.test(h.name) ? await _lancctbMpComprovLerPdf(await h.getFile()).catch(() => null) : null;
+            if (!mp) { status.innerHTML = '– ' + E(h.name) + ' — não é comprovante bancário (não subi)'; continue; }
+          }
           const lidos = await _lancctbProcessarUmArquivoComprovante(await h.getFile(), status, tp);
           const bons = lidos.filter(c => Number(c.valor_pago) && c.data_pagamento), ruins = lidos.length - bons.length;
           const conta = contaDoArquivo(h.name, contas);

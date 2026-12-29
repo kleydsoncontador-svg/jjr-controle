@@ -1171,7 +1171,7 @@
   }
 
   // documentos pedidos na Visão geral que cada tarefa importa (N/A e S/M não têm o que importar)
-  const pedidosDe = (ids, eid, mes) => Object.fromEntries(ids.map(id => { const l = acharLinha(id); return [id, itensDoMes(S.chk(eid), 'documentos', eid, mes).filter(i => bate(i.nome, l.filtro) && !['na', 'sm'].includes((i.meses || {})[mes]) && !(id === 'comp_pag' && norm(i.nome).includes('salario')))]; })); // salário tem aba própria
+  const pedidosDe = (ids, eid, mes) => Object.fromEntries(ids.map(id => { const l = acharLinha(id); return [id, itensDoMes(S.chk(eid), 'documentos', eid, mes).filter(i => (bate(i.nome, l.filtro) || (id === 'comp_pag' && /demais pagt/.test(norm(i.nome)))) && !['na', 'sm'].includes((i.meses || {})[mes]) && !(id === 'comp_pag' && norm(i.nome).includes('salario')))]; })); // salário tem aba própria
   // comprovantes, fluxo e aplicações: ▶ da linha pergunta o mês e importa da Pasta de Clientes, só a empresa do topo
   function importarDasPastas(id) {
     const eid = empSel();
