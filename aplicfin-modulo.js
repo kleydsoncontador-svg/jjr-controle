@@ -145,10 +145,12 @@
   }
 
   async function carregar(mes) {
-    const { data: aps, error } = await _supaClient.from('aplicacoes_financeiras')
+    let { data: aps, error } = await _supaClient.from('aplicacoes_financeiras')
       .select('id,empresa_eid,nome,conta_bancaria_id,levar_aplicacao_para_extrato,levar_resgate_para_extrato,valor_usar_extrato,agencias_bancarias(banco_nome,agencia,conta_corrente)')
       .eq('ativo', true).order('nome');
     if (error) throw error;
+    // só aplicações AUTOMÁTICAS (Aut Mais, Invest Fácil, BB Rende Fácil, Conta Max); as demais (Mercado Pago, CDB…) ficam em Lançamentos Contábeis > Aplic. Financeiras da empresa
+    aps = (aps || []).filter(a => /aut\.?\s*mais|invest\.?\s*f[aá]cil|rende\s*f[aá]cil|conta\s*max/i.test(a.nome || ''));
     const ids = (aps || []).map(a => a.id);
     let movs = [];
     for (let i = 0; i < ids.length; i += 100) {
