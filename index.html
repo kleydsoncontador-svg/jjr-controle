@@ -67229,7 +67229,78 @@ function _saveEmpLinha(n,field,val){
   setEmprestimos(_empEid,emps);
   _renderDetalheEmp(p);
 }
+// PDF / Excel do controle individual de um empréstimo (30/12/2026): leva tudo o que
+// está na tela — quadros, "Como contabilizar" e o cronograma completo (com os
+// custos diferidos quando existirem). Os campos digitáveis saem como texto.
+function exportarDetalheEmp(formato){
+  const el=document.getElementById('empDetalheView'); const p=window._empDetAtual;
+  if(!el||!p){ toast('Abra um empréstimo primeiro.','err'); return; }
+  const emp=S.emps().find(e=>String(e.eid)==_empEid);
+  const empNome=emp?emp.nome:'';
+  const nomeEmp=p.nomeEmprestimo||'Empréstimo';
+  const data=new Date().toLocaleDateString('pt-BR');
+  const titulo=empNome+' — '+nomeEmp;
+  const grade=el.querySelector('div[style*="grid-template-columns"]');
+  const tabHtml=(()=>{ const c=el.cloneNode(true);
+    c.querySelectorAll('button,.btn,.action-btn').forEach(b=>b.remove());
+    c.querySelectorAll('input,select').forEach(i=>{ const s=document.createElement('span'); s.textContent=(i.value&&parseFloat(i.value.replace(/\./g,'').replace(',','.'))===0)?'':i.value; i.replaceWith(s); });
+    c.querySelectorAll('details').forEach(d=>d.setAttribute('open',''));
+    c.querySelectorAll('[style*="sticky"]').forEach(x=>x.style.position='static');
+    const topo=c.firstElementChild; if(topo) topo.remove();   // linha com Voltar/nome/botões
+    return c.innerHTML; })();
+  if(formato==='pdf'){
+    const win=window.open('','_blank','width=1400,height=900');
+    if(!win){ toast('Permita popups para gerar o PDF.','err'); return; }
+    win.document.write(`<html><head><meta charset="UTF-8"><title>${esc(titulo)}</title><style>
+:root{--slate:#475569;--border:#cbd5e1;--bg:#fff;--white:#fff;--ink:#1E3558;--surface:#fff;--text:#1E3558}
+body{font-family:Arial,sans-serif;color:#1E3558;margin:14px;font-size:10px;background:#fff}
+@page{size:landscape;margin:8mm}
+table{border-collapse:collapse}
+#empDetalheTabela{overflow:visible!important}
+#empDetalheTabela table{width:100%;font-size:8px}
+tr{page-break-inside:avoid}
+</style></head><body>${_jjrHeader('Empréstimos &bull; '+esc(titulo)+' &bull; Emitido em '+data)}${tabHtml}</body></html>`);
+    win.document.close();
+    setTimeout(()=>{ win.print(); },700);
+    return;
+  }
+  // Excel (.xls em HTML, igual ao resto do sistema): quadros do topo + todas as tabelas
+  let xl=`<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="UTF-8"><style>
+body{font-family:Arial,sans-serif;font-size:10px}
+table{border-collapse:collapse;margin-bottom:14px}
+th{background:#1E3558;color:#fff;padding:5px 8px;font-size:9px;white-space:nowrap}
+td{padding:3px 8px;border:1px solid #ddd;font-size:9px}
+</style></head><body><b style="font-size:13px">JJR Consultoria Contábil S/S</b><br><span style="font-size:10px;color:#888">${esc(titulo)} — ${data}</span><br><br>`;
+  if(grade){
+    xl+='<table><tr>';
+    [...grade.children].forEach(c=>{ xl+=`<th colspan="2">${esc((c.firstElementChild?.textContent||'').trim())}</th>`; });
+    xl+='</tr>';
+    const linhasCard=[...grade.children].map(c=>[...(c.children[1]?.querySelectorAll('div')||[])].filter(d=>d.children.length===2&&d.children[0].tagName==='SPAN').map(d=>[d.children[0].textContent.trim(),d.children[1].textContent.trim()]));
+    const maxL=Math.max(...linhasCard.map(a=>a.length),0);
+    for(let i=0;i<maxL;i++){ xl+='<tr>'; linhasCard.forEach(a=>{ const r=a[i]||['','']; xl+=`<td>${esc(r[0])}</td><td style="text-align:right">${esc(r[1])}</td>`; }); xl+='</tr>'; }
+    xl+='</table>';
+  }
+  const tmp=document.createElement('div'); tmp.innerHTML=tabHtml;
+  tmp.querySelectorAll('table').forEach(t=>{
+    xl+='<table>';
+    t.querySelectorAll('tr').forEach(row=>{
+      xl+='<tr>';
+      row.querySelectorAll('th,td').forEach(cell=>{
+        const isH=cell.tagName==='TH'; const cs=(cell.getAttribute('colspan')?' colspan="'+cell.getAttribute('colspan')+'"':'')+(cell.getAttribute('rowspan')?' rowspan="'+cell.getAttribute('rowspan')+'"':'');
+        xl+=`<${isH?'th':'td'}${cs}>${esc(cell.textContent.replace(/\s+/g,' ').trim())}</${isH?'th':'td'}>`;
+      });
+      xl+='</tr>';
+    });
+    xl+='</table>';
+  });
+  xl+='</body></html>';
+  const blob=new Blob([xl],{type:'application/vnd.ms-excel;charset=utf-8'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download=('Empréstimo - '+empNome+' - '+nomeEmp).replace(/[\\/:*?"<>|]/g,'-')+' - '+data.replace(/\//g,'-')+'.xls';
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+}
 function _renderDetalheEmp(p){
+  window._empDetAtual=p;
   const el=document.getElementById('empDetalheView');
   const f=v=>'R$ '+_fmt(parseFloat(v)||0);
   const cor=EMP_ST_COR[p.situacao||'Ativo']||'#666';
@@ -67273,7 +67344,9 @@ function _renderDetalheEmp(p){
       <div><div style="font-size:.75rem;color:var(--slate);text-transform:uppercase;letter-spacing:.05em">Empréstimo</div><div style="font-size:1.1rem;font-weight:700;color:#1E3558">${nome}</div></div>
       <span style="font-size:.72rem;font-weight:700;color:${cor};background:${cor}22;padding:3px 10px;border-radius:20px">${esc(p.situacao||'Ativo')}</span>
     </div>
-    <div style="display:flex;gap:8px">
+    <div style="display:flex;gap:8px;align-items:center">
+      <button class="btn bo bsm" onclick="exportarDetalheEmp('pdf')" title="Imprimir ou salvar este controle em PDF" style="font-size:.75rem">PDF</button>
+      <button class="btn bo bsm" onclick="exportarDetalheEmp('excel')" title="Baixar este controle em Excel" style="font-size:.75rem">Excel</button>
       <button class="action-btn action-btn-txt" onclick="abrirPeriodoTXTEmp()">📝 Gerar TXT</button>
       <button class="btn bp bsm" onclick="abrirFormEmp('${_empEid}','${p.id}')" style="font-size:.75rem">✎ Editar</button>
       <button class="btn bd bsm" onclick="excluirEmp('${_empEid}','${p.id}')" style="font-size:.75rem">✕ Excluir</button>
