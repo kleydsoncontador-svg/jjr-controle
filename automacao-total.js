@@ -199,6 +199,7 @@
   async function semFluxoNoMes(eid, mes) {
     try {
       if (typeof _empRegistroPeloFluxo !== 'function' || !_empRegistroPeloFluxo(eid)) return false;
+      if (typeof _flMesExcecao === 'function' && _flMesExcecao(eid, mes)) return false;   // exceção do dono: NASA em 06/2026 (sem Fluxo, extrato em PDF)
       const desde = (typeof _flDesdeRef === 'function' && _flDesdeRef(eid)) || ''; if (desde && mes < desde.slice(0, 7)) return false;
       const [a, n] = mes.split('-').map(Number), prox = n === 12 ? (a + 1) + '-01-01' : a + '-' + String(n + 1).padStart(2, '0') + '-01';
       const { count, error } = await _supaClient.from('fluxo_caixa_lancamentos').select('id', { count: 'exact', head: true }).eq('empresa_eid', String(eid)).gte('data', mes + '-01').lt('data', prox);
