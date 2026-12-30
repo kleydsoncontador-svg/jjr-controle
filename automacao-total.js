@@ -794,7 +794,7 @@
   function imprimir(titulo, html) {
     const j = window.open('', '_blank'); if (!j) { toast('O navegador bloqueou a janela do PDF.', 'err'); return; }
     j.document.write('<!doctype html><meta charset="utf-8"><title>' + E(titulo) + '</title><style>@page{size:landscape}body{font:11px Arial;color:#111}table{border-collapse:collapse;width:100%;margin-bottom:14px}td,th{border:1px solid #ccc;padding:3px 5px}a{color:#111;text-decoration:none}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}</style><h2>' + E(titulo) + '</h2>' + html);
-    j.document.close(); setTimeout(() => j.print(), 300);
+    j.document.close(); setTimeout(() => { window._jjrFitPrint ? window._jjrFitPrint(j) : j.print(); }, 300);
   }
   function pdfPainel() {
     const COR = { ok: ['#16a34a', '✓'], falha: ['#dc2626', '✗'], parcial: ['#f59e0b', '…'], fora: ['#eee', '—'], '': ['#fff', ''] };
