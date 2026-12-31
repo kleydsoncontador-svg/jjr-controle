@@ -73,7 +73,7 @@
   // ---------- abas do módulo: cada botão é uma tela diferente ----------
   function barra(ativa) {
     const b = (id, rot) => '<button class="btn ' + (ativa === id ? 'bp' : 'bo') + '" onclick="DeclPF.ir(\'' + id + '\')">' + rot + '</button>';
-    return '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px">' + b('informe', 'Informe de Rendimentos') + b('decl', 'Declaração de Rendimentos') + b('dirpf', 'DIRPF / Sócios') + '</div>';
+    return '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px">' + b('informe', 'Informe de Rendimentos') + b('decl', 'Declaração de Rendimentos') + b('dirpf', 'DIRPF / Sócios') + (typeof _ehKleydson === 'function' && _ehKleydson(window.currentUser) ? b('irpf', 'Declaração IRPF (réplica do programa)') : '') + '</div>';
   }
   function ir(t) {
     if (t === 'dirpf') { goPage('dirpf'); return; }
@@ -87,6 +87,7 @@
   // ---------- tela ----------
   async function render(el) {
     el = el || document.getElementById('declpfRoot'); if (!el) return;
+    if (P.tela === 'irpf' && root.IrpfDecl) { root.IrpfDecl.render(el); return; }
     const n = ++P.pedido, lista = pessoas();
     if (!P.key || !lista.some(p => p.key === P.key)) { P.key = (lista[0] || {}).key || ''; P.rows = {}; P.sel = {}; }
     const pes = lista.find(p => p.key === P.key) || { vinculos: [] };
@@ -259,5 +260,5 @@
     toast(r.estourou ? 'Declaração gerada, mas ficou em mais de uma página (muitas empresas). Confira.' : 'Declaração gerada em uma página. A assinatura fica em branco. Confira os dados.', r.estourou ? 'err' : 'ok');
   }
 
-  root.DeclPF = { render, ir, abrir, barraDirpf };
+  root.DeclPF = { render, ir, abrir, barraDirpf, barraHtml: barra };
 })(window);
