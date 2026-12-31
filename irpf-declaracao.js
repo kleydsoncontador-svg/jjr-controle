@@ -77,20 +77,20 @@
 
   // ───────── dados ─────────
   const PES_PADRAO = [{ id: 'kleydson', nome: 'Kleydson Cesar Brito Franco de Moraes', cpf: '' }, { id: 'maria', nome: 'Maria Sebastiana de Brito', cpf: '' }];
-  const getPes = () => { let l = S.g('irpf_pessoas'); if (!Array.isArray(l) || !l.length) { l = PES_PADRAO.slice(); S.s('irpf_pessoas', l); } return l; };
+  const getPes = () => { if (ST.fixa) return [ST.fixa]; let l = S.g('irpf_pessoas'); if (!Array.isArray(l) || !l.length) { l = PES_PADRAO.slice(); S.s('irpf_pessoas', l); } return l; };
   const chave = (id, ac) => 'irpf_decl_' + id + '_' + ac;
   const vazio = p => ({ ident: { nome: p.nome, cpf: p.cpf, nasc: '', conjuge: 'Não', ocupacao: '', natureza: '', endereco: '', email: '' }, dependentes: [], alimentandos: [], rendPJ: [], rendPF: [], isentos: [], exclusiva: [], pagos: {}, pagamentos: [], doacoes: [], bens: [], dividas: [] });
   function carregar(id, ac) {
     let D = S.g(chave(id, ac));
     if (D && typeof D === 'object' && !Array.isArray(D)) return D;
-    const p = getPes().find(x => x.id === id) || PES_PADRAO[0];
+    const p = getPes().find(x => x.id === id) || { id: id, nome: '', cpf: '' };
     if (ac === '2025') D = vazio(p);
     else { const base = S.g(chave(id, '2025')); D = JSON.parse(JSON.stringify(base && typeof base === 'object' ? base : vazio(p))); }
     S.s(chave(id, ac), D); return D;
   }
 
   // ───────── estado / tela ─────────
-  const ST = { pes: 'kleydson', ac: '2025', ficha: 'inicio' };
+  const ST = { pes: '', ac: '2025', ficha: 'inicio', fixa: null, rootId: 'declpfRoot', semGate: false, semBarra: false };
   const FICHAS = [['inicio', 'Início'], ['ident', 'Identificação do Contribuinte'], ['dependentes', 'Dependentes'], ['alimentandos', 'Alimentandos'], ['rendPJ', 'Rend. Trib. Receb. de Pessoa Jurídica'], ['rendPF', 'Rend. Trib. Receb. de PF / Exterior'], ['isentos', 'Rendimentos Isentos e Não Tributáveis'], ['exclusiva', 'Rend. Sujeitos à Tributação Exclusiva / Definitiva'], ['pagos', 'Imposto Pago / Retido'], ['pagamentos', 'Pagamentos Efetuados'], ['doacoes', 'Doações Efetuadas'], ['bens', 'Bens e Direitos'], ['dividas', 'Dívidas e Ônus Reais'], ['resumo', 'Resumo da Declaração / Cálculo do Imposto']];
   const DEF = {
     dependentes: { cols: [['nome', 'Nome', 't'], ['cpf', 'CPF', 't'], ['nasc', 'Nascimento', 't'], ['parentesco', 'Parentesco (código)', 't']], novo: () => ({ id: uid(), nome: '', cpf: '', nasc: '', parentesco: '' }) },
@@ -156,15 +156,19 @@
     }
   }
 
-  function render(el) {
-    el = el || document.getElementById('declpfRoot'); if (!el) return;
-    if (!ehDono()) { el.innerHTML = '<div style="padding:24px;color:var(--slate)">🔒 Esta tela é restrita: só o usuário Kleydson pode ver.</div>'; return; }
-    const pes = getPes(), P = PARAMS[ST.ac], D = D_(), c = calcular(D, ST.ac);
+  function render(el, opts) {
+    if (opts) { ST.fixa = opts.fixa || null; ST.rootId = opts.rootId || ST.rootId; ST.semGate = !!opts.semGate; ST.semBarra = !!opts.semBarra; if (ST.fixa) ST.pes = ST.fixa.id; }
+    el = el || document.getElementById(ST.rootId); if (!el) return;
+    if (!ST.semGate && !ehDono()) { el.innerHTML = '<div style="padding:24px;color:var(--slate)">🔒 Esta tela é restrita: só o usuário Kleydson pode ver.</div>'; return; }
+    const pes = getPes();
+    if (!pes.length) { el.innerHTML = (!ST.semBarra && root.DeclPF && root.DeclPF.barraHtml ? root.DeclPF.barraHtml('irpf') : '') + '<div class="ptitle">Declaração de Ajuste Anual — IRPF</div><div style="color:var(--slate);margin:10px 0">Nenhuma pessoa cadastrada. <button class="btn bp bsm" onclick="IrpfDecl.novaPessoa()">＋ Pessoa</button></div>'; return; }
+    if (!pes.find(p => p.id === ST.pes)) ST.pes = pes[0].id;
+    const P = PARAMS[ST.ac], D = D_(), c = calcular(D, ST.ac);
     const menu = FICHAS.map(f => '<div onclick="IrpfDecl.ficha(\'' + f[0] + '\')" style="padding:7px 10px;border-radius:7px;cursor:pointer;font-size:12.5px;' + (ST.ficha === f[0] ? 'background:var(--teal,#14b8a6);color:#04211d;font-weight:700' : '') + '">' + f[1] + '</div>').join('');
     const m = c[c.melhor];
-    el.innerHTML = (root.DeclPF && root.DeclPF.barraHtml ? root.DeclPF.barraHtml('irpf') : '')
+    el.innerHTML = (!ST.semBarra && root.DeclPF && root.DeclPF.barraHtml ? root.DeclPF.barraHtml('irpf') : '')
       + '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><div class="ptitle" style="margin-bottom:0">Declaração de Ajuste Anual — IRPF ' + P.exercicio + '</div>'
-      + '<select class="si" style="width:auto" onchange="IrpfDecl.pessoa(this.value)">' + pes.map(p => '<option value="' + p.id + '"' + (p.id === ST.pes ? ' selected' : '') + '>' + esc(p.nome) + '</option>').join('') + '</select>'
+      + (ST.fixa ? '<b>' + esc(ST.fixa.nome) + '</b>' : '<select class="si" style="width:auto" onchange="IrpfDecl.pessoa(this.value)">' + pes.map(p => '<option value="' + p.id + '"' + (p.id === ST.pes ? ' selected' : '') + '>' + esc(p.nome) + '</option>').join('') + '</select><button class="btn bo bsm" onclick="IrpfDecl.novaPessoa()">＋ Pessoa</button>')
       + '<select class="si" style="width:auto" onchange="IrpfDecl.ano(this.value)"><option value="2025"' + (ST.ac === '2025' ? ' selected' : '') + '>Ano-calendário 2025 · exercício 2026 (oficial)</option><option value="2026"' + (ST.ac === '2026' ? ' selected' : '') + '>Ano-calendário 2026 · exercício 2027 (simulação — nova lei)</option></select>'
       + '<button class="btn bo bsm" onclick="IrpfDecl.importar()" title="Carrega os dados desta declaração de um arquivo .json">Importar dados</button><button class="btn bo bsm" onclick="IrpfDecl.exportar()" title="Baixa uma cópia dos dados desta declaração">Exportar</button>'
       + (ST.ac === '2026' ? '<button class="btn bo bsm" onclick="IrpfDecl.copiar2025()" title="Substitui os dados de 2026 pelos de 2025 para você refazer a simulação">Copiar dados de 2025</button>' : '') + '</div>'
@@ -176,6 +180,7 @@
   const rr = () => render();
   const API = {
     render, abrir: () => rr(), calcular, PARAMS,
+    novaPessoa: () => { const n = prompt('Nome da pessoa:'); if (!n || !n.trim()) return; const l = getPes().slice(), id = uid(); l.push({ id, nome: n.trim(), cpf: '' }); S.s('irpf_pessoas', l); ST.pes = id; rr(); },
     ficha: f => { ST.ficha = f; rr(); }, pessoa: id => { ST.pes = id; rr(); }, ano: a => { ST.ac = a; rr(); },
     add: f => { const D = D_(); (D[f] = D[f] || []).push(DEF[f].novo()); grava(D); rr(); },
     del: (f, i) => { if (!confirm('Excluir esta linha?')) return; const D = D_(); D[f].splice(i, 1); grava(D); rr(); },
