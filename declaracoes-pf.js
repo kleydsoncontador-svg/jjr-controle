@@ -73,7 +73,7 @@
   // ---------- abas do módulo: cada botão é uma tela diferente ----------
   function barra(ativa) {
     const b = (id, rot) => '<button class="btn ' + (ativa === id ? 'bp' : 'bo') + '" onclick="DeclPF.ir(\'' + id + '\')">' + rot + '</button>';
-    return '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px">' + b('informe', 'Informe de Rendimentos') + b('decl', 'Declaração de Rendimentos') + b('dirpf', 'DIRPF / Sócios') + (typeof _ehKleydson === 'function' && _ehKleydson(window.currentUser) ? b('irpf', 'Declaração IRPF (réplica do programa)') : '') + '</div>';
+    return '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px">' + b('informe', 'Informe de Rendimentos') + b('decl', 'Declaração de Rendimentos') + (typeof _ehKleydson === 'function' && _ehKleydson(window.currentUser) ? b('irpf', 'Declaração IRPF (réplica do programa)') : '') + '</div>';
   }
   function ir(t) {
     if (t === 'dirpf') { goPage('dirpf'); return; }
